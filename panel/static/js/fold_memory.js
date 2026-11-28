@@ -67,7 +67,7 @@
     var a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
     var id = a ? a.getAttribute('href').slice(1) : '';
     var el = id ? document.getElementById(id) : null;
-    for (var node = el; node && node !== document; node = node.parentNode) {
+    for (var node = el; node && node.nodeType === 1; node = node.parentNode) {
       if (node.tagName === 'DETAILS' && !node.open) node.open = true;
     }
   });

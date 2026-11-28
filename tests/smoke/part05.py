@@ -2993,8 +2993,11 @@ _sc = client_as(_sole_id)
 # would pass without ever reaching the lockout guard.
 # Active stays ticked: deactivating your own account is refused before the lockout guard (for
 # every account), so only the demotion reaches it.
+# As the edit form posts it: `fields` names the switches it carries (an unticked one posts nothing), so the
+# superadmin switch is UNticked, not left out; a request that leaves a switch out keeps the account's value.
 _lr = _sc.post("/users/%d/edit" % _sole_id,
-               data={"username": "smoke_sole", "is_active": "on"},   # superadmin UNticked
+               data={"username": "smoke_sole", "is_active": "on",   # superadmin UNticked
+                     "fields": ["groups", "is_active", "is_superadmin"]},
                headers={"X-Requested-With": "XMLHttpRequest"})
 with app.app_context():
     _left = User.query.filter_by(is_superadmin=True, is_active=True).count()

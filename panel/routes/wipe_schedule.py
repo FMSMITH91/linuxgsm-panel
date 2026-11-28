@@ -136,7 +136,7 @@ def _cmpd_carry(entry, old, gs):
     entry = dict(entry)
     if old is not None and wipe.same_server(old, gs) and isinstance(old.get("last"), dict):
         entry["last"] = old["last"]
-    if _r39a_same_pending(old, entry, gs):
+    if old is not None and _r39a_same_pending(old, entry, gs):
         # The wipe due now is still this schedule's: it goes on under the new settings rather than
         # being dropped. The save an operator makes to untick "wait until empty" and force a wipe
         # that is waiting for players reset it (anchor now, nothing pending), so the next sweep
