@@ -1179,10 +1179,11 @@ def _jump_opens_fold334():
     with open(os.path.join(_root, "panel", "static", "js", "fold_memory.js"), encoding="utf-8") as fh:
         src = fh.read()
     prog = (
-        "const handlers = []; const outer = {tagName: 'DETAILS', open: false, parentNode: null};\n"
-        "const inner = {tagName: 'DETAILS', open: false, parentNode: outer};\n"
-        "const target = {tagName: 'DIV', parentNode: inner}; const shut = {tagName: 'DETAILS', open: false, parentNode: null};\n"
-        "global.document = {addEventListener: (t, f) => handlers.push(f), querySelectorAll: () => [],\n"
+        "const handlers = []; const outer = {nodeType: 1, tagName: 'DETAILS', open: false, parentNode: null};\n"
+        "const inner = {nodeType: 1, tagName: 'DETAILS', open: false, parentNode: outer};\n"
+        "const target = {nodeType: 1, tagName: 'DIV', parentNode: inner};\n"
+        "const shut = {nodeType: 1, tagName: 'DETAILS', open: false, parentNode: null};\n"
+        "global.document = {nodeType: 9, addEventListener: (t, f) => handlers.push(f), querySelectorAll: () => [],\n"
         "  getElementById: id => ({deep: target, shut: shut})[id] || null};\n"
         "outer.parentNode = global.document;\n"
         "global.window = {location: {hash: ''}, localStorage: {getItem: () => null}, setTimeout: f => f()};\n"
