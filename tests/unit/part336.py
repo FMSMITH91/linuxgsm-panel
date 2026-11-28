@@ -71,6 +71,11 @@ def _wait336(cond, seconds):
     return True
 
 
+def _ended336(thread, seconds):
+    """Wait up to `seconds` for `thread` to end; whether it did."""
+    return _wait336(lambda: not thread.is_alive(), seconds)
+
+
 def _child336(case, seconds):
     """Run tests/unit/sftp_child336.py `case` in a plain child Python -> its JSON result, or {"error": why}."""
     scratch = _tf336.mkdtemp(prefix="p336-%s-" % case, dir=_TMP336)
@@ -380,7 +385,7 @@ def _pool336():
         release.set()
         rf.close()
         theirs.close()
-        _wait336(lambda: not runner.is_alive(), 5)
+        _ended336(runner, 5)
         ours.close()
         _p9_restore_all()
     eq("sftp panel: with every sign-in slot taken and another sign-in waiting, a file request is answered at once, "
@@ -432,10 +437,12 @@ def _one_connection336(sign_in):
             t.auth_publickey("u336", _key336())
             _time336.sleep(0.5)      # connected while the service's signed-in loop runs (and fails)
     except (_pm336.SSHException, OSError):
+        # A sign-in the stand-in panel turned down, or a connection the service closed: the counts after
+        # it are what is checked, not how the client saw its end.
         pass
     finally:
         t.close()
-        _wait336(lambda: not runner.is_alive(), 15)
+        _ended336(runner, 15)
         theirs.close()
         _p9_restore_all()
     return svc._unauth.get("192.0.2.36", 0), svc._conns
