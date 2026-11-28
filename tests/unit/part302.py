@@ -736,6 +736,8 @@ def _site_domain302(st, issuer, days):
     """The site page's answer for the domain, the proxy serving it a certificate from `issuer` with `days` left."""
     asked = []
     _p9_patch(_sw302, "proxy_status", lambda remote: (asked.append(1) or True, _cert_lines302(issuer, days)))
+    _p9_patch(_sw302, "site_probe", lambda remote, site: (False, "The website's host did not answer."))
+    _p9_patch(_sw302, "site_logs", lambda remote, site: (True, ""))
     _wd302._CERTS_AT.clear()
     body = _p9_json(_Client302(st.su.id).get("/api/websites/%d" % st.site.id))
     again = _p9_json(_Client302(st.su.id).get("/api/websites/%d" % st.site.id))

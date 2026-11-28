@@ -180,15 +180,15 @@ def create_target(user):
 
 
 def admin_website_hosts(user):
-    """The ids of the hosts a non-superadmin administrator may add a site on: theirs that run websites.
+    """The ids of the hosts a non-superadmin administrator may add a site on.
 
-    Websites run on the panel's own host only (ssh_manager.websites.runs_websites), and MANAGE_WEBSITES never
-    reaches that host for anyone below a superadmin (_off_panel_host), so this is empty today: an administrator
-    in an ordinary group cannot add a site, and every Create of theirs failed for want of a host.
+    Those their ordinary groups hold MANAGE_WEBSITES on, never the panel's own host (_off_panel_host: its websites
+    are a superadmin's); a managed host that cannot run websites is refused by the add itself, with the reason
+    (ssh_manager.websites.host_refusal).
     """
     if not _signed_in(user):
         return set()
-    return _scopes(user)[MANAGE_WEBSITES][1] & _local_host_ids()
+    return set(_scopes(user)[MANAGE_WEBSITES][1])
 
 
 def can_create(user):

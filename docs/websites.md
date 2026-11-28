@@ -27,9 +27,11 @@ processes, largest upload) takes the defaults from the web proxy card's Security
 
 If something the host needs is missing (for example the web proxy is not installed yet), the dialog
 says so on its first line, with one button that fixes it for a superadmin; anyone else is told to ask
-a superadmin. Websites run on the panel's own host for now, so the dialog offers no other host, and an
-administrator below a superadmin (who never manages that host) gets no **Add a website** button: the list says
-why instead. A missing web
+a superadmin. The dialog offers every host you may add a site on, the panel's own first (see
+[Where websites run](websites-runtime.md#where-websites-run)). An administrator below a superadmin gets the managed
+hosts their group holds `manage_websites` on; one whose group holds none gets no **Add a website** button, and
+the list says why instead. A host that cannot run websites is refused with the reason and the fix before anything
+is made. A missing web
 proxy does not hold **Create** back: a site can be made first and put online once
 the proxy is installed. A site that fails to start shows why, its last log lines and a **Retry** button. Retry sets
 the site up again (its account, files, image and container) and starts it, so it also recovers a site whose

@@ -88,8 +88,87 @@ def argv(error, choice):
     return {verb: (checks, lambda a: [], None) for verb, checks in validators.items()}
 
 
+# ── a managed host's helper (ssh_manager.websites_host) ─────────────────────────────────────────────
+# The helper's folder and file there (its units and its jails' actions name this path), the websites' owner mark,
+# the helper's WEB_MARK_DIR (one root-owned mark per website account it made), and what a panel's own install.sh
+# leaves beside its helper (a host with one runs its own websites).
+REMOTE_HELPER_DIR = "/usr/local/lib/linuxgsm-panel"
+REMOTE_MARK_DIR = "/var/lib/linuxgsm-panel-websites"
+REMOTE_OWN_PANEL_FILES = ("panel.conf", "install.sh")
+_SHA_RE = re.compile(r"[0-9a-f]{64}\Z")
+_OWNER_RE = re.compile(r"[0-9a-f]{32}\Z")
+
+
+_INSTALLED = {"verbs": frozenset()}
+
+
+def remote_verb_command(verb, args):
+    """The command that runs website `verb` through the helper placed on a managed host (privileged.HELPER_PATH).
+
+    Its arguments are validated by the privileged table (privileged.check_args) and shell-quoted, as helper_argv
+    passes them. Any verb that is not a website verb raises ValueError, so nothing else ever reaches that helper; a
+    verb's document goes on stdin, never here.
+    """
+    import shlex
+    from panel.security import privileged as _priv
+    if verb not in _INSTALLED["verbs"]:
+        raise ValueError("not a website verb")
+    return " ".join(shlex.quote(str(x)) for x in [_priv.HELPER_PATH, verb] + list(_priv.check_args(verb, args)))
+
+
+def remote_probe_sh():
+    """The root shell that reads what a managed host needs to run websites: key=value lines, nothing else.
+
+    system=<ID>:<VERSION_ID>, machine=, uid= (0 when the sign-in became root), python=1, systemd=1, own=1 (a panel of
+    the host's own), helper=<sha256 of the helper there>, owner=<its websites owner mark>, marks=<website accounts>.
+    """
+    import shlex
+    q, d = shlex.quote, REMOTE_HELPER_DIR
+    own = " ".join(q(d + "/" + f) for f in REMOTE_OWN_PANEL_FILES)
+    return ('. /etc/os-release 2>/dev/null; echo "system=${ID:-}:${VERSION_ID:-}"; echo "machine=$(uname -m)"; '
+            'echo "uid=$(id -u)"; [ -x /usr/bin/python3 ] && echo python=1; [ -d /run/systemd/system ] && echo systemd=1; '
+            'for f in %s; do [ -e "$f" ] && echo own=1; done; '
+            'h=%s; [ -f "$h" ] && [ ! -L "$h" ] && echo "helper=$(sha256sum < "$h" | cut -c1-64)"; '
+            'o=%s; [ -f "$o" ] && [ ! -L "$o" ] && echo "owner=$(head -c 64 "$o" | tr -cd 0-9a-f)"; '
+            'echo "marks=$(find %s -mindepth 1 -maxdepth 1 -type f 2>/dev/null | wc -l)"; true'
+            % (own, q(d + "/panel-helper"), q(d + "/websites-owner"), q(REMOTE_MARK_DIR)))
+
+
+def remote_place_sh(sha, owner):
+    """The root shell that places the helper read (base64) from stdin, only when its sha256 is `sha`.
+
+    Refused (refused=own|link|folder|owner|sha, nothing placed, no stage file left) on a host with a panel of its
+    own, a helper folder that is a link or not root's alone, another panel's owner mark, website accounts with no
+    mark, or bytes that are not the ones sent. Else the helper is moved into place root:root 0755 (atomic), the
+    owner mark written once (0644), and placed=<sha> printed.
+    """
+    import shlex
+    if not _SHA_RE.match(str(sha)) or not _OWNER_RE.match(str(owner)):
+        raise ValueError("not a sha256 and an owner mark")
+    q = shlex.quote
+    own = " ".join(q(f) for f in REMOTE_OWN_PANEL_FILES)
+    return ("d=%s; m=%s; want=%s; who=%s; "
+            'for f in %s; do [ ! -e "$d/$f" ] || { echo refused=own; exit 3; }; done; '
+            '[ ! -L "$d" ] || { echo refused=link; exit 3; }; '
+            'install -d -o root -g root -m 0755 /usr/local/lib "$d" || exit 1; '
+            '[ "$(stat -c %%u:%%a "$d")" = 0:755 ] || { echo refused=folder; exit 3; }; '
+            'if [ -f "$d/websites-owner" ]; then o=$(head -c 64 "$d/websites-owner" | tr -cd 0-9a-f); '
+            '[ "$o" = "$who" ] || { echo refused=owner; exit 3; }; '
+            'else n=$(find "$m" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | wc -l); '
+            '[ "$n" -eq 0 ] || { echo refused=owner; exit 3; }; fi; '
+            't=$(mktemp "$d/.stage-helper.XXXXXX") || exit 1; trap \'rm -f "$t"\' EXIT; '
+            'base64 -d > "$t" || exit 1; '
+            '[ "$(sha256sum < "$t" | cut -c1-64)" = "$want" ] || { echo refused=sha; exit 4; }; '
+            'chown root:root "$t" && chmod 0755 "$t" && mv -f "$t" "$d/panel-helper" || exit 1; trap - EXIT; '
+            'if [ ! -f "$d/websites-owner" ]; then printf \'%%s\\n\' "$who" > "$d/.websites-owner.new" && '
+            'chmod 0644 "$d/.websites-owner.new" && mv -f "$d/.websites-owner.new" "$d/websites-owner" || exit 1; fi; '
+            'echo "placed=$want"'
+            % (q(REMOTE_HELPER_DIR), q(REMOTE_MARK_DIR), q(sha), q(owner), own))
+
+
 def install(table, error, choice):
     """Merge argv() into the privileged `table`; the website verbs, which are all local-only."""
     verbs = argv(error, choice)
     table.update(verbs)
-    return frozenset(verbs)
+    _INSTALLED["verbs"] = frozenset(verbs)
+    return _INSTALLED["verbs"]

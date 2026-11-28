@@ -136,16 +136,27 @@ def read(remote):
 
 
 def tick(app):
-    """The update-check thread's pass (every 30 minutes): each host with a web proxy has its new ban events audited."""
+    """The update-check thread's pass (every 30 minutes): each host with a web proxy has its new ban events audited.
+
+    Asking a managed host whether it runs websites (runs_websites) also brings the panel's helper there up to date
+    (websites_host.ready_refusal). One host that fails is logged and the others are still read.
+    """
     try:
         with app.app_context():
             from panel.db.models import WebsiteProxy
             for row in WebsiteProxy.query.filter(WebsiteProxy.installed_version != "").all():
-                remote = db.session.get(RemoteServer, row.remote_id)
-                if remote is not None and _sw.runs_websites(remote):
-                    read(remote)
+                _tick_host(app, db.session.get(RemoteServer, row.remote_id))
     except Exception:  # noqa: BLE001 - a background pass; the next one reads the same events again
         app.logger.debug("website ban audit tick failed", exc_info=True)
+
+
+def _tick_host(app, remote):
+    """The tick's work for one host: its helper checked, then its new ban events read. Never raises."""
+    try:
+        if remote is not None and _sw.runs_websites(remote):
+            read(remote)
+    except Exception:  # noqa: BLE001 - this host is read again at the next pass
+        app.logger.debug("website ban audit failed for one host", exc_info=True)
 
 
 def _hosts(e):

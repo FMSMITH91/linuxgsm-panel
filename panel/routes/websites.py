@@ -151,6 +151,15 @@ def host_call(fn, *args):
         return False, S_UNREACHABLE
 
 
+def host_refusal(remote):
+    """Why `remote` cannot run websites (ssh_manager.websites.host_refusal), S_UNREACHABLE when it did not answer."""
+    try:
+        return _sw.host_refusal(remote)
+    except Exception:  # noqa: BLE001 - a host that cannot be reached is one answer to the page
+        _log.warning("website host check failed", exc_info=True)
+        return S_UNREACHABLE
+
+
 def site_db(site):
     """(host, port) of the site's database server as its host sees it, or None when the site has no database.
 
@@ -469,14 +478,17 @@ def creates_as_admin(user):
 def _admin_host(data):
     """Find the host an administrator named (host_id).
 
-    Any for a superadmin (the panel's own when none is named), else one they have host-level access to
-    (get_host_remote); None when none is named.
+    Any for a superadmin (the panel's own when none is named), else one their ordinary groups hold MANAGE_WEBSITES
+    on (websites_access.admin_website_hosts) and they can reach (get_host_remote): host access alone does not let
+    anyone add a site there (OWASP Authorization Cheat Sheet, "Deny by Default"). None when none is named.
     """
     try:
         rid = int(data.get("host_id") or data.get("remote_id"))
     except (TypeError, ValueError):
         return _local_host() if current_user.is_superadmin else None
-    return db.session.get(RemoteServer, rid) if current_user.is_superadmin else get_host_remote(rid)
+    if current_user.is_superadmin:
+        return db.session.get(RemoteServer, rid)
+    return get_host_remote(rid) if rid in _wa.admin_website_hosts(current_user) else None
 
 
 def add_target(data):
@@ -575,8 +587,9 @@ def add_refusal(remote, name, kind):
         return 400, problem
     if kind not in WEBSITE_KINDS:
         return 400, i18n.Sentence("Choose what kind of website it is.")
-    if not _sw.runs_websites(remote):
-        return 409, _sw.ONLY_LOCAL      # refused before the row is made: the install would fail it at once
+    why = host_refusal(remote)
+    if why:
+        return 409, why                 # refused before the row is made, with the fix: the install would fail it at once
     if Website.query.filter_by(remote_id=remote.id, name=name).first() is not None:
         return 409, S_NAME_TAKEN
     if _free_port(remote.id) is None:
