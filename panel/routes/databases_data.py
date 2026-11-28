@@ -250,7 +250,8 @@ def _row_change_answer(gs, r):
         known = str(e) if isinstance(e, _dd.RowRefused) else ""
         why = next((w for w in _dd.ROW_REFUSALS if w == known), "a value is not one the column takes")
         return _say(400, i18n.Sentence("That change doesn't fit the table: {why}.", why=why))
-    ans = _query(gs, r, "rw", [stmt])
+    # An update also asks whether its row is there: a save that changes nothing counts 0 rows too.
+    ans = _query(gs, r, "rw", [stmt, _dd.exists_statement(t, body.get("key"))] if op == "update" else [stmt])
     values = body.get("values") if op != "delete" and isinstance(body.get("values"), dict) else {}
     return _row_change_done(gs, r, t, (op, values), ans)
 
@@ -293,9 +294,21 @@ def _row_change_done(gs, r, t, change, ans):
         return _say(502, S_UNREAD)
     if op != "update":
         forget(r.id)
+    if not affected and op == "update" and _row_still_there(ans):
+        return jsonify({"success": True, "affected": 0, "message": i18n.tr(S_UNCHANGED)})
     msg = (_ROW_DONE[op] if affected else
            "No row was changed: it may have been changed or deleted already. Reload the page.")
     return jsonify({"success": affected > 0, "affected": affected, "message": i18n.tr(msg)})
+
+
+S_UNCHANGED = "Nothing changed: the row already holds these values."
+
+
+def _row_still_there(ans):
+    """Whether an update's answer says its row is in the table (its second statement found it)."""
+    st = (ans or {}).get("statements") or []
+    sets = st[1].get("sets") if len(st) > 1 else None
+    return bool(sets and sets[0].get("rows"))
 
 
 _ROW_DONE = {"insert": "Row added.", "update": "Row saved.", "delete": "Row deleted."}

@@ -391,6 +391,17 @@ def update_statement(table, key, values):
     return {"sql": sql, "params": [v for _c, v in vals] + wparams}
 
 
+def exists_statement(table, key):
+    """SELECT 1 when the row `key` addresses is in the table (no row when it is not).
+
+    Sent after an UPDATE of that row: its row count is the rows CHANGED (the clients have no option for
+    CLIENT_FOUND_ROWS), so a save that changes nothing counts 0 like a row that is gone; this tells them apart.
+    """
+    where, params = _key_match(table, key)
+    sql = "SELECT 1 FROM %s WHERE %s LIMIT 1" % (quote_ident(table["name"]), where)  # nosec B608 - quoted identifiers, bound values
+    return {"sql": sql, "params": params}
+
+
 def delete_statement(table, key):
     """DELETE the one row `key` addresses."""
     where, params = _key_match(table, key)

@@ -438,8 +438,11 @@ def _host219(server, verb, args=(), timeout=30, merge_stderr=True, sudo=True, se
     return _answer219(([], 1 if first.startswith(("INSERT", "DELETE", "UPDATE `")) else 3)), "", 0
 
 
+# An update's whole answer while a check sets it (the row unchanged, or gone): its row count, then its row check.
+_ROWSTATE219 = {"now": None}
 # (does this statement and mode match, what the host answers): the first that matches answers.
 _HOST_ANSWERS219 = (
+    (lambda q, m: _ROWSTATE219["now"] is not None and q.startswith("UPDATE `"), lambda q: (_ROWSTATE219["now"], "", 0)),
     (lambda q, m: "information_schema.TABLES" in q, lambda q: (_STRUCT_ANS219, "", 0)),
     (lambda q, m: q.startswith("SELECT `id`"), lambda q: (_answer219(([(["id", "name", "skin", "len"], [
         ["1", "x" * 300, "9", "5"], ["2", None, None, None]])], -1)), "", 0)),
@@ -525,6 +528,15 @@ try:
     _r219 = _E219.post(_api219 + "/row", json={"op": "update", "table": "players", "key": {"id": "1"},
                                                 "values": {"name": {"value": "x'); DROP TABLE t; --"}}})
     _R5["update"] = (_r219.status_code, _p9_json(_r219), _CALLS219[_n219:])
+    # A save that changes nothing counts 0 rows changed, as a row that is gone does; the row check tells them apart.
+    for _st219, _ans219 in (("unchanged", _answer219(([], 0), ([(["1"], [["1"]])], -1))),
+                            ("gone", _answer219(([], 0), ([], -1)))):
+        _ROWSTATE219["now"] = _ans219
+        try:
+            _R5[_st219] = _p9_json(_E219.post(_api219 + "/row", json={"op": "update", "table": "players", "key": {"id": "1"},
+                                                                       "values": {"name": {"value": "same"}}}))
+        finally:
+            _ROWSTATE219["now"] = None
     _n219 = len(_CALLS219)
     _R5["update_refused"] = [
         _E219.post(_api219 + "/row", json={"op": "delete", "table": "nokey", "key": {"x": "1"}}).status_code,
@@ -697,11 +709,17 @@ eq("manager: changing a row and the SQL box need Edit database data (403), and E
 _up219 = _R5.get("update", (0, {}, [("", [""], None)]))
 check("editor: a row update runs the statement db_data made from the structure, the value and key bound, read-write",
       _up219[0] == 200 and _up219[1].get("affected") == 1 and len(_up219[2]) == 1 and _up219[2][0][0] == "rw"
-      and _up219[2][0][1] == ["UPDATE `players` SET `name` = CONVERT(? USING utf8mb4) WHERE `id` = ? LIMIT 1"]
+      and _up219[2][0][1] == ["UPDATE `players` SET `name` = CONVERT(? USING utf8mb4) WHERE `id` = ? LIMIT 1",
+                              "SELECT 1 FROM `players` WHERE `id` = ? LIMIT 1"]
       and _up219[2][0][2] == ["x'); DROP TABLE t; --", "1"], repr(_up219)[:400])
+eq("editor: a save that changes nothing says so and succeeds (MySQL counts rows changed, not matched); a row that is "
+   "gone still says it was not changed", [(_R5.get(k) or {}).get(f) for k in ("unchanged", "gone") for f in ("success", "message")],
+   [True, "Nothing changed: the row already holds these values.", False,
+    "No row was changed: it may have been changed or deleted already. Reload the page."])
 _ua219 = _audits219("db_row_update")
-check("editor: the change is audited with the table, the columns and the rows changed, never the value",
-      len(_ua219) == 1 and "updated 1 row(s) in" in _ua219[0][1] and "players" in _ua219[0][1]
+check("editor: the change is audited with the table, the columns and the rows changed, never the value (one row per "
+      "save: the first, the unchanged one, the one whose row is gone)",
+      len(_ua219) == 3 and "updated 1 row(s) in" in _ua219[0][1] and "players" in _ua219[0][1]
       and "(columns: name)" in _ua219[0][1] and "DROP" not in _ua219[0][1], repr(_ua219))
 eq("editor: a table with no key (409), a column not in the table (400) and an unknown operation (400) are refused "
    "without asking the host", _R5.get("update_refused"), [409, 400, 400, 0])

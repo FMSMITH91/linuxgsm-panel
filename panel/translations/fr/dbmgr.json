@@ -30,6 +30,7 @@
   "No row was changed: it may have been changed or deleted already. Reload the page.": "Aucune ligne n'a été modifiée : elle a peut-être déjà été modifiée ou supprimée. Rechargez la page.",
   "No rows on this page.": "Aucune ligne sur cette page.",
   "No rows.": "Aucune ligne.",
+  "Nothing changed: the row already holds these values.": "Rien n'a changé : la ligne contient déjà ces valeurs.",
   "One SQL statement": "Une instruction SQL",
   "Only the first 262,144 characters are shown.": "Seuls les 262 144 premiers caractères sont affichés.",
   "Only the first {n} rows are shown.": "Seules les {n} premières lignes sont affichées.",
