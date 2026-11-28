@@ -853,16 +853,25 @@ def upload_part_path(uid):
     return _pathlib.Path(path)
 
 
-def upload_begin(uid, size):
-    """Create upload `uid`'s empty part file (0600), once a stale one is gone. Returns a refusal or ""."""
-    _ensure_dir()
-    now = time.time()
-    for old in BACKUP_DIR.glob(".upload-*.part"):
+def upload_sweep_stale(now=None):
+    """Remove every upload part file not written for _UPLOAD_STALE seconds (one a restart cut off, too)."""
+    now = time.time() if now is None else now
+    try:
+        olds = list(BACKUP_DIR.glob(".upload-*.part"))
+    except OSError:
+        return
+    for old in olds:
         try:
             if now - old.stat().st_mtime > _UPLOAD_STALE:
                 old.unlink()
         except OSError:
             continue
+
+
+def upload_begin(uid, size):
+    """Create upload `uid`'s empty part file (0600), once a stale one is gone. Returns a refusal or ""."""
+    _ensure_dir()
+    upload_sweep_stale()
     if shutil.disk_usage(str(BACKUP_DIR)).free < int(size) + _UPLOAD_SLACK:
         return "There is not enough free space for this upload."
     try:

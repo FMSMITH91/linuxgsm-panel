@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from flask import jsonify, request
 from flask_login import current_user, login_required
 
-from panel.core import i18n
+from panel.core import i18n, runtime_stats
 from panel.core.http import _json_body, _log_and_generic
 from panel.db.models import LOCAL_HOST_LABEL
 from panel.ops import backup as bk
@@ -37,7 +37,7 @@ from panel.routes import _shared
 from panel.security.account_guard import step_up_required
 from panel.security.auth import (EDIT_FILES, RESTORE_BACKUP, get_game, has_permission, log_action,
                                  permission_required, server_access_required, superadmin_required)
-from panel.services import game_restore as grs
+from panel.services import game_restore as grs, upload_sweep
 
 # upload id -> {"uid", "kind", "sid", "user", "size", "got", "ts"}. An upload untouched this long is forgotten.
 # Every command and file path takes the id from this record (made here by secrets), never the URL's.
@@ -186,10 +186,34 @@ def _bup_no_edit():
 
 
 def register(app):
-    """The upload routes: four for a game server's backup, four for the panel's (start, piece, finish, cancel)."""
+    """The upload routes: four for a game server's backup, four for the panel's (start, piece, finish, cancel).
+
+    And the sweep of the part files a restart left (services/upload_sweep), on its supervised thread.
+    """
+    from app import _make_supervisor   # lazily: app imports this module while it is still loading
     _register_game(app)
     _register_game_cancel(app)
     _register_panel(app)
+    _make_supervisor(app)("upload-sweep", lambda: _bup_sweep_ticker(app))
+
+
+def _bup_live_games():
+    """The ids of the game servers an upload of this process is on now."""
+    with _uploads_lock:
+        return {e["sid"] for e in _uploads.values() if e["kind"] == "game"}
+
+
+def _bup_sweep_ticker(app):
+    runtime_stats.loop_started("upload-sweep", upload_sweep.EVERY)
+    while True:
+        time.sleep(upload_sweep.EVERY)
+        t0 = time.time()
+        try:
+            upload_sweep.sweep_pass(app, _bup_live_games())
+            runtime_stats.beat("upload-sweep", upload_sweep.EVERY, time.time() - t0)
+        except Exception:
+            runtime_stats.bump("loopfail", "upload-sweep")
+            app.logger.warning("upload part file sweep failed", exc_info=True)
 
 
 def _register_game(app):
@@ -315,6 +339,7 @@ def _bup_game_start(server_id):
         log_action(current_user, "game_backup_upload", target=gs.name, success=False, server=gs,
                    detail="refused: %s" % val)
         return jsonify({"success": False, "message": i18n.tr(val)}), 200
+    upload_sweep.remember(gs.id)
     return jsonify({"success": True, "id": uid, "chunk": grs.UPLOAD_CHUNK})
 
 
@@ -358,6 +383,7 @@ def _bup_game_finish(server_id, uid):
     if state == "unread":
         return jsonify({"success": False, "retry": True, "message": i18n.tr(val)}), 200
     _bup_drop(entry["uid"])
+    upload_sweep.forget(gs.id)
     ok = state == "ok"
     detail = ("%s (%d bytes)" % (val, entry["size"])) if ok else ("refused: %s" % val)
     log_action(current_user, "game_backup_upload", target=gs.name, success=ok, server=gs, detail=detail[:500])
@@ -377,6 +403,8 @@ def _bup_game_cancel(server_id, uid):
         return jsonify({"success": False, "message": i18n.tr("No such upload.")}), 404
     _bup_drop(entry["uid"])
     state, _val = _bup_game_run(gs, grs.upload_cancel_script(gs.short_name, entry["uid"]), 60)
+    if state == "ok":
+        upload_sweep.forget(gs.id)
     return jsonify({"success": state == "ok"})
 
 

@@ -11,6 +11,9 @@
    takes it for an empty password.
 4. A wipe schedule's save (POST /api/server/<id>/wipe-schedule) reads and writes the stored entry in one write: a
    wipe the sweep finished meanwhile is not carried over as pending (it ran again).
+5. Backup upload part files (services/upload_sweep, routes/backup_upload): a game upload's start records its
+   server, and the sweep removes stale part files there (and in the panel's own backup dir) after a restart,
+   not at the next upload; never beside a running upload or as an account the host has not confirmed.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -307,6 +310,105 @@ def _wipe_checks334():
 
 
 _SECTIONS334 += [_wipe_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 5. Upload part files a restart left behind: swept once stale, without waiting for the next upload
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+_UPHOME334 = os.path.join(_TMP334, "uphome", "p334up")
+
+
+def _parts334(folder, names_ages):
+    os.makedirs(folder, exist_ok=True)
+    for name, age in names_ages:
+        path = os.path.join(folder, name)
+        with open(path, "wb") as fh:
+            fh.write(b"part")
+        os.utime(path, (_time334.time() - age, _time334.time() - age))
+
+
+def _up_shell334(seen):
+    def run(_server, user, script, timeout=30, selfname=None, stdin_text=None):
+        seen.append(user)
+        r = _sp334.run(["/bin/bash", "-c", script.replace("/home/p334up", _UPHOME334)], capture_output=True,  # nosec B603
+                       timeout=60, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        return r.stdout.decode(), r.stderr.decode(), r.returncode
+    return run
+
+
+def _sweep_once334(sid, live, refusal=None):
+    """One upload_sweep pass over this part's folders: (panel dir left, game dir left, accounts asked, still recorded)."""
+    import pathlib as _pl334
+    from panel.core.config import update_config as _uc334
+    from panel.ops import backup as _bk334
+    from panel.routes import _shared as _shd334
+    from panel.services import upload_sweep as _us334
+    panel_dir = os.path.join(_TMP334, "panel-backups")
+    game_dir = os.path.join(_UPHOME334, "lgsm", "backup")
+    _parts334(panel_dir, ((".upload-%s.part" % ("a" * 32), 3 * 3600), (".upload-%s.part" % ("b" * 32), 60)))
+    _parts334(game_dir, ((".panel-upload-%s.part" % ("c" * 32), 3 * 3600), (".panel-upload-%s.part" % ("d" * 32), 60)))
+    _uc334(lambda cfg: cfg.setdefault("backup_upload_parts", {}).update({str(sid): _time334.time() - 3 * 3600}))
+    seen = []
+    _p9_patch(_bk334, "BACKUP_DIR", _pl334.Path(panel_dir))
+    _p9_patch(_shd334, "game_account_write_refusal", lambda *_a, **_k: refusal)
+    _p9_patch_sm("shell_as_game_user", _up_shell334(seen))
+    try:
+        _us334.sweep_pass(_p9, live)
+    finally:
+        _p9_restore_all()
+    left = (sorted(n[-10:] for n in os.listdir(panel_dir)), sorted(n[-10:] for n in os.listdir(game_dir)), seen,
+            str(sid) in (_load334().get("backup_upload_parts") or {}))
+    _shutil334.rmtree(panel_dir, ignore_errors=True)
+    _shutil334.rmtree(game_dir, ignore_errors=True)
+    _us334.forget(sid)
+    return left
+
+
+def _load334():
+    from panel.core.config import load_config as _lc334
+    return _lc334()
+
+
+def _upload_route334(sid):
+    """Start then cancel a game backup upload through the routes, the host's answers stubbed: the record after each."""
+    from panel.routes import _shared as _shd334, backup_upload as _bu334
+    _p9_patch(_shd334, "game_account_write_refusal", lambda *_a, **_k: None)
+    _p9_patch(_bu334, "_bup_game_run", lambda gs, script, timeout, stdin=None: ("ok", ""))
+    c = _p9_client(P9_ADMIN)
+    try:
+        uid = (c.post("/api/panel/backup/game/%d/upload" % sid, json={"size": 10}).get_json() or {}).get("id")
+        started = str(sid) in (_load334().get("backup_upload_parts") or {})
+        c.post("/api/panel/backup/game/%d/upload/%s/cancel" % (sid, uid))
+        cancelled = str(sid) in (_load334().get("backup_upload_parts") or {})
+    finally:
+        _p9_restore_all()
+    return bool(uid), started, cancelled
+
+
+def _sweep_checks334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    sid = _p9_new_server(P9_HOST, "p334up", "rust", 28335, name="p334-up")
+    try:
+        swept = _sweep_once334(sid, set())
+        live = _sweep_once334(sid, {sid})
+        refused = _sweep_once334(sid, set(), refusal="not a plain game account")
+        route = _upload_route334(sid)
+    finally:
+        _p9_delete_server(sid)
+    fresh = "b" * 5 + ".part"
+    check("uploads: the sweep removes a part file a restart left once it is stale — the panel's own and a game "
+          "server's an upload was recorded on, as its account — keeps the fresh ones and forgets the server",
+          swept == ([fresh], ["d" * 5 + ".part"], ["p334up"], False), repr(swept))
+    check("uploads: ...a game server with an upload of this process running is not swept, and its record stays",
+          live[1:] == (["c" * 5 + ".part", "d" * 5 + ".part"], [], True) and live[0] == [fresh], repr(live))
+    check("uploads: ...nor one whose account the host has not confirmed is a plain game account (asked again next "
+          "pass)", refused[1:] == (["c" * 5 + ".part", "d" * 5 + ".part"], [], True), repr(refused))
+    check("uploads: a game upload's start records its server and its cancel forgets it (control), nothing reaching a "
+          "host", route == (True, True, False) and len(_P9_TRIPPED) == trips, repr((route, _P9_TRIPPED[trips:])))
+
+
+_SECTIONS334 += [_sweep_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

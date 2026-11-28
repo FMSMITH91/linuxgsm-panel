@@ -49,6 +49,7 @@ WORKERS = (
     ("host-reboot", "Host reboots", "Carries out a reboot you started, and brings servers back after it."),
     ("reboot-when-empty", "Reboot when empty", "Reboots a host you queued, once its players leave."),
     ("restore-recover", "Game restores", "Finishes a game restore the panel lost track of in a restart."),
+    ("upload-sweep", "Upload clean-up", "Removes what a backup upload left behind when it never finished, once it is two hours old."),
 )
 
 
