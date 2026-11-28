@@ -46,6 +46,7 @@ S_NAME_TAKEN = "A website with that name already exists on this host."
 S_NO_PORT = "This host has no free website port left (20000-20999)."
 S_NO_HOST = "Choose the host the website runs on."
 S_QUOTA = "Your group already has as many websites as it may have."
+S_CUSTOMER_SUPER = "Only a superadmin can give a new website to a customer."
 S_CONFIRM = "Type the website's name to confirm."
 S_BAD_LIMIT = "{field} must be a whole number from {low} to {high}."
 # The Settings form's labels, so a refusal names the field the way the page does (never the column's name).
@@ -443,7 +444,8 @@ def add_target(data):
     """
     if creates_as_admin(current_user):
         remote = _admin_host(data)
-        return remote, _customer_group(data), (None if remote else (400, S_NO_HOST))
+        group, refused = _customer_group(data)
+        return remote, group, refused or (None if remote else (400, S_NO_HOST))
     group = _wa.create_target(current_user)
     if group is None:
         return None, None, (403, S_QUOTA)
@@ -453,12 +455,19 @@ def add_target(data):
 
 
 def _customer_group(data):
-    """The customer group an administrator named for a new site, or None (no group, or not a customer group)."""
+    """(the customer group an administrator named for a new site or None, refusal or None).
+
+    Only a superadmin gives a site to a customer: a group administrator holding MANAGE_WEBSITES administers their
+    own group's sites, never another tenant's, so naming any customer group is refused, not ignored (OWASP
+    Authorization Cheat Sheet, "Enforce Least Privileges", "Deny by Default").
+    """
     try:
         group = db.session.get(Group, int(data.get("customer_id") or data.get("group_id")))
     except (TypeError, ValueError):
-        return None
-    return group if group is not None and group.is_customer else None
+        return None, None
+    if group is None or not group.is_customer:
+        return None, None
+    return (group, None) if current_user.is_superadmin else (None, (403, S_CUSTOMER_SUPER))
 
 
 def _defaults():

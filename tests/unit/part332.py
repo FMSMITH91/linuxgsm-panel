@@ -166,6 +166,29 @@ def _s5_markers(st):
     eq("website files (control: a free name): created", (ok.status_code, _p9_json(ok).get("success")), (200, True))
 
 
+def _s5_customer_group(st):
+    import flask_login
+    cust_site = _site332(st, "p332cg")
+    _cu, grp = _customer332("p332cg", [cust_site])
+    admin = _user332("p332-admin")
+    staff = _Group332(name="p332-staff", description="", is_default=False, is_customer=False)
+    staff.set_permissions([_auth332.MANAGE_WEBSITES])
+    _db332.session.add(staff)
+    admin.groups = [staff]
+    _db332.session.commit()
+    _ROWS332["groups"].append(staff.id)
+    _p9_patch(_wa332, "can_create", lambda user: True)
+    r = _Client332(admin.id).post("/websites/add", json={"name": "p332new", "kind": "static", "customer_id": grp.id})
+    with _p9.test_request_context("/websites/add"):
+        flask_login.login_user(_db332.session.get(_User332, st.su.id))
+        got = _w332.add_target({"customer_id": grp.id})
+    eq("new website (POST /websites/add by a group administrator naming a customer group): refused (403), not a "
+       "site attached to another tenant", (r.status_code, "superadmin" in (_p9_json(r).get("message") or "")),
+       (403, True))
+    eq("new website (control: a superadmin names the customer group): the site joins it",
+       (got[1].id if got[1] is not None else None, got[2]), (grp.id, None))
+
+
 # ── running it ────────────────────────────────────────────────────────────────────────────────────
 def _cleanup332():
     _db332.session.rollback()
@@ -209,7 +232,7 @@ with _p9.app_context():
         _seams332()
         _st332 = _rows332()
 
-        for _sec332 in (_s5_markers,):
+        for _sec332 in (_s5_markers, _s5_customer_group,):
             check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332, _st332), _ran332.last)
         eq("part332: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips332:], [])
     finally:
