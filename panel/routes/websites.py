@@ -16,8 +16,9 @@ limits, image updates, removal); a superadmin may also give it the internet. Add
 websites_access.can_create. Putting a site online, deleting it and changing its full-internet switch also
 take a recent password check (account_guard.step_up_required; OWASP Authentication Cheat Sheet, "Require
 Re-authentication for Sensitive Features"), as do a backup restore and the site's own certificate in their
-modules. Everything on the host goes through ssh_manager.websites, which answers (ok, sentence) and never a
-command's raw output.
+modules. A site's install, Update, Retry, restore and Delete hold the site while they run
+(services/website_claims), so a second one meanwhile is refused instead of running beside it. Everything on
+the host goes through ssh_manager.websites, which answers (ok, sentence) and never a command's raw output.
 
 The sibling modules (websites_domains, _files, _backups, _settings, _apps, _customers, _proxy, _guard and
 databases_sites) share the helpers here and are registered by register().
@@ -40,6 +41,7 @@ from panel.ops.ssh_manager import websites as _sw
 from panel.security.account_guard import step_up_needed, step_up_refusal, step_up_required
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
                                  log_website_action)
+from panel.services import website_claims as _claims
 from panel.services import websites_access as _wa
 
 _log = logging.getLogger(__name__)
@@ -57,6 +59,8 @@ LIMIT_LABELS = {"mem_mb": "Memory (MB)", "cpu_milli": "CPU (1000 = one core)", "
                 "max_body_mb": "Largest upload (MB)", "backup_keep": "Backups to keep"}
 S_STRANDED = "The panel stopped before this website was finished. Delete it and add it again."
 S_BUSY = "This website is still being set up. Wait until that finishes (or fails), then delete it."
+S_GONE = "This website was removed."
+S_REMOVING = "This website is being removed, or its removal stopped part-way. Delete it again."
 S_RETRY_APP = "This app's install did not finish, so it cannot be set up again here. Delete the website and add it again."
 STATUS_FRESH = 10                 # seconds a site's status probe is reused
 _STATUS = {}                      # site id -> (monotonic time, probe dict)
@@ -168,14 +172,49 @@ def install_site(site, restart=True, progress=None):
     `progress` is told each part of the install as it begins (ssh_manager.websites.install).
     """
     if progress is not None:
-        ok, said = host_call(_sw.install, site.remote, site, site_db(site), True, restart, progress)
+        ok, said = host_install(site, site_db(site), True, restart, progress)
     elif restart:
-        ok, said = host_call(_sw.install, site.remote, site, site_db(site))
+        ok, said = host_install(site, site_db(site))
     else:
-        return host_call(_sw.install, site.remote, site, site_db(site), True, False)
+        return host_install(site, site_db(site), True, False)
     if ok and restart:
         note_installed(site)
     return ok, said
+
+
+def gone(site):
+    """Whether `site`'s row is no longer in the database (another request removed it after this one read it)."""
+    return db.session.query(Website.id).filter(Website.id == site.id).first() is None
+
+
+def host_install(site, *args):
+    """ssh_manager.websites.install for `site` (with `args`), held as the site's "install": (ok, sentence).
+
+    Every install of a site comes through here, so none runs beside another thread's Delete, Update or restore of
+    it (services/website_claims): the install would make the account a Delete is removing again. One refused says
+    what is running; a site removed meanwhile is never installed again.
+    """
+    with _claims.site_claim(site.id, "install") as other:
+        if other is not None:
+            return False, _claims.busy_sentence(other)
+        if gone(site):
+            return False, S_GONE
+        return host_call(_sw.install, site.remote, site, *args)
+
+
+def held_refusal(site, what):
+    """Claim `site` for `what` for the caller (released with website_claims.release): None, or the refusal to answer.
+
+    Refused, with nothing held, while another action holds it (409, what runs), and a site removed after the
+    request read it answers 404 as one that never existed.
+    """
+    other = _claims.claim(site.id, what)
+    if other is not None:
+        return say(409, _claims.busy_sentence(other))
+    if gone(site):
+        _claims.release(site.id)
+        abort(404)
+    return None
 
 
 def current_image(site):
@@ -588,7 +627,7 @@ def note_run_state(site, ok, said):
 
 
 def _install_worker(app, site_id):
-    with app.app_context():
+    with app.app_context(), _claims.site_claim(site_id, "install"):
         try:
             site = db.session.get(Website, site_id)
             if site is None:
@@ -692,8 +731,14 @@ def _retry(site):
     """
     if site.app_recipe and site.install_step:
         return say(409, S_RETRY_APP)
-    ok, said = install_site(site)
-    note_run_state(site, ok, said)
+    refused = held_refusal(site, "install")
+    if refused is not None:
+        return refused
+    try:
+        ok, said = install_site(site)
+        note_run_state(site, ok, said)
+    finally:
+        _claims.release(site.id)
     forget_status(site.id)
     return acted(site, "website_start", ok, said, "set up again after it failed" if ok else "")
 
@@ -801,15 +846,25 @@ def _admin_routes(app):
             return say(400, S_CONFIRM)
         if setting_up(site.id):
             return say(409, S_BUSY)
-        return _delete(site)
+        return _delete_held(site)
 
     @app.route("/websites/<int:site_id>/update-image", methods=["POST"])
     @login_required
     def website_update_image(site_id):
         site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        ok, said = install_site(site)
-        if ok:      # it was restarted from its new image: a site that had failed is running again
-            note_run_state(site, ok, said)
+        if setting_up(site.id):
+            return say(409, _claims.busy_sentence("install"))
+        if site.state == "removing":
+            return say(409, S_REMOVING)
+        refused = held_refusal(site, "update")
+        if refused is not None:
+            return refused
+        try:
+            ok, said = install_site(site)
+            if ok:      # it was restarted from its new image: a site that had failed is running again
+                note_run_state(site, ok, said)
+        finally:
+            _claims.release(site.id)
         forget_status(site.id)
         return acted(site, "website_update", ok, said, "image updated" if ok else "")
 
@@ -828,6 +883,20 @@ def _drop_databases(site):
         if not ok:
             return False, said
     return True, ""
+
+
+def _delete_held(site):
+    """Delete `site` holding it as "delete": a second Delete meanwhile, or an Update, install or restore, is refused.
+
+    A Delete that claims the site after another Delete removed it finds no row and answers as that one did, with no
+    host call and no second audit row.
+    """
+    with _claims.site_claim(site.id, "delete") as other:
+        if other is not None:
+            return say(409, _claims.busy_sentence(other))
+        if gone(site):
+            return done(True, "Website removed.")
+        return _delete(site)
 
 
 def _delete(site):

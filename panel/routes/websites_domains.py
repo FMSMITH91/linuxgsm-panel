@@ -648,7 +648,7 @@ def _move_into(site, moving):
     """
     if not moving:
         return ""
-    ok, said = _w.host_call(_sw.install, site.remote, site, _w.site_db(site), site.state == "running")
+    ok, said = _w.host_install(site, _w.site_db(site), site.state == "running")
     return "" if ok else i18n.tr(S_MOVED_FAILED, why=i18n.tr(said))
 
 

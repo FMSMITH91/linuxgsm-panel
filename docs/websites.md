@@ -575,6 +575,10 @@ Putting a site online, deleting it, restoring a backup, setting or removing its 
 full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
 password again after**), as the firewall and a game server's delete do.
 
+One thing at a time: while a site is being set up, updated, restored from a backup or deleted, another of those
+on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
+pressed twice removes the site once.
+
 ## Updates and settings
 
 When the signed catalog has a newer image for a site (a security rebuild), or the panel changed the files it

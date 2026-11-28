@@ -264,6 +264,93 @@ def _s2_customer(st):
 _SECTIONS333.append(_s2_customer)
 
 
+# ── 3. one action per website ───────────────────────────────────────────────────────────────────
+def _site_holder(site_id, what):
+    """A thread holding site `site_id` for `what` (services/website_claims), as an Update or a Delete does."""
+    from panel.services import website_claims as _cl333
+    return _Holder333(lambda: _cl333.claim(site_id, what), lambda: _cl333.release(site_id))
+
+
+def _s3_held_update(st, calls):
+    site = _site333(st.remote, "p333held")
+    h = _site_holder(site.id, "update")
+    try:
+        d = st.su.post("/websites/%d/delete" % site.id, json={"confirm": site.name})
+        u = st.su.post("/websites/%d/update-image" % site.id, json={})
+        s = st.su.post("/websites/%d/settings" % site.id, json={"limits": {"mem_mb": 768}})
+        rs = st.su.post("/websites/%d/backups/restore" % site.id, json={"name": _BACKUP333})
+    finally:
+        h.done()
+    _db333.session.expire_all()
+    eq("one action per website (an Update holds the site): Delete, Update and a backup restore answer 409 saying it is "
+       "being updated",
+       [(x.status_code, "being updated" in (_p9_json(x).get("message") or "")) for x in (d, u, rs)], [(409, True)] * 3)
+    eq("one action per website (an Update holds the site): a Settings save that reinstalls it is not installed, and "
+       "says why",
+       (s.status_code, "being updated" in (_p9_json(s).get("message") or "")), (502, True))
+    eq("one action per website (refused): the site is still there, no host call ran, no removal was audited",
+       (_db333.session.get(_Site333, site.id) is not None, calls, _audits333(site, "website_delete")), (True, [], []))
+    return site
+
+
+def _s3_held_delete(st, calls, site):
+    h = _site_holder(site.id, "delete")
+    try:
+        u = st.su.post("/websites/%d/update-image" % site.id, json={})
+        _db333.session.expire_all()
+        nightly = _ua333.update_site(_p9, _db333.session.get(_Site333, site.id), "automatic")
+    finally:
+        h.done()
+    eq("one action per website (a Delete holds the site): Update answers 409 'being removed'; the nightly Update is "
+       "not run, says so in the History, and installs nothing",
+       (u.status_code, "being removed" in (_p9_json(u).get("message") or ""), nightly[0],
+        [d for d, _ok in _audits333(site, "update_skipped")][-1:] and "being removed" in
+        _audits333(site, "update_skipped")[-1][0], calls), (409, True, False, True, []))
+
+
+def _s3_twice(st, calls, site):
+    first = st.su.post("/websites/%d/delete" % site.id, json={"confirm": site.name})
+    again = st.su.post("/websites/%d/delete" % site.id, json={"confirm": site.name})
+    eq("one action per website: a Delete removes the site; a Delete again finds nothing (404, never a 500); the host "
+       "was asked to remove it once, and one removal was audited",
+       (first.status_code, again.status_code, calls.count("remove"), len(_audits333(site, "website_delete"))),
+       (200, 404, 1, 1))
+
+
+def _s3_gone(st, calls):
+    site = _site333(st.remote, "p333gone")
+    _db333.session.expire_all()
+    site = _db333.session.get(_Site333, site.id)
+    loaded = (site.id, site.name)         # the row read, as by a request that read it before a Delete
+    con = _sql333.connect(_db333.engine.url.database, timeout=5)
+    try:
+        con.execute("DELETE FROM website WHERE id = ?", (loaded[0],))
+        con.commit()
+    finally:
+        con.close()
+    got = _ua333.update_site(_p9, site, "automatic")
+    _db333.session.expunge(site)
+    eq("one action per website: a site removed after the request read it is never installed again (the nightly "
+       "Update answers 'removed' and asks the host nothing)", (got[0], str(got[1]), calls), (False, _w333.S_GONE, []))
+
+
+def _s3_claims(st):
+    from panel.services import website_claims as _cl333
+    calls = _host333()
+    site = _s3_held_update(st, calls)
+    _s3_held_delete(st, calls, site)
+    ok = st.su.post("/websites/%d/update-image" % site.id, json={})
+    eq("one action per website control: with nothing holding it, Update installs the site once and lets it go",
+       (ok.status_code, calls.count("install"), _cl333.running(site.id)), (200, 1, None))
+    del calls[:]
+    _s3_twice(st, calls, site)
+    del calls[:]
+    _s3_gone(st, calls)
+
+
+_SECTIONS333.append(_s3_claims)
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()

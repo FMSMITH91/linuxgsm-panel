@@ -17,7 +17,6 @@ from panel.core import i18n
 from panel.core.config import decrypt_secret, encrypt_secret, load_config
 from panel.db.models import GameDatabase, db
 from panel.ops.ssh_manager import databases as _dbs
-from panel.ops.ssh_manager import websites as _sw
 from panel.routes import databases as _d
 from panel.routes import websites as _w
 from panel.security.account_guard import step_up_needed, step_up_refusal
@@ -122,7 +121,7 @@ def _reach(site):
     if len(site_rows(site)) > 1 or site.state not in ("running", "stopped") or _w.setting_up(site.id):
         return True, "Database added."
     running = site.state == "running"
-    ok, said = _w.host_call(_sw.install, site.remote, site, _w.site_db(site), running)
+    ok, said = _w.host_install(site, _w.site_db(site), running)
     _w.forget_status(site.id)
     if not ok:
         return True, i18n.Sentence(S_ADDED_NOT_REACHED, why=i18n.tr(said))

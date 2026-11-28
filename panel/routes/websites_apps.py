@@ -185,7 +185,7 @@ def _install(site, secret_vals):
     """The job body: (ok, the step that failed or "", why)."""
     steps = _steps(site)
     _mark(site, "account", True)          # marked first: a part-made account or container is undone too
-    ok, said = _w.host_call(_sw.install, site.remote, site)
+    ok, said = _w.host_install(site)
     if not ok:
         return False, "account", said, steps
     _w.note_installed(site)
@@ -200,11 +200,16 @@ def _install(site, secret_vals):
 
 
 def _worker(app, site_id, uid, secret_vals):
+    """The app install job's thread: the site held as its "install" for the whole job (services/website_claims)."""
     from panel.db.models import User
-    with app.app_context():
+    from panel.services import website_claims as _claims
+    with app.app_context(), _claims.site_claim(site_id, "install") as other:
         site, user = db.session.get(Website, site_id), db.session.get(User, uid)
         try:
-            ok, step, said, steps = _install(site, secret_vals)
+            if other is not None:       # another action holds the site: nothing is installed, nothing to undo
+                ok, step, said, steps = False, "account", _claims.busy_sentence(other), []
+            else:
+                ok, step, said, steps = _install(site, secret_vals)
         except Exception:  # noqa: BLE001 - any failure is undone, never left half-done
             _w._log.warning("app install raised", exc_info=True)
             ok, step, said, steps = False, site.install_step or "account", _w.S_UNREACHABLE, _safe_steps(site)
