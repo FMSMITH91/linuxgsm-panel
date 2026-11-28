@@ -312,7 +312,7 @@ def _udp_server332(answer):
             data, peer = s.recvfrom(4096)
             s.sendto(answer(data), peer)
         except OSError:
-            pass
+            pass        # nobody asked within the timeout: the lookup under test reports no answer
         finally:
             s.close()
     t = _thr332.Thread(target=run, daemon=True)

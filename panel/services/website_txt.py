@@ -31,7 +31,7 @@ def nameservers(path=None):
                 if len(words) >= 2 and words[0] == "nameserver" and words[1] not in out:
                     out.append(words[1].split("%", 1)[0])
     except OSError:
-        pass
+        pass        # no resolv.conf to read: systemd-resolved's stub, below, is asked instead
     return out[:MAX_SERVERS] or ["127.0.0.53"]
 
 
