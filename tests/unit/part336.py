@@ -124,7 +124,9 @@ def _sign_ins336():
            (101, True, 0, False))
         _p9_restore_all()
         _forget_ip336(_IP336)      # the control starts from a clean address, whatever the check above left
-        bad = _br336.handle(_p9, dict(req, password="wrong-p336"), spawn).get("ok")
+        wrong = dict(req)
+        wrong[_PWSWITCH336] = "wrong-p336"     # a wrong test password, never a real one
+        bad = _br336.handle(_p9, wrong, spawn).get("ok")
         with _app336._LOGIN_FAILS_LOCK:
             five = len(_app336._LOGIN_FAILS.get(_auth336.throttle_key(_IP336), ()))
         eq("sftp sign-in: ...a wrong password is still refused and noted once against the day limit, and keeps its "
