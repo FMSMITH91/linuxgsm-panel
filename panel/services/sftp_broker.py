@@ -411,15 +411,36 @@ def _throttled(ip, now):
     return len(fails) >= LOGIN_MAX_FAILS or account_guard.ip_day_blocked(tk, now)
 
 
-def _count_failure(ip, now):
-    """Count one failed sign-in from `ip` for the address throttle and its day limit."""
+def _reserve_attempt(ip, now):
+    """Count one sign-in attempt from `ip` against the address's 5-minute limit (given back on success).
+
+    Reserved before the password is checked, as /login reserves it, so a parallel burst cannot all
+    read "under the limit". The day limit is not touched here: it counts failures only (_note_day).
+    """
     from app import _LOGIN_FAILS, _LOGIN_FAILS_LOCK
+    from panel.security.auth import throttle_key
+    with _LOGIN_FAILS_LOCK:
+        _LOGIN_FAILS.setdefault(throttle_key(ip), []).append(now)
+
+
+def _note_day(ip, now):
+    """Count one FAILED sign-in from `ip` against the address's day limit (account_guard.IP_DAY_FAILS).
+
+    Only a failure, as /login notes it (auth_routes._login_fail): a successful sign-in used to be
+    noted here too and was never given back, so 100 good sign-ins in a day from one address (a
+    sync script, an office behind one NAT address) shut SFTP and the web sign-in for that address
+    (OWASP Authentication Cheat Sheet, "Account Lockout": a lockout must not become a denial of
+    service).
+    """
     from panel.security import account_guard
     from panel.security.auth import throttle_key
-    tk = throttle_key(ip)
-    with _LOGIN_FAILS_LOCK:
-        _LOGIN_FAILS.setdefault(tk, []).append(now)
-    account_guard.ip_day_note(tk, now)
+    account_guard.ip_day_note(throttle_key(ip), now)
+
+
+def _count_failure(ip, now):
+    """Count one failed sign-in from `ip` for the address throttle and its day limit."""
+    _reserve_attempt(ip, now)
+    _note_day(ip, now)
 
 
 def _authlog(ip, what="failed"):
@@ -515,7 +536,7 @@ def _h_auth_kbd(_app, req, spawn):
     if _throttled(ip, now):
         _authlog(ip, "blocked")
         return {"ok": False}
-    _count_failure(ip, now)              # reserved now, given back only on a sign-in (as /login does)
+    _reserve_attempt(ip, now)            # reserved now, given back only on a sign-in (as /login does)
     name, user = _named(req.get("username"))
     slot, _left = account_guard.account_reserve(name, now)
     if slot is None:
@@ -561,7 +582,7 @@ def _code_refusal(user, code):
 
 
 def _release_failure(ip, now):
-    """Give back the address slot _count_failure took, for an attempt that signed in."""
+    """Give back the address slot _reserve_attempt took, for an attempt that signed in."""
     from app import _LOGIN_FAILS, _LOGIN_FAILS_LOCK
     from panel.security.auth import throttle_key
     tk = throttle_key(ip)
@@ -577,6 +598,7 @@ def _kbd_fail(ip, name, now, slot, why):
     """Log, audit and (once per pause) alert one failed password sign-in; the refusal answer."""
     from flask import g
     from panel.routes.auth_routes import _note_lockout
+    _note_day(ip, now)                   # the 5-minute slot _reserve_attempt took is kept: it counts this failure
     _authlog(ip)
     who = name or "(blank)"
     _sftp_audit(ip, None, "sftp_login_failed", target=who, actor=who, detail="password: %s" % why, success=False)

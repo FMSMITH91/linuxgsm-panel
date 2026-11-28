@@ -145,9 +145,10 @@ panel account and the SFTP service on; there are no separate FTP or SSH accounts
 ## Signing in safely
 
 - Sign-in counts against the same limits as the web sign-in: 8 failures from one address in 5
-  minutes, then a pause; a day limit per address; and a pause for a name after repeated wrong
-  passwords (password sign-in only: a key cannot be guessed, so wrong passwords sent by someone else
-  cannot lock you out of key sign-in). Each failure is in the audit log and in `data/auth.log`, which
+  minutes, then a pause; a day limit of failures per address (a successful sign-in never counts, so
+  a client that signs in often cannot lock its own address out); and a pause for a name after
+  repeated wrong passwords (password sign-in only: a key cannot be guessed, so wrong passwords sent by
+  someone else cannot lock you out of key sign-in). Each failure is in the audit log and in `data/auth.log`, which
   the panel's fail2ban jail reads.
 - A deactivated account, one that must change its password first, and one that Settings requires
   two-factor authentication of and has none, cannot sign in.
