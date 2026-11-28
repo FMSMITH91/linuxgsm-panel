@@ -711,6 +711,8 @@ PORT_HELD_KEPT = ("The websites' firewall rule for port {port} was left in place
 PORTS_PROXIED = ("The panel is set to sit behind a reverse proxy (trust_proxy), which may serve it on ports 80 and "
                  "443, so the websites did not change those ports' firewall rules. Open them on the host's Network "
                  "tab if the sites need them and nothing else uses them.")
+UFW_OFF = ("UFW is not active on this host, so it filters nothing and its stored rules cannot be read here: no rule "
+           "for ports 80 and 443 was added or removed, and any it stores apply again when UFW is turned on.")
 PORTS_MOVED = ("The host's firewall changed while the websites' rules were being removed, so some may still be "
                "there. Try again.")
 # A port item of a ufw rule's port column: one port, or a lo:hi range (several are comma-separated).
@@ -821,7 +823,8 @@ def ports_apply(remote, proxy, enabled):
     rule already decides is left to that rule and named, never re-added (which would replace it); only
     the websites' own labelled rules are deleted, by number, each naming the rule it means. Ports 80 and
     443 are left alone where they are also the panel's or SSH's (PORT_HELD), or where the panel sits
-    behind a reverse proxy that may hold them (PORTS_PROXIED). Sources compare as ufw stores them.
+    behind a reverse proxy that may hold them (PORTS_PROXIED). Sources compare as ufw stores them. With
+    ufw off nothing is changed, and the answer says so (UFW_OFF) instead of saying the ports are set.
     """
     if not _core.is_local_server(remote):
         return False, ONLY_LOCAL
@@ -836,6 +839,11 @@ def ports_apply(remote, proxy, enabled):
         out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
         if rc != 0:
             return False, FAILED
+        from panel.ops.ssh_manager import firewall as _fw
+        if not _fw._ufw_is_active(out):
+            # An inactive ufw lists none of its stored rules: nothing here can be seen, so nothing is added (blind,
+            # an add could replace a stored rule) or said to be closed (the stored allows apply again when it is on).
+            return True, UFW_OFF
         notes = _ports_add(remote, out, want, held)
         if notes is None:
             return False, FAILED

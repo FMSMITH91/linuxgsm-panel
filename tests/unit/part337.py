@@ -30,6 +30,7 @@ from panel.ops.ssh_manager import hosts as _hosts337
 from panel.ops.ssh_manager import websites as _sw337
 from panel.routes import websites as _w337
 from panel.routes import websites_domains as _wd337
+from panel.routes import websites_proxy as _wpr337
 
 _ROWS337 = {"remotes": [], "users": []}
 _LABEL337 = "lgsmpanel-websites"
@@ -323,6 +324,37 @@ def _s1_sources(_st):
        (["ufw-allow-from-port", "ufw-allow-from-port"], ["443/tcp", "80/tcp"]))
 
 
+def _tunnel337(st, ufw):
+    """The proxy settings' apply in tunnel mode with the connector refused, `ufw` as the host's: its answer."""
+    _p9_patch(_sw337, "_core", ufw)
+    _p9_patch(_sw337, "tunnel_apply", lambda *a, **k: (False, _sw337.TUNNEL_FAILED))
+    row = _w337.proxy_row(st.host.id)
+    row.exposure_mode, row.tunnel_provider = "tunnel", "cloudflare"
+    try:
+        return _wpr337._apply(st.host, row)
+    finally:
+        row.exposure_mode, row.tunnel_provider = "public", ""
+        _db337.session.commit()
+
+
+def _s1_ufw_off(st):
+    _host_facts337()
+    stored = _both337("80/tcp", comment=_LABEL337)
+    ufw = _Ufw337(stored, active=False)
+    got = [_apply337(ufw, _proxy337(), on) for on in (True, False)]
+    eq("websites G6: with ufw off, Put online and the last site offline change no stored rule and say ufw is off "
+       "and its stored rules were not changed (never 'ports set')",
+       (got, ufw.writes(), ufw.rules), ([(True, _sw337.UFW_OFF)] * 2, [], stored))
+    ok, said = _tunnel337(st, _Ufw337(stored, active=False))
+    eq("websites G6: switching to Tunnel with ufw off (the connector refused) says the stored rules were not "
+       "changed, not that 80 and 443 are closed",
+       (ok, _sw337.UFW_OFF in str(said), _wpr337.S_TUNNEL_CLOSED in str(said)), (False, True, False))
+    ufw = _Ufw337(stored)
+    ok, said = _tunnel337(st, ufw)
+    eq("websites G6 (control): with ufw on, Tunnel closes the websites' rules and says 80 and 443 are closed",
+       (ok, _wpr337.S_TUNNEL_CLOSED in str(said), ufw.rules), (False, True, []))
+
+
 def _cleanup337():
     _db337.session.rollback()
     for model, ids in ((_User337, _ROWS337["users"]), (_Remote337, _ROWS337["remotes"])):
@@ -354,7 +386,7 @@ with _p9.app_context():
     try:
         _p9_arm(who="part337")
         _st337 = _state337()
-        for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources):
+        for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])
