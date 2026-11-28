@@ -19,6 +19,8 @@
 7. The helper's restore swap (tools/panel-helper restore_copy_members, _restore_run): every member is copied before
    any is renamed, and a failed rename puts the renamed ones back, so a restore is never half old, half new; the
    old WAL/SHM pair goes only when the new database is in place.
+8. A root file written where there is no helper (security/privileged.remote_write_command, and the content cron's)
+   goes to a temp beside it and is renamed into place: a write cut off part-way leaves the file as it was.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -570,6 +572,50 @@ def _restore_checks334():
 
 
 _SECTIONS334 += [_restore_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 8. A root file written on a host with no helper is replaced whole, never left half written
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _root_write334(cmd, cut):
+    """Run a remote root-file write under a temp root; `cut` makes its base64 stop part-way (a dropped session).
+
+    (exit status, the file's text, its mode, what else is in its folder).
+    """
+    import stat as _stat334
+    root = _tempfile334.mkdtemp(prefix="p334-root-", dir=_TMP334)
+    folder = os.path.join(root, "etc", "fail2ban", "jail.d")
+    os.makedirs(folder)
+    target = os.path.join(folder, "zz-panel-whitelist.local")
+    with open(target, "w", encoding="utf-8") as fh:
+        fh.write("old whitelist\n")
+    fake = os.path.join(root, "bin")
+    os.makedirs(fake)
+    with open(os.path.join(fake, "base64"), "w", encoding="utf-8") as fh:
+        fh.write("#!/bin/sh\nhead -c 3\nexit 1\n")
+    os.chmod(os.path.join(fake, "base64"), 0o755)  # nosec B103 - this part's own stand-in program
+    path = (fake + ":" if cut else "") + "/usr/bin:/bin"
+    r = _sp334.run(["/bin/bash", "-c", cmd.replace(" /etc/", " %s/etc/" % root)], capture_output=True,  # nosec B603
+                   timeout=30, env={"PATH": path, "LC_ALL": "C"})
+    with open(target, encoding="utf-8") as fh:
+        text = fh.read()
+    return r.returncode != 0, text, oct(_stat334.S_IMODE(os.stat(target).st_mode)), sorted(os.listdir(folder))
+
+
+def _root_write_checks334():
+    from panel.security import privileged as _priv334
+    body = "[DEFAULT]\nignoreip = 10.0.0.1/8\n"
+    cmd = _priv334.remote_write_command("fail2ban-panel-whitelist", body)
+    cut = _root_write334(cmd, True)
+    check("remote root write: a write cut off part-way (its decode stopped) fails and leaves the file as it was, no "
+          "temp beside it (it was written over in place: jail.local or a drop-in left half written)",
+          cut == (True, "old whitelist\n", oct(0o644), ["zz-panel-whitelist.local"]), repr(cut))
+    whole = _root_write334(cmd, False)
+    check("remote root write: ...while a whole write replaces the file at its mode (control)",
+          whole == (False, body, oct(0o644), ["zz-panel-whitelist.local"]), repr(whole))
+
+
+_SECTIONS334 += [_root_write_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

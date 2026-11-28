@@ -3345,9 +3345,9 @@ def write_target(name):
 def remote_write_command(name, content):
     """The shell command that writes `content` to a named destination on a REMOTE host.
 
-    A remote has no helper, so this is still `base64 -d > path` — but the path comes from
-    WRITE_TARGETS rather than from a call site, and base64 keeps every byte of the content inert on
-    the way through the shell.
+    A remote has no helper, so this is still base64 decoded by the shell — but the path comes from
+    WRITE_TARGETS rather than from a call site, base64 keeps every byte of the content inert on the
+    way through the shell, and the file is replaced whole, never written over (_r40_replace_sh).
 
     The parent directory is created first, as the helper's write does (os.makedirs in
     do_write_file). A stock socket-activated Ubuntu 24.04 has no /etc/systemd/system/ssh.socket.d,
@@ -3355,10 +3355,23 @@ def remote_write_command(name, content):
     The directory is the table path's own dirname, never anything a caller passed.
     """
     path, mode = write_target(name)
+    return "mkdir -p -m 755 %s && %s" % (shlex.quote(os.path.dirname(path)), _r40_replace_sh(path, mode, content))
+
+
+def _r40_replace_sh(path, mode, content):
+    """Shell that replaces root file `path` whole: a temp beside it, written, chmod'ed, synced, then renamed.
+
+    `base64 -d > path` wrote over the file in place, so a write cut off part-way (the SSH session
+    dropped, the command timed out, the disk filled) left jail.local, an sshd or ssh.socket drop-in or
+    a cron file empty or half written. The temp is a dot-name in the same directory, which none of
+    those readers (fail2ban's *.local, sshd's and systemd's *.conf, cron's dotless names) takes up,
+    and it is removed when any step fails. The rename is atomic within the directory.
+    """
     b64 = base64.b64encode(content.encode()).decode()
-    return ("mkdir -p -m 755 %s && echo %s | base64 -d > %s && chmod %o %s"
-            % (shlex.quote(os.path.dirname(path)), shlex.quote(b64), shlex.quote(path), mode,
-               shlex.quote(path)))
+    tmpl = os.path.join(os.path.dirname(path), ".%s.panel-XXXXXX" % os.path.basename(path))
+    return ('t=$(mktemp %s) && { echo %s | base64 -d > "$t" && chmod %o "$t" && { sync -- "$t" 2>/dev/null || true; } '
+            '&& mv -f -T "$t" %s || { rm -f -- "$t"; false; }; }'
+            % (shlex.quote(tmpl), shlex.quote(b64), mode, shlex.quote(path)))
 
 
 def remote_content_cron_command(user, content):
@@ -3367,10 +3380,7 @@ def remote_content_cron_command(user, content):
     Same shape as remote_write_command, but the destination is per-user so it cannot live in
     WRITE_TARGETS — the path is still built here from a validated name, not passed in.
     """
-    path = _r22a_content_cron_path(_username(user))
-    b64 = base64.b64encode(content.encode()).decode()
-    return ("echo %s | base64 -d > %s && chmod 644 %s"
-            % (shlex.quote(b64), shlex.quote(path), shlex.quote(path)))
+    return _r40_replace_sh(_r22a_content_cron_path(_username(user)), 0o644, content)
 
 
 def verbs():
