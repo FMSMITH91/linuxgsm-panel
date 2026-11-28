@@ -168,7 +168,11 @@ def _look(gs):
     new_state, lines = parse_read(out, state)
     with _LOCK:
         _STATE[gs.id] = new_state
-    _alert(gs, penalties(lines))
+    try:
+        _alert(gs, penalties(lines))
+    except Exception as exc:  # noqa: BLE001 - a failed alert must not end the sweep of the other servers
+        # The class only: the alert's text names players (module docstring, PERSONAL DATA).
+        _log.warning("b3 events: the alert for server %s failed (%s)", gs.id, type(exc).__name__)
 
 
 def watched(by_remote, probes):
