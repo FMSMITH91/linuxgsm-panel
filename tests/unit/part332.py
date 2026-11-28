@@ -166,6 +166,32 @@ def _s3_render(st):
     _db332.session.commit()
 
 
+# ── 4. Two tenants on one domain ─────────────────────────────────────────────────────────────────────
+def _s4_tenants(st):
+    site_a = _site332(st, "p332ta")
+    site_b = _site332(st, "p332tb", domain=False, state="creating")
+    site_a2 = _site332(st, "p332ta2", domain=False, state="creating")
+    _customer332("p332ta", [site_a, site_a2])
+    _customer332("p332tb", [site_b])
+    su = _Client332(st.su.id)
+    domain = site_a.domains[0].domain
+    r3 = su.post("/websites/%d/domains/add" % site_a2.id, json={"domain": domain, "folder": "blog"})
+    r1 = su.post("/websites/%d/domains/add" % site_b.id, json={"domain": domain, "folder": "shop"})
+    b1, held1 = _p9_json(r1), _Dom332.query.filter_by(domain=domain, path="/shop").first()
+    r2 = su.post("/websites/%d/domains/add" % site_b.id, json={"domain": domain, "folder": "shop", "confirm_shared": True})
+    held2 = _Dom332.query.filter_by(domain=domain, path="/shop").first()
+    audit = [x.detail for x in _Audit332.query.filter_by(action="website_domain_add", website_id=site_b.id)]
+    eq("two tenants (POST .../domains/add, a customer's site in a folder of another customer's domain): asked first, "
+       "the sentence naming both customers and the shared sign-ins; nothing is added until it is confirmed",
+       (r1.status_code, b1.get("confirm_shared"), "customer-p332ta" in (b1.get("message") or ""),
+        "customer-p332tb" in (b1.get("message") or ""), "sign-ins" in (b1.get("message") or ""), held1 is None),
+       (409, True, True, True, True, True))
+    eq("two tenants (confirmed): added, and the audit row says it was confirmed",
+       (r2.status_code, held2 is not None, any("confirmed" in (d or "") for d in audit)), (200, True, True))
+    eq("two tenants (control: a site of the same customer in a folder of its own domain): no confirmation asked",
+       (r3.status_code, _p9_json(r3).get("confirm_shared")), (200, None))
+
+
 # ── 5. Internal markers, and only a superadmin gives a site to a customer ───────────────────────────
 def _said332(resp):
     return _p9_json(resp).get("message") or ""
@@ -257,7 +283,7 @@ with _p9.app_context():
         _seams332()
         _st332 = _rows332()
 
-        for _sec332 in (_s3_render, _s5_markers, _s5_customer_group,):
+        for _sec332 in (_s3_render, _s4_tenants, _s5_markers, _s5_customer_group,):
             check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332, _st332), _ran332.last)
         eq("part332: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips332:], [])
     finally:

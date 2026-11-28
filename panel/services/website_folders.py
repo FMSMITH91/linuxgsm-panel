@@ -23,6 +23,13 @@ THE SHARED ORIGIN (never a block; the Domains tab says it beside the folder form
     as possible), and the panel never claims it isolates: RFC 6265 section 8.5 says a path gives no integrity
     protection from another path of the same host.
 
+TWO TENANTS ON ONE DOMAIN (a confirmation, never a block)
+    A site whose customers differ from those of the domain's other sites (the operator's own sites, in no customer
+    group, count as one tenant) would share their origin with another tenant: each could read the other's sign-ins.
+    Adding such an address needs an explicit confirmation (`confirmed`) whose sentence names both tenants and that
+    risk (S_TWO_TENANTS; OWASP Multi-Tenant Security Cheat Sheet, "Key Risks": cross-tenant access), and the audit
+    row says it was confirmed.
+
 MOVING A SITE INTO OR OUT OF A FOLDER
     A static, PHP or runtime site moves when its first address goes on: its own server is written again with the
     folder (refusal's `moves`), as its files are the operator's and need nothing else. A one-click app keeps the
@@ -41,9 +48,14 @@ S_ONE_FOLDER = "Every address of a website is in the same folder. This website's
 S_APP_FOLDER = ("This app keeps the address it was installed with in its own settings, so it does not move into a "
                 "folder. Choose the folder when you install an app.")
 WHERE_ROOT = "the root of their domains"
-# The one line under each folder address (the Domains tab); the folder form says OWASP's recommendation itself.
-SHARED_NOTE = ("Shares {domain} with your other apps: browsers do not keep their sign-ins apart. A subdomain "
-               "({sub}) does.")
+# The one line under each folder address (the Domains tab); the folder form says OWASP's recommendation itself. It
+# says the same whoever the other sites on the domain belong to.
+SHARED_NOTE = ("Shares {domain} with the other websites on it: browsers do not keep their sign-ins apart, so each can "
+               "read the others'. A subdomain ({sub}) does.")
+S_TWO_TENANTS = ("{domain} is used by {others}, and this website belongs to {mine}. On one domain both are one origin "
+                 "to browsers: each can read the other's sign-ins and act for its visitors. A subdomain keeps them "
+                 "apart. Confirm only if both are the same people.")
+OPERATOR = "the panel's own websites (no customer)"
 
 
 def _where(path):
@@ -113,11 +125,35 @@ def _site_refusal(site, path):
     return None
 
 
-def refusal(user, site, domain, path):
-    """(status, sentence) refusing address (`domain`, `path`) on `site` for `user`, or None when it may be added.
+def tenant(site):
+    """The tenant `site` belongs to: the names of its customer groups ((), the operator's own, when none)."""
+    return tuple(sorted(g.name for g in (site.groups or []) if g.is_customer))
+
+
+def _tenant_name(names):
+    return ", ".join(names) if names else i18n.Sentence(OPERATOR)
+
+
+def tenants_refusal(site, domain, held, confirmed=False):
+    """(409, sentence, {"confirm_shared": True}) when `site` and another site on `domain` belong to different tenants.
+
+    None when they are one tenant or the confirmation was given (`confirmed`): never a block (TWO TENANTS ON ONE
+    DOMAIN).
+    """
+    mine = tenant(site)
+    others = sorted({tenant(r.website) for r in held if r.website is not None and r.website_id != site.id} - {mine})
+    if not others or confirmed:
+        return None
+    named = ", ".join(i18n.tr(_tenant_name(o)) for o in others)
+    return 409, i18n.Sentence(S_TWO_TENANTS, domain=domain, others=named, mine=_tenant_name(mine)), {"confirm_shared": True}
+
+
+def refusal(user, site, domain, path, confirmed=False):
+    """(status, sentence[, extra]) refusing address (`domain`, `path`) on `site` for `user`, or None when it may be added.
 
     The domain's own shape, the panel's name and the site's quota are the caller's checks
-    (websites_domains.domain_refusal).
+    (websites_domains.domain_refusal). `confirmed` is the confirmation two tenants on one domain need
+    (tenants_refusal), whose refusal carries {"confirm_shared": True} for the page to ask it.
     """
     held = WebsiteDomain.query.filter_by(domain=domain).all()
     refused = _holder_refusal(user, site, path, held) if path else None
@@ -127,7 +163,8 @@ def refusal(user, site, domain, path):
         return 409, S_TAKEN if path else S_DOMAIN_TAKEN
     if path == "" and not held:
         return _site_refusal(site, path)
-    return _domain_refusal(user, site, domain, path, held) or _site_refusal(site, path)
+    return (_domain_refusal(user, site, domain, path, held) or _site_refusal(site, path)
+            or tenants_refusal(site, domain, held, confirmed))
 
 
 def moves(site, path):

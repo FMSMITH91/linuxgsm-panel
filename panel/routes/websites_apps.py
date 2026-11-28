@@ -398,7 +398,7 @@ def _start(data):
     site.install_started_at, site.install_steps_done = utcnow(), "[]"
     db.session.commit()
     from panel.routes import websites_domains
-    refused = websites_domains.add_first(site, _w.field(data, "domain"))
+    refused = websites_domains.add_first(site, _w.field(data, "domain"), data.get("confirm_shared") in (True, "1", "true", "on"))
     if refused:
         db.session.delete(site)     # nothing is on the host yet: the install has not started
         db.session.commit()

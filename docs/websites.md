@@ -350,7 +350,9 @@ of one domain are one origin to a browser: a script one of them serves can read 
 stored data and set cookies for their folders, so a flaw in one app can reach another app's sign-ins. A
 subdomain is a separate origin and does not have that problem. Each folder address on the Domains tab says
 so. The panel still sets each app's cookie path to its folder, which keeps their cookies from colliding,
-but a cookie path is not a security boundary.
+but a cookie path is not a security boundary. Putting a website of one customer on a domain another customer's
+website (or one of the panel's own) uses asks for a confirmation first, naming both and saying each could
+read the other's sign-ins; the audit log records that it was confirmed.
 
 How it works:
 

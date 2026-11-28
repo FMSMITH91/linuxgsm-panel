@@ -247,12 +247,13 @@ def _address(text, folder=None):
     return (clean, path), None
 
 
-def domain_refusal(site, text, folder=None):
-    """((domain, folder), None) when address `text` may be added to `site`, else (None, (status, sentence)).
+def domain_refusal(site, text, folder=None, confirmed=False):
+    """((domain, folder), None) when address `text` may be added to `site`, else (None, (status, sentence[, extra])).
 
     `text` is a domain, or a domain and its folder (example.org/forums); `folder`, from the Domains tab's folder
     form, is the folder when `text` names none ("" there is refused: that form adds a folder). Who may put a site
-    in a folder of which domain is website_folders.refusal's question.
+    in a folder of which domain is website_folders.refusal's question; `confirmed` is the confirmation two tenants
+    on one domain need there.
     """
     got, refused = _address(text, folder)
     if refused:
@@ -261,7 +262,7 @@ def domain_refusal(site, text, folder=None):
     own = website_domain(str(load_config().get("site_domain") or "").split(":", 1)[0])
     if own and clean == own:
         return None, (409, S_PANEL)
-    refused = _wf.refusal(current_user, site, clean, path)
+    refused = _wf.refusal(current_user, site, clean, path, confirmed)
     if refused:
         return None, refused
     quota = _wa.domain_quota_refusal(site)
@@ -295,15 +296,25 @@ def _site_check(site, name):
     return tls_own.check_for_domain(site.own_cert_pem.encode("ascii", "replace"), key.encode("ascii", "replace"), name)
 
 
-def add_first(site, text):
+def _confirmed(form):
+    """Whether the form carries the confirmation two tenants on one domain need (website_folders.tenants_refusal)."""
+    return form.get("confirm_shared") in (True, "1", "true", "on")
+
+
+def _added_detail(row, confirmed):
+    """The audit row of an added address; one shared with another tenant says it was confirmed."""
+    return "added domain %s%s" % (row.address, " (confirmed: shared with another tenant's website)" if confirmed else "")
+
+
+def add_first(site, text, confirmed=False):
     """Add the add form's address (a domain, or domain/folder) to a new site: None when added, else the sentence why not."""
-    got, refused = domain_refusal(site, text)
+    got, refused = domain_refusal(site, text, confirmed=confirmed)
     if refused:
         return refused[1]
     row = _store(site, *got)
     if row is None:
         return S_TAKEN
-    _w.audit(site, "website_domain_add", "added domain %s" % row.address)
+    _w.audit(site, "website_domain_add", _added_detail(row, confirmed and _shared(site, row)))
     _check(site, row)         # its DNS at once, so it is verified (and served once online) without a Check again
     return None
 
@@ -318,6 +329,12 @@ def _check(site, row):
     """Check the domain's DNS; one newly verified on a site online is applied at once (served from now on)."""
     state, addrs, hosts = _dns.check(row.domain, site.remote)
     row.dns_state, row.last_check_at = state, utcnow()
+def _shared(site, row):
+    """Whether `row`'s domain is also held by a site of another tenant (the confirmation was needed)."""
+    held = WebsiteDomain.query.filter(WebsiteDomain.domain == row.domain, WebsiteDomain.id != row.id).all()
+    return _wf.tenants_refusal(site, row.domain, held) is not None
+
+
     row.dns_cdn = _dns.provider(addrs) if state == "cdn" else ""
     newly = state in _dns.VERIFIED and row.verified_at is None
     if newly:
@@ -654,15 +671,17 @@ def _move_into(site, moving):
 def _add(site, form):
     """POST .../domains/add's work: a domain, or (with `folder`) a folder of a domain the user's sites hold."""
     folder = form.get("folder") if "folder" in form else None
-    got, refused = domain_refusal(site, _w.field(form, "domain"), folder if folder is None or isinstance(folder, str) else "")
+    confirmed = _confirmed(form)
+    got, refused = domain_refusal(site, _w.field(form, "domain"), folder if folder is None or isinstance(folder, str) else "",
+                                  confirmed)
     if refused:
         _w.audit(site, "website_domain_add", "refused domain: %s" % i18n.tr(refused[1]), False)
-        return _w.say(*refused)
+        return _w.say(refused[0], refused[1], **(refused[2] if len(refused) > 2 else {}))
     moving = _wf.moves(site, got[1])
     row = _store(site, *got)
     if row is None:
         return _w.say(409, S_TAKEN)
-    _w.audit(site, "website_domain_add", "added domain %s" % row.address)
+    _w.audit(site, "website_domain_add", _added_detail(row, confirmed and _shared(site, row)))
     moved = _move_into(site, moving)
     got = _check(site, row)
     return jsonify(dict(got, success=True, moved_note=moved))

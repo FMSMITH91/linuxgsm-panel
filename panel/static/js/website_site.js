@@ -356,22 +356,31 @@
   window.wsFolderAdd = function (e) {
     if (e && e.preventDefault) e.preventDefault();
     var inp = WS.el('wd-folder-path'), sel = WS.el('wd-folder-domain');
+  // Add an address. One whose domain another tenant's website uses is added only once the viewer confirms the
+  // server's sentence, which names both tenants and the shared sign-ins.
+  function addAddress(body, onAdded) {
     WS.say('wd-msg', WS.T('Adding…'));
-    WS.post(WS.R.act(ID, 'domains/add'), {domain: sel.value, folder: inp.value.trim()}).then(function (d) {
-      if (WS.done(d, 'wd-msg')) {
-        inp.value = '';
-        if (d.moved_note) WS.say('wd-msg', d.moved_note, 'err');
-        WS.reload();
+    WS.post(WS.R.act(ID, 'domains/add'), body).then(function (d) {
+      if (d && d.confirm_shared && !body.confirm_shared) {
+        WS.say('wd-msg', '');
+        window.confirmDialog({title: WS.T('Share this domain with another tenant?'), icon: 'exclamation-triangle',
+          confirmClass: 'btn-warning', confirmLabel: WS.T('Add it anyway'), bodyText: String(d.message || ''),
+          onConfirm: function () { addAddress(Object.assign({}, body, {confirm_shared: true}), onAdded); }});
+        return;
       }
+      if (WS.done(d, 'wd-msg')) onAdded(d);
+    });
+  }
+    addAddress({domain: sel.value, folder: inp.value.trim()}, function (d) {
+      inp.value = '';
+      if (d.moved_note) WS.say('wd-msg', d.moved_note, 'err');
+      WS.reload();
     });
   };
   window.wsDomainAdd = function (e) {
     if (e && e.preventDefault) e.preventDefault();
     var inp = WS.el('wd-domain');
-    WS.say('wd-msg', WS.T('Adding…'));
-    WS.post(WS.R.act(ID, 'domains/add'), {domain: inp.value.trim()}).then(function (d) {
-      if (WS.done(d, 'wd-msg')) { inp.value = ''; WS.reload(); }
-    });
+    addAddress({domain: inp.value.trim()}, function () { inp.value = ''; WS.reload(); });
   };
   // The site's certificate line: its issuer, the domains on it and its expiry, or automatic.
   function renderSiteCert(sc) {

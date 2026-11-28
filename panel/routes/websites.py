@@ -635,7 +635,8 @@ def _add(data):
         return say(*(refusal or bad))
     site = new_site(remote, name, kind, group, extra)
     from panel.routes import websites_domains
-    dom_said = websites_domains.add_first(site, field(data, "domain")) if field(data, "domain") else None
+    shared_ok = data.get("confirm_shared") in (True, "1", "true", "on")
+    dom_said = websites_domains.add_first(site, field(data, "domain"), shared_ok) if field(data, "domain") else None
     audit(site, "website_create", "created a %s website on %s%s" % (kind, remote.name, " for %s" % group.name if group else ""))
     start_install(site)
     return jsonify({"success": True, "id": site.id, "message": i18n.tr("Website added. It is being set up."),

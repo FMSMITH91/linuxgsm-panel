@@ -1,3 +1,7 @@
 {
-  "Only a superadmin can give a new website to a customer.": "Seul un superadministrateur peut attribuer un nouveau site web à un client."
+  "Only a superadmin can give a new website to a customer.": "Seul un superadministrateur peut attribuer un nouveau site web à un client.",
+  "{domain} is used by {others}, and this website belongs to {mine}. On one domain both are one origin to browsers: each can read the other's sign-ins and act for its visitors. A subdomain keeps them apart. Confirm only if both are the same people.": "{domain} est utilisé par {others}, et ce site web appartient à {mine}. Sur un même domaine, les deux forment une seule origine pour les navigateurs : chacun peut lire les connexions de l'autre et agir pour ses visiteurs. Un sous-domaine les sépare. Ne confirmez que si ce sont les mêmes personnes.",
+  "the panel's own websites (no customer)": "les sites web du panneau lui-même (sans client)",
+  "Share this domain with another tenant?": "Partager ce domaine avec un autre client ?",
+  "Add it anyway": "L'ajouter quand même"
 }
