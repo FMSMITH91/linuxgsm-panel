@@ -438,5 +438,6 @@
   "{n} players are connected to {count} server: {list}.": "{n} jugadores están conectados a {count} servidor: {list}.",
   "{n} players are connected to {count} servers: {list}.": "{n} jugadores están conectados a {count} servidores: {list}.",
   "{n} players are connected to {name}.": "{n} jugadores están conectados a {name}.",
-  "{service} error: {detail}": "Error de {service}: {detail}"
+  "{service} error: {detail}": "Error de {service}: {detail}",
+  "That name starts with '@', which this game's console reads as a target selector (every player at once, for @a) — kick or ban them from the server console directly.": "Ese nombre empieza por '@', que la consola de este juego lee como un selector de objetivos (todos los jugadores a la vez, con @a); expúlsalo o banéalo directamente desde la consola del servidor."
 }

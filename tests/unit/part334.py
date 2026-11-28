@@ -28,6 +28,7 @@
     and an unquoted secret's value past its first word.
 12. create-swapfile (the helper's verb and its remote rendering): a step that fails removes the file it made and the
     verb fails; a swap file there but not in use is not reported made.
+13. A Minecraft kick or ban (ssh_manager.game.moderate) refuses a name that is a target selector (@a, @e, ...).
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -816,6 +817,37 @@ def _swap_checks334():
 
 
 _SECTIONS334 += [_swap_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 13. A Minecraft kick or ban never takes a target selector for a name
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _mc_moderate334(action, target):
+    """ssh_manager.game.moderate on a Minecraft server, the console stood in for: (answer, commands sent)."""
+    from panel.ops.ssh_manager import game as _game334
+    sent = []
+    _p9_patch(_core334, "send_console_command", lambda server, user, cmd, timeout=15, selfname=None: (
+        sent.append(cmd), "")[1])
+    _p9_patch(_game334, "_send_rc", lambda out: 0)
+    try:
+        return _game334.moderate(_NS334(), "p334mc", "pmc", action, target=target, selfname="pmcserver"), sent
+    finally:
+        _p9_restore_all()
+
+
+def _selector_checks334():
+    from panel.ops.ssh_manager import game as _game334
+    got = {t: _mc_moderate334("ban", t) for t in ("@a", "@e[type=player]", "@r")}
+    got["kick @p"] = _mc_moderate334("kick", "@p")
+    no = (False, _game334.R40_MC_SELECTOR)
+    check("minecraft: a kick or ban whose player name is a target selector (@a, @e[...], @r, @p) is refused and "
+          "nothing is sent (`ban @a` banned every player on)", all(v == (no, []) for v in got.values()), repr(got))
+    plain = _mc_moderate334("ban", "Steve_99")
+    check("minecraft: ...while a player's own name is banned as before (control)",
+          plain == ((True, "Done."), ["ban Steve_99"]), repr(plain))
+
+
+_SECTIONS334 += [_selector_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
