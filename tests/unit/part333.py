@@ -626,6 +626,64 @@ def _s7_check(st):
 _SECTIONS333.append(_s7_check)
 
 
+# ── 8. the listener ─────────────────────────────────────────────────────────────────────────────
+_LISTEN333 = r"""
+import os, socket, sys
+os.environ["EVENTLET_NO_GREENDNS"] = "yes"
+sys.path.insert(0, sys.argv[2])
+import eventlet.wsgi
+from panel.core import wsgi_serve
+
+
+class Served(Exception):
+    pass
+
+
+def _served(*a, **k):
+    raise Served()
+
+
+eventlet.wsgi.server = _served
+port = int(sys.argv[1])
+if sys.argv[3] == "held":
+    first = socket.socket()
+    first.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    first.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    first.bind(("127.0.0.1", port))
+    first.listen(5)
+try:
+    wsgi_serve.serve(lambda env, start: [], "127.0.0.1", port)
+except Served:
+    print("SERVED")
+except OSError as e:
+    print("REFUSED %s" % e.errno)
+"""
+
+
+def _free333():
+    import socket as _so333
+    with _so333.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        return so.getsockname()[1]
+
+
+def _s8_listen():
+    import errno
+    from unit import REPO_ROOT as _root333
+    out = {}
+    for case in ("held", "free"):
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        p = _sp333.run([_sys333.executable, "-c", _LISTEN333, str(_free333()), str(_root333), case],  # nosec B603
+                       capture_output=True, text=True, timeout=60, check=False)
+        out[case] = (p.stdout.strip().splitlines() or [p.stderr.strip()[-200:]])[-1]
+    eq("the listener (wsgi_serve.serve): a second panel on a port another one serves fails with 'address in use' "
+       "instead of joining it; on a free port it serves", (out["held"], out["free"]),
+       ("REFUSED %d" % errno.EADDRINUSE, "SERVED"))
+
+
+_OUTSIDE333.append(_s8_listen)
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()
