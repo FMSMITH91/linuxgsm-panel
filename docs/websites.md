@@ -262,7 +262,7 @@ when), with **Unblock**, and counts the host's other blocked addresses, which ar
 (never the site of a refused request), and a ban fail2ban puts back after a restart keeps that site. Until when
 is fail2ban's own end: a growing ban is raised by fail2ban a moment after it starts, and the list follows it.
 Unblock asks first, then lifts the address in fail2ban and in the web proxy, and its row leaves the list at once;
-an address already lifted on the host (fail2ban's `unbanip`) answers that it was already unblocked. Every ban, every ban's end and every Unblock is in the audit
+an address already lifted on the host (fail2ban's `unbanip`) answers that it was already unblocked. Every ban, every ban's end and every Unblock (one that found the address already lifted, or not blocked for this site, included) is in the audit
 log, each end in its own words: the ban ran its time, it was lifted on the host (fail2ban's `unbanip`), or
 the jail stopped or restarted (a restart blocks the addresses whose ban is still running again). A ban is
 recorded within 30 minutes even when nobody opens the list, with the time it happened. Switching the
@@ -581,6 +581,10 @@ pressed twice removes the site once.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
+
+Showing or resetting a database password, resetting an app administrator's password and **Unblock** are limited
+per user and per website (Settings, **Sensitive website actions per minute**, 10 by default, 0 turns it off); past
+it the panel says how many seconds to wait, and records the refusal once.
 
 ## Updates and settings
 

@@ -10,10 +10,11 @@
 
 // Sessions & Security: the "Longer than ... recommends" note under a field follows the value as it
 // is typed (data-owasp-max is the recommended upper bound: OWASP's, or NIST's for step-up, where
-// OWASP gives none), and so does the step-up field's "Off" note at 0 (data-off-note). Notes, never
-// a refusal.
+// OWASP gives none, or the panel's for the sensitive actions' limit, where neither does), and so do
+// the "Off" notes at 0 (data-off-note). Notes, never a refusal.
 (function(){
-  [['s-idle', 's-idle-note'], ['s-absolute', 's-absolute-note'], ['s-stepup', 's-stepup-note']].forEach(function(pair){
+  [['s-idle', 's-idle-note'], ['s-absolute', 's-absolute-note'], ['s-stepup', 's-stepup-note'],
+   ['s-actions', 's-actions-note']].forEach(function(pair){
     var field = document.getElementById(pair[0]), note = document.getElementById(pair[1]);
     if(!field || !note) return;
     var max = Number(field.getAttribute('data-owasp-max'));

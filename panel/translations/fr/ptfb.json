@@ -6,5 +6,10 @@
   "This website was removed.": "Ce site web a été supprimé.",
   "This website is being removed, or its removal stopped part-way. Delete it again.": "Ce site web est en cours de suppression, ou sa suppression s'est arrêtée en cours de route. Supprimez-le à nouveau.",
   "{name} is being dumped, restored, deleted or given a new password right now. Try again when that has finished.": "{name} est en cours d'export, de restauration, de suppression ou de changement de mot de passe. Réessayez quand ce sera terminé.",
-  "'{name}' is already updating. '{action}' was not run; wait for that update to finish.": "« {name} » est déjà en cours de mise à jour. « {action} » n'a pas été lancé ; attendez la fin de cette mise à jour."
+  "'{name}' is already updating. '{action}' was not run; wait for that update to finish.": "« {name} » est déjà en cours de mise à jour. « {action} » n'a pas été lancé ; attendez la fin de cette mise à jour.",
+  "Too many of these in a minute. Try again in {n} seconds.": "Trop de demandes de ce type en une minute. Réessayez dans {n} secondes.",
+  "Sensitive website actions per minute": "Actions sensibles sur les sites web par minute",
+  "Recommended: 10. OWASP recommends a limit but gives no number. Per user and per website, for revealing or resetting a database password, resetting an app administrator's password and unblocking a visitor. 0 = off.": "Recommandé : 10. L'OWASP recommande une limite mais ne donne pas de chiffre. Par utilisateur et par site web, pour afficher ou réinitialiser le mot de passe d'une base de données, réinitialiser le mot de passe d'un administrateur d'application et débloquer un visiteur. 0 = désactivé.",
+  "Higher than recommended.": "Plus élevé que recommandé.",
+  "Off: outside OWASP's recommendation. Nothing limits how often these run.": "Désactivé : hors de la recommandation de l'OWASP. Rien ne limite la fréquence de ces actions."
 }

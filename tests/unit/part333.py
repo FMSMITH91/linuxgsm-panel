@@ -478,6 +478,104 @@ _SECTIONS333.append(_s5_updates)
 _CLEANUPS333.append(lambda: [_sh333.update_release(i) for i in _ROWS333["servers"]])
 
 
+# ── 6. throttles ─────────────────────────────────────────────────────────────────────────────────
+def _s6_reveal(st, site, row):
+    got = [st.su.post("/websites/%d/databases/credentials" % site.id, json={"id": row.id}) for _ in range(5)]
+    last = got[3]
+    eq("throttle (reveal, 3 a minute): three passwords shown, then 429 with Retry-After in whole seconds",
+       ([r.status_code for r in got], last.headers.get("Retry-After", "").isdigit(),
+        0 < int(last.headers.get("Retry-After") or 0) <= 61, "Try again in" in (_p9_json(last).get("message") or "")),
+       ([200, 200, 200, 429, 429], True, True, True))
+    eq("throttle (refused): audited once for the window, not once per refusal",
+       [ok for _d, ok in _audits333(site, "website_throttled")], [False])
+    other = st.su2.post("/websites/%d/databases/credentials" % site.id, json={"id": row.id})
+    reset = st.su.post("/websites/%d/databases/%d/reset-password" % (site.id, row.id), json={})
+    eq("throttle: the site is counted too (another user on it is refused); another kind of action is counted on its "
+       "own (a reset by the same user is not refused by it)", (other.status_code, reset.status_code != 429), (429, True))
+
+
+def _s6_unblock(st, site):
+    _p9_patch(_wg333, "read", lambda remote: (True, []))
+    before = len(_audits333(site, "website_unban"))
+    got = [st.su.post("/websites/%d/blocked/unban" % site.id, json={"ip": "203.0.113.%d" % i}) for i in range(4)]
+    rows = _audits333(site, "website_unban")[before:]
+    eq("throttle (Unblock, 3 a minute): three answered (each already lifted), the fourth 429; every Unblock that ran "
+       "is audited, an already-lifted one included",
+       ([r.status_code for r in got], len(rows), all("already unblocked" in d for d, _ok in rows)),
+       ([200, 200, 200, 429], 3, True))
+
+
+def _s6_app_admin(st):
+    wp = _site333(st.remote, "p333wp", kind="wordpress", app_recipe="wordpress")
+    ran = []
+    _p9_patch(_sw333, "wp_admin_reset", lambda *a: ran.append(a[2]) or (True, "Done."))
+    got = [st.su.post("/websites/%d/app-admin/reset" % wp.id, json={"user": "alice"}).status_code for _ in range(4)]
+    eq("throttle (app administrator reset, 3 a minute): three resets reach WordPress, the fourth is refused 429",
+       (got, len(ran)), ([200, 200, 200, 429], 3))
+
+
+# What a Settings save puts in force on the app (session_policy.apply and the save route), put back after.
+_LIVE_KEYS333 = ("SITE_ACTION_LIMIT", "STEP_UP_MINUTES", "PERMANENT_SESSION_LIFETIME", "SESSION_ABSOLUTE_SECONDS",
+                 "REMEMBER_COOKIE_DURATION", "SESSION_PROTECTION", "REQUIRE_2FA")
+
+
+def _s6_settings(st):
+    saved, live = {}, {k: _p9.config.get(k) for k in _LIVE_KEYS333}
+    form = {"session_idle_minutes": "30", "session_absolute_hours": "8", "remember_days": "3"}
+    import panel.routes.admin_notifications as _an333
+    pages = {}
+    try:
+        _p9_patch(_an333, "update_config", lambda mutate: mutate(saved))
+        _p9_patch(_an333, "load_config", lambda: dict(saved))
+        for value in (10, 50, 0):
+            saved["site_action_limit"] = value
+            pages[value] = st.su.get("/settings").get_data(as_text=True)
+        saved["site_action_limit"] = 10
+        r = st.su.c.post("/settings/save", data=dict(form, site_action_limit="50"))
+        stored, applied = saved.get("site_action_limit"), _p9.config.get("SITE_ACTION_LIMIT")
+        audit = _Audit333.query.filter_by(action="settings_update").order_by(_Audit333.id.desc()).first()
+    finally:
+        _p9.config.update(live)
+        _p9_restore_all()
+
+    def note(page, nid):
+        i = page.find('id="%s"' % nid)
+        return i >= 0 and "d-none" not in page[page.rfind("<div", 0, i):i]
+    eq("throttle setting (Settings): the field shows the limit in force with the recommended value beside it",
+       ['name="site_action_limit"' in pages[10], 'value="10"' in pages[10][pages[10].find('id="s-actions"'):][:300],
+        "Recommended: 10." in pages[10]], [True, True, True])
+    eq("throttle setting: 'Higher than recommended' past 10 and the 'Off' note at 0, neither inside the range",
+       [(note(pages[v], "s-actions-note"), note(pages[v], "s-actions-off")) for v in (10, 50, 0)],
+       [(False, False), (True, False), (False, True)])
+    eq("throttle setting: a save stores it, puts it in force at once and names the change in the audit row",
+       (r.status_code, stored, applied, bool(audit and "sensitive website actions 10 -> 50 a minute" in audit.detail)),
+       (302, 50, 50, True))
+
+
+def _s6_throttles(st):
+    from panel.security import action_throttle as _thr333
+    _host333()
+    site = _site333(st.remote, "p333thr")
+    row = _sitedb333(site)
+    live = _p9.config.get("SITE_ACTION_LIMIT")
+    _thr333.reset()
+    _p9.config["SITE_ACTION_LIMIT"] = 3
+    try:
+        _s6_reveal(st, site, row)
+        _s6_unblock(st, site)
+        _s6_app_admin(st)
+        _p9.config["SITE_ACTION_LIMIT"] = 0
+        off = [st.su.post("/websites/%d/databases/credentials" % site.id, json={"id": row.id}).status_code
+               for _ in range(6)]
+        eq("throttle control: with the limit off (0) nothing is refused", off, [200] * 6)
+    finally:
+        _p9.config["SITE_ACTION_LIMIT"] = live
+        _thr333.reset()
+
+
+_SECTIONS333 += [_s6_throttles, _s6_settings]
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()

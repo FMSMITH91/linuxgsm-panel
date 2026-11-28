@@ -21,6 +21,7 @@ from panel.db.models import GameDatabase, db
 from panel.ops.ssh_manager import databases as _dbs
 from panel.routes import databases as _d
 from panel.routes import websites as _w
+from panel.security import action_throttle
 from panel.security.account_guard import step_up_needed, step_up_refusal
 from panel.security.auth import MANAGE_WEBSITES
 from panel.services import websites_access as _wa
@@ -180,6 +181,9 @@ def _reveal(site, r):
     if _d._BUSY.get(r.id) == "password":
         # A reset is running: the stored password is the one it is replacing, about to stop working.
         return _w.say(409, _d._BUSY_SAID["password"])
+    throttled = action_throttle.refusal(site, "reveal")
+    if throttled is not None:
+        return throttled
     secret = decrypt_secret(r.secret)
     if not secret:
         return _w.say(500, "The stored password can't be read on this panel.")
@@ -240,6 +244,9 @@ def register(app):
         from panel.routes import databases_sites_reset
         if step_up_needed():
             return step_up_refusal()
+        throttled = action_throttle.refusal(site, "db_reset")
+        if throttled is not None:
+            return throttled
         with _d.database_claim(r.id, "password") as other:
             if other is not None:
                 return _busy_refusal(site, r, other, "website_db_password")

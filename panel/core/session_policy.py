@@ -17,6 +17,12 @@ points at NIST SP 800-63B for re-authentication. NIST SP 800-63B-4, 2.3.3 (AAL3,
 "The inactivity timeout SHOULD be no more than 15 minutes", the strictest freshness it sets, used here
 for the high-risk actions; past it Settings notes the value, and saves it.
 
+Sensitive website actions (`site_action_limit`, default 10 a minute, 0 = off): how many database password
+reveals, database password resets, WordPress administrator resets and Unblocks one user may run in a minute, and
+how many one site may take, each kind counted on its own (panel/security/action_throttle.py). OWASP asks for a
+limit (Authentication Cheat Sheet, "Login Throttling"; Multi Tenant Security Cheat Sheet, "API Security & Rate
+Limiting") but names no number; Settings shows 10 as the recommended value and notes a higher one or off.
+
 Config keys: `session_idle_minutes` (new installs: 30) and `session_absolute_hours` (8). An install
 from before they existed carries `session_lifetime_hours`, read as that many hours of idle time, and
 an absolute limit of the longer of 8 hours and that idle time (the rule it already had), so an upgrade
@@ -43,6 +49,8 @@ OWASP_ABSOLUTE_MAX_HOURS = 8
 STEP_UP_DEFAULT_MINUTES = 10
 STEP_UP_MAX_MINUTES = 1440              # 0 (off) .. one day
 NIST_STEP_UP_MAX_MINUTES = 15           # SP 800-63B-4 2.3.3; OWASP gives no number (docstring above)
+ACTION_LIMIT_DEFAULT = 10               # sensitive website actions a minute (security/action_throttle.py)
+ACTION_LIMIT_MAX = 600                  # 0 (off) .. ten a second
 
 
 def _num(value, default, lo, hi):
@@ -88,6 +96,11 @@ def step_up_minutes(cfg):
                 STEP_UP_MAX_MINUTES)
 
 
+def action_limit(cfg):
+    """Sensitive website actions of one kind allowed a minute, per user and per site (0 switches the limit off)."""
+    return _num(cfg.get("site_action_limit", ACTION_LIMIT_DEFAULT), ACTION_LIMIT_DEFAULT, 0, ACTION_LIMIT_MAX)
+
+
 def lifetimes(cfg):
     """(idle seconds, absolute seconds, remember timedelta) for `cfg`."""
     return idle_minutes(cfg) * 60, absolute_hours(cfg) * 3600, timedelta(days=remember_days(cfg))
@@ -101,16 +114,20 @@ def apply(app, cfg):
     app.config["REMEMBER_COOKIE_DURATION"] = remember
     if "step_up_minutes" in cfg:        # a save without the field leaves the window as it was
         app.config["STEP_UP_MINUTES"] = step_up_minutes(cfg)
+    if "site_action_limit" in cfg:      # likewise the sensitive actions' limit
+        app.config["SITE_ACTION_LIMIT"] = action_limit(cfg)
 
 
 def form_values(cfg):
     """The four Settings fields, with whether each is outside its recommended range."""
     idle, absolute, step_up = idle_minutes(cfg), absolute_hours(cfg), step_up_minutes(cfg)
+    acts = action_limit(cfg)
     return {"session_idle_minutes": idle, "session_absolute_hours": absolute,
             "remember_days": remember_days(cfg), "step_up_minutes": step_up,
             "idle_past_owasp": idle > OWASP_IDLE_MAX_MINUTES,
             "absolute_past_owasp": absolute > OWASP_ABSOLUTE_MAX_HOURS,
-            "step_up_past_nist": step_up > NIST_STEP_UP_MAX_MINUTES, "step_up_off": step_up == 0}
+            "step_up_past_nist": step_up > NIST_STEP_UP_MAX_MINUTES, "step_up_off": step_up == 0,
+            "site_action_limit": acts, "site_action_past": acts > ACTION_LIMIT_DEFAULT, "site_action_off": acts == 0}
 
 
 def parse_form(form):
@@ -125,11 +142,14 @@ def parse_form(form):
     out = {"session_idle_minutes": idle, "session_absolute_hours": absolute, "remember_days": days}
     if "step_up_minutes" in form:       # absent (an older form): the stored window is kept
         out["step_up_minutes"] = step_up_minutes(form)
+    if "site_action_limit" in form:     # absent (an older form): the stored limit is kept
+        out["site_action_limit"] = action_limit(form)
     return out, None
 
 
 _AUDITED = (("session_idle_minutes", "idle timeout %s min"), ("session_absolute_hours", "absolute limit %s h"),
-            ("remember_days", "remember me %s d"), ("step_up_minutes", "step-up %s min"))
+            ("remember_days", "remember me %s d"), ("step_up_minutes", "step-up %s min"),
+            ("site_action_limit", "sensitive website actions %s a minute"))
 
 
 def switch_note(cfg, require_2fa, protection):
