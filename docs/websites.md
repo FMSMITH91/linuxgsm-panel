@@ -175,7 +175,12 @@ the Websites page:
 
 In Public and Restricted mode, ports 80 and 443 are opened in the host's firewall when the first site
 goes online and closed again when the last one goes offline; the web proxy stops too, so nothing
-listens. When the host's firewall is off, the page says so: the ports are then reachable regardless. A
+listens. Only the websites' own rules (labelled `lgsmpanel-websites`) are ever closed: where a rule of
+yours already decides 80 or 443 (an allow for a reverse proxy, a deny), it is left as it is and the
+answer names it. Where 80 or 443 is also the panel's or SSH's port, sites cannot go online and those
+rules are left alone; where the panel sits behind a reverse proxy (`trust_proxy`), the websites add no
+rule on 80 or 443 and say so, so open them on the host's Network tab if the sites need them.
+When the host's firewall is off, the page says so: the ports are then reachable regardless. A
 cloud provider's own firewall is outside the panel's reach: open or close 80 and 443 there yourself.
 The panel's own address and port are never served through the web proxy.
 
