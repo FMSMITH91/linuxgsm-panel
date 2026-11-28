@@ -198,7 +198,14 @@ class Backend:
 
     # ── requests ──
     def send(self, kind, build):
-        """Send one request (`build(msg)` adds its fields after the id); its _Reply to wait on."""
+        """Send one request (`build(msg)` adds its fields after the id); its _Reply to wait on.
+
+        The request is entered in the table under _lock, and written under _send_lock alone. The write
+        can block (sftp-server's stdin is a 64 KiB pipe, and a window of writes fills it), and the reader
+        needs _lock for every reply: holding it across the write stopped the reader, so nothing drained
+        sftp-server's replies, sftp-server stopped reading its stdin to write them, and a session that
+        read and wrote files at once stalled for good.
+        """
         slot = _Reply()
         with self._lock:
             if self.dead is not None:
@@ -206,15 +213,17 @@ class Backend:
             rid = self._next_id
             self._next_id = (self._next_id + 1) & 0xFFFFFFFF or 1
             self._waiting[rid] = slot
-            m = Message()
-            m.add_int(rid)
-            build(m)
-            try:
+        m = Message()
+        m.add_int(rid)
+        build(m)
+        try:
+            with self._send_lock:
                 self._send_packet(kind, m.asbytes())
-            except Exception as exc:
+        except Exception as exc:
+            with self._lock:
                 self._waiting.pop(rid, None)
                 self.dead = self.dead or exc
-                raise BackendError(CONNECTION_LOST, "the game host's file service has gone") from exc
+            raise BackendError(CONNECTION_LOST, "the game host's file service has gone") from exc
         return slot
 
     def wait(self, slot, timeout=REPLY_TIMEOUT):
