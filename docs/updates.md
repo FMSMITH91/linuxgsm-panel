@@ -54,7 +54,8 @@ versions are LinuxGSM's own "Local build" and "Remote build", labelled by game:
 **Where the row comes from.** Once a day per game server, staggered (one server every few minutes, the one checked
 longest ago first), the panel runs LinuxGSM's `check-update`, which only reads the installed and the available build
 and never stops the server. It skips a server the panel is already running something on (an update, a backup, a
-wipe, a reboot, an install). **Check games now** on the page checks every server you may read, one at a time. The
+wipe, a reboot, an install). **Check games now** on the page checks every server you may read, one at a time; a server
+someone else's check is reading is left to that check, and the rest of yours are read. The
 server page's own *check-update* and *Update* feed the same row, so the two always agree.
 
 **Update now** runs the server's own Update (LinuxGSM `update`, the same as the server page's button, with its

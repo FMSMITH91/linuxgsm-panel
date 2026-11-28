@@ -430,7 +430,7 @@ def plain_detail(r):
 
 def _settings_json(user, cfg):
     return {"start": cfg["start"], "end": cfg["end"], "can_edit": bool(user.is_superadmin),
-            "owasp_auto": U.OWASP_AUTO, "off": len(cfg["off"]), "checking": _ug.checking(),
+            "owasp_auto": U.OWASP_AUTO, "off": len(cfg["off"]), "checking": _ug.checking(user),
             "can_check": bool(user.is_superadmin or has_permission(user, VIEW_CONSOLE))}
 
 

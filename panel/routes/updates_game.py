@@ -34,7 +34,10 @@ S_GAME_OFF_NOTE = ("OWASP recommends installing updates promptly: with automatic
 COST_STOPPED = "Nobody is kicked: the server is stopped, and stays stopped."
 COST_MEASURED = "Players are kicked: the server restarts (about {n} min, as its last update took)."
 COST_UNMEASURED = "Players are kicked: the server restarts while it updates (how long depends on the download)."
-_CHECKING = {"n": 0}
+# The servers a Check now is reading now. Per server, not one count for the panel: one user's check used to answer
+# every other user "checking" until it ended, so their own servers were not checked. A server already being read is
+# left out of a second check (the flood guard: 20 clicks still read each server once), the rest are read.
+_CHECKING = set()
 _CHECK_LOCK = threading.Lock()
 
 
@@ -43,10 +46,13 @@ def may_update(user):
     return bool(user.is_superadmin or has_permission(user, _perm_for_action("update")))
 
 
-def checking():
-    """How many game servers the page's Check now still has to read."""
+def checking(user=None):
+    """How many game servers a Check now still has to read: of `user`'s servers, or of all of them."""
     with _CHECK_LOCK:
-        return _CHECKING["n"]
+        left = set(_CHECKING)
+    if user is None or not left:
+        return len(left)
+    return len(left & {gs.id for gs in get_user_servers(user)})
 
 
 def cost(gs):
@@ -163,11 +169,19 @@ def _check_all(app, ids):
                     app.logger.debug("game update check of %s failed", gs_id, exc_info=True)
                 finally:
                     with _CHECK_LOCK:
-                        _CHECKING["n"] = max(0, _CHECKING["n"] - 1)
+                        _CHECKING.discard(gs_id)
             U.forget_counts()
     finally:
         with _CHECK_LOCK:
-            _CHECKING["n"] = 0
+            _CHECKING.difference_update(ids)
+
+
+def _claim_unchecked(ids):
+    """Mark the servers in `ids` no check is reading now as being checked. -> (those ids, how many were already)."""
+    with _CHECK_LOCK:
+        free = [i for i in ids if i not in _CHECKING]
+        _CHECKING.update(free)
+    return free, len(ids) - len(free)
 
 
 def _refused(msg, code):
@@ -233,10 +247,9 @@ def register(app):
         ids = [gs.id for gs in get_user_servers(current_user) if gs.installed and gs.supports_update]
         if not ids:
             return jsonify({"success": True, "started": 0, "message": i18n.tr(S_NOTHING_TO_CHECK)})
-        with _CHECK_LOCK:
-            if _CHECKING["n"]:
-                return jsonify({"success": True, "started": 0, "message": i18n.tr(S_CHECKING, n=_CHECKING["n"])})
-            _CHECKING["n"] = len(ids)
+        ids, busy = _claim_unchecked(ids)
+        if not ids:
+            return jsonify({"success": True, "started": 0, "message": i18n.tr(S_CHECKING, n=busy)})
         log_action(current_user, "game_update_check", target="game servers", detail="%d server(s)" % len(ids))
         threading.Thread(target=_check_all, args=(app, ids), daemon=True).start()
         return jsonify({"success": True, "started": len(ids), "message": i18n.tr(S_CHECKING, n=len(ids))}), 202

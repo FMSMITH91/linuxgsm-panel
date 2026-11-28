@@ -576,6 +576,56 @@ def _s6_throttles(st):
 _SECTIONS333 += [_s6_throttles, _s6_settings]
 
 
+# ── 7. Check games now ──────────────────────────────────────────────────────────────────────────
+def _member333(name, perms, servers):
+    import json
+    u = _User333(username=name, password_hash=os.urandom(8).hex(), is_superadmin=False, is_active=True)
+    grp = _Grp333(name=name + "-g", permissions=json.dumps(perms))
+    grp.game_servers = list(servers)
+    u.groups = [grp]
+    _db333.session.add_all([u, grp])
+    _db333.session.commit()
+    _ROWS333["users"].append(u.id)
+    _ROWS333["groups"].append(grp.id)
+    return u
+
+
+def _s7_check(st):
+    from panel.routes import updates_game as _ug333
+    a = _gs333(st.remote, "p333-chk-a", "p333chka")
+    _gs333(st.remote, "p333-chk-b", "p333chkb")
+    low = _Client333(_member333("p333-low", ["view_console"], [a]).id)
+    gate, read = _th333.Event(), []
+
+    def check_server(gs):
+        read.append(gs.id)
+        if gs.id == a.id:
+            gate.wait(20)
+    _p9_patch(_gu333, "check_server", check_server)
+    mine = set(_ROWS333["servers"])
+    _p9_patch(_ug333, "get_user_servers", lambda user: [g for g in _GS333.query.filter(_GS333.id.in_(mine))
+                                                        if user.is_superadmin or g.id == a.id])
+    try:
+        first = _p9_json(low.post("/api/updates/games/check", json={}))
+        _wait333(lambda: a.id in read)
+        owner = _p9_json(st.su.post("/api/updates/games/check", json={}))
+        _wait333(lambda: len(read) >= 2)
+        again = _p9_json(low.post("/api/updates/games/check", json={}))
+    finally:
+        gate.set()
+    _wait333(lambda: _ug333.checking() == 0)
+    eq("Check games now: one user's check of their server does not stop another's (the owner's other servers are read); "
+       "the same server is not read twice at once",
+       (first.get("started"), owner.get("started"), sorted(read) == sorted([a.id] + [i for i in mine if i != a.id]),
+        again.get("started")), (1, len(mine) - 1, True, 0))
+    later = _p9_json(low.post("/api/updates/games/check", json={}))
+    _wait333(lambda: _ug333.checking() == 0)
+    eq("Check games now control: once a check ended, the server can be checked again", later.get("started"), 1)
+
+
+_SECTIONS333.append(_s7_check)
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()
