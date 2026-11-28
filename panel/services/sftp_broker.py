@@ -221,7 +221,7 @@ def run_once(app, spawn, argv=None):
     """Start the service, answer it until it ends, and return whether it had been listening."""
     from panel import REPO_ROOT
     ours, theirs = socket.socketpair()
-    env = dict(os.environ, **{sc.IPC_FD_ENV: str(theirs.fileno())})
+    env = service_env(os.environ, theirs.fileno())
     _set_status("starting")
     try:
         proc = subprocess.Popen(argv or [sys.executable, "-m", "panel.services.sftp_server"],  # nosec B603
@@ -250,6 +250,24 @@ def run_once(app, spawn, argv=None):
             _set_status("error" if not _WAKE.is_set() else "off",
                         error="" if _WAKE.is_set() else "The SFTP service stopped; starting it again.")
     return listening
+
+
+# The panel's environment the service is given: what a process, sudo, ssh and Python need to run,
+# the panel's own LGSM_PANEL_ switches, and coverage.py's settings for the test suites (CI measures
+# the service too). Nothing else: the service parses SSH from the network before anyone has signed
+# in, and a variable some deployment put in the panel's environment (a token, an agent socket) is
+# no business of it (OWASP Secrets Management Cheat Sheet, "5.1 Injection of Secrets": environment
+# variables "are generally accessible to all processes and may be included in logs or system dumps").
+SERVICE_ENV_NAMES = frozenset(("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR",
+                               "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTHONIOENCODING"))
+SERVICE_ENV_PREFIXES = ("LC_", "LGSM_PANEL_", "COVERAGE_")
+
+
+def service_env(environ, ipc_fd):
+    """The environment the SFTP service starts with: SERVICE_ENV_NAMES and _PREFIXES of `environ`, and its socket."""
+    env = {k: v for k, v in environ.items() if k in SERVICE_ENV_NAMES or k.startswith(SERVICE_ENV_PREFIXES)}
+    env[sc.IPC_FD_ENV] = str(ipc_fd)
+    return env
 
 
 HANDLER_SLOTS = 16          # file requests (authz, servers) answered at once; one more is answered "busy"

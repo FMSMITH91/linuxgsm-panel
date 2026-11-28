@@ -862,6 +862,12 @@ def main():
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr,
                         format="panel-sftp: %(levelname)s %(message)s")
     _set_parent_death_signal()
+    # Not dumpable before the panel's first answer brings the host's private key: a program the panel
+    # starts gets the usual setting back at execve, so this process was dumpable (a core file, and
+    # ptrace or /proc/<pid>/mem by any process of the account) until it first read the key ring for
+    # a remote host, if ever (OWASP Secrets Management Cheat Sheet, "2.5 Handling Secrets in Memory").
+    from panel.core.config import keep_out_of_core_dumps
+    keep_out_of_core_dumps()
     fd = int(os.environ.get(sc.IPC_FD_ENV, "-1"))
     if fd < 0:
         print("panel-sftp: started without the panel", file=sys.stderr)
