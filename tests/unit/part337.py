@@ -6,6 +6,9 @@
    are left alone where they are the panel's or SSH's, or where the panel sits behind a reverse proxy; sources
    compare as ufw stores them; with ufw off nothing changes and the answer says so (the Tunnel path too).
 2. A Firewall-page rate limit (or lifting one) refuses the websites' own labelled rule, which it would replace.
+3. A panel port move (POST /api/panel/change-port) opens the new port only as the current one is reached now:
+   nothing public while the panel is served over Tailscale, only the families open to everyone, never over a rule
+   that already decides the new port.
 
 HOW IT RUNS. part12's app and its database. ufw is a stand-in (_Ufw337) that answers the panel's privileged ufw verbs
 the way ufw 0.36 does what the project has measured: an add that differs from a rule only in comment or action
@@ -16,13 +19,16 @@ import datetime as _dt337
 import ipaddress as _ip337
 import logging as _logging337
 import os
+import re as _re337
 import threading as _thr337
 from types import SimpleNamespace as _NS337
 
 from flask import g as _g337
 
 from unit.part01 import check, eq
-from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_json, _p9_patch, _p9_restore_all
+from unit.part12 import (P9_ADMIN, _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_json, _p9_patch, _p9_patch_sm,
+                         _p9_restore_all, _p9_so)
+from unit.part116 import _boot116, _saved116
 from panel.core import config as _cfg337
 from panel.core.config import encrypt_secret as _enc337
 from panel.db.models import (RemoteServer as _Remote337, User as _User337, Website as _Site337,
@@ -30,6 +36,7 @@ from panel.db.models import (RemoteServer as _Remote337, User as _User337, Websi
 from panel.ops.ssh_manager import firewall as _fw337
 from panel.ops.ssh_manager import hosts as _hosts337
 from panel.ops.ssh_manager import websites as _sw337
+from panel.routes import remote_security as _rs337
 from panel.routes import websites as _w337
 from panel.routes import websites_domains as _wd337
 from panel.routes import websites_proxy as _wpr337
@@ -144,6 +151,9 @@ class _Ufw337:
 
     def _v_ufw_limit_port(self, spec):
         return self._set(spec, "LIMIT", "Anywhere", "", (False, True))
+
+    def _v_ufw_allow_port_family(self, family, port, proto, comment=""):
+        return self._set("%s/%s" % (port, proto), "ALLOW", "Anywhere", comment, {"v4": (False,), "v6": (True,)}[family])
 
     def _v_ufw_allow_from_port(self, src, port, proto, comment=""):
         src, v6 = self._src(src)
@@ -357,6 +367,13 @@ def _s1_ufw_off(st):
        (ok, _wpr337.S_TUNNEL_CLOSED in str(said), ufw.rules), (False, True, []))
 
 
+def _groups337(ufw):
+    """The sim's rules as firewall.remote_ufw_status groups them."""
+    rows = [{"num": str(i + 1), "detail": _re337.sub(r"\s{2,}", "  ", ufw.detail(r).strip())}
+            for i, r in enumerate(ufw.ordered())]
+    return _fw337._group_ufw_rules(rows)
+
+
 # ── 2. a rate limit on the websites' own rule ──────────────────────────────────────────────────────
 
 
@@ -376,6 +393,56 @@ def _s2_limit(_st):
     ok, _said = _hosts337.remote_ufw_limit_port(_NS337(id=0), 443, "tcp")
     eq("websites G7 (control): a public 443 rule of anyone else's is rate limited as before",
        (ok, sorted({(r["to"], r["action"]) for r in ufw.rules})), (True, [("443/tcp", "LIMIT")]))
+
+
+# ── 3. a panel port move ───────────────────────────────────────────────────────────────────────────
+
+_ANY337 = "0.0.0.0"  # nosec B104 - a stored bind address the route is asked to accept, not a bind
+
+
+def _move337(ufw, tailnet=False):
+    """POST /api/panel/change-port 5000 -> 5055 on 0.0.0.0, `ufw` as the panel host's: (reply, saved port)."""
+    _p9_patch(_hosts337, "_core", ufw)
+    _p9_patch_sm("remote_ufw_status", lambda r: {"installed": True, "enabled": True, "groups": _groups337(ufw)})
+    _p9_patch_sm("remote_ufw_default_allows_in", lambda r: False)    # the default incoming policy is deny
+    _p9_patch(_rs337, "remote_ufw_close_port", lambda r, p, *a, **k: (True, "closed"))
+    _p9_patch(_p9_so, "ensure_panel_fail2ban", lambda log, port, wl=None: (True, "j"))
+    _p9_patch(_p9_so, "panel_fail2ban_status", lambda: {"installed": True})
+    _p9_patch(_p9_so, "port_in_use", lambda port: False)
+    _p9_patch(_p9_so, "host_has_ip", lambda ip: True)
+    _p9_patch(_p9_so, "record_panel_port", lambda port: (True, ""))
+    _p9_patch(_p9_so, "restart_panel", lambda *a, **k: (True, "p337"))
+    try:
+        _saved116(port=5000, bind_host=_ANY337, tailscale_setup_done=tailnet)
+        with _boot116(BOOT_PORT=5000):
+            body = _p9_json(_p9_client(P9_ADMIN).post("/api/panel/change-port", json={"port": 5055, "bind_host": _ANY337}))
+        return body, _cfg337.load_config().get("port")
+    finally:
+        _saved116(port=5000, bind_host=_ANY337, tailscale_setup_done=False)
+
+
+def _s3_move(_st):
+    ufw = _Ufw337([_r337("Anywhere on tailscale0")])
+    body, port = _move337(ufw, tailnet=True)
+    eq("panel move G4: a panel served over Tailscale (its public port closed) moves without any public rule: the new "
+       "port stays tailnet-only and the answer says so",
+       (body.get("success"), port, ufw.writes(), "kept tailnet-only" in str(body.get("message"))), (True, 5055, [], True))
+    deny = _both337("5055/tcp", "DENY")
+    ufw = _Ufw337(_both337("5000/tcp", comment="LinuxGSM Panel") + deny)
+    body, port = _move337(ufw)
+    eq("panel move G4: an operator's DENY on the new port is never turned into an ALLOW: the move is refused, naming "
+       "the rule, and nothing is saved",
+       (body.get("success"), port, ufw.writes(), "5055/tcp DENY" in str(body.get("message"))), (False, 5000, [], True))
+    ufw = _Ufw337([_r337("5000/tcp", comment="LinuxGSM Panel")])
+    body, port = _move337(ufw)
+    eq("panel move G4: a panel open to everyone over IPv4 only gets the new port over IPv4 only",
+       (body.get("success"), port, ufw.writes()),
+       (True, 5055, [("ufw-allow-port-family", ["v4", "5055", "tcp", "LinuxGSM Panel"])]))
+    ufw = _Ufw337(_both337("5000/tcp", comment="LinuxGSM Panel"))
+    body, port = _move337(ufw)
+    eq("panel move G4 (control): a panel open to everyone in both families gets the new port opened in both",
+       (body.get("success"), port, sorted((r["to"], r["v6"]) for r in ufw.rules if r["to"] == "5055/tcp")),
+       (True, 5055, [("5055/tcp", False), ("5055/tcp", True)]))
 
 
 def _cleanup337():
@@ -410,7 +477,7 @@ with _p9.app_context():
         _p9_arm(who="part337")
         _st337 = _state337()
         for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off,
-                         _s2_limit):
+                         _s2_limit, _s3_move):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])

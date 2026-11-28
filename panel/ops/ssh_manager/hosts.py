@@ -311,10 +311,14 @@ def _fwa_open_verb(port, proto, family, cmt):
     return "ufw-allow-proto-port", [proto, str(port), cmt], f"{port}/{proto}"
 
 
-def remote_ufw_open_port(server, port, protocol="tcp", comment="", family="both"):
+def remote_ufw_open_port(server, port, protocol="tcp", comment="", family="both", like=None, tailnet=False):
     """Open a port on the remote server via UFW. protocol 'both'/'any' opens TCP+UDP
     in a single rule (a bare `ufw allow <port>` covers both). `family` v4 or v6 keeps the rule to
-    that address family (ufw-allow-port-family); both, the default, is the rule it always was."""
+    that address family (ufw-allow-port-family); both, the default, is the rule it always was.
+
+    `like` (a port): open `port` over TCP only as port `like` is reached now, read and written under one
+    hold of the host's ufw lock (_r6g_open_like; `tailnet`: the panel is served over Tailscale) -> (ok,
+    message, whether a rule was added)."""
     try:
         port = _ufw_port_int(port)
     except (TypeError, ValueError):
@@ -325,11 +329,88 @@ def remote_ufw_open_port(server, port, protocol="tcp", comment="", family="both"
     if family not in ("both", "v4", "v6"):
         return False, "Invalid address family"
     cmt = re.sub(r"[^A-Za-z0-9 _.-]", "", comment or "")[:60]
+    if like is not None:
+        with _core.ufw_lock(server):
+            return _r6g_open_like(server, port, int(like), tailnet, cmt)
     verb, vargs, label = _fwa_open_verb(port, proto, family, cmt)
     out, err, rc = _core.run_privileged(server, verb, vargs, timeout=15)
     if rc == 0:
         return True, i18n.Sentence("Port {port} opened on remote", port=label)
     return False, err or out or "Unknown error"
+
+
+def _r6g_open_like(server, port, like, tailnet, cmt):
+    """Open `port`/tcp for the panel where port `like` is open to everyone now -> (ok, message, rule added).
+
+    The panel's port move opened the new port from Anywhere in both families whatever reached the panel: a
+    panel kept to the tailnet ("Close public panel port", Tailscale Serve) went public again, and an
+    operator's DENY on the new port was replaced in place by the allow (ufw rewrites a rule that differs
+    only in its action or comment). Now, on an active firewall:
+      * served over Tailscale (`tailnet`): nothing public is added, and said;
+      * otherwise only the families whose first public rule for `like` lets everyone in get the allow, and
+        only where no rule decides `port` yet: one that lets it in needs nothing, one that blocks it refuses
+        (named, never written over);
+      * `like` open to everyone in no family: refused (which rule `port` needs is not known), unless the
+        default incoming policy lets every port in.
+    A firewall that cannot be read refuses; with UFW off or not installed nothing is added, and said.
+    The caller holds the host's ufw lock.
+    """
+    st = _r6g_rule_read(server)
+    if st.get("unreachable"):
+        return False, i18n.Sentence("Couldn't read the firewall, so port {port} was not opened.", port=port), False
+    if not st.get("installed") or not st.get("enabled"):
+        return True, i18n.Sentence("Firewall: UFW is not on, so no rule was added for {port}. Add one before turning "
+                                   "UFW on.", port=port), False
+    if tailnet:
+        return True, i18n.Sentence("Firewall: port {port} kept tailnet-only, as the panel is served over Tailscale: no "
+                                   "public rule was added.", port=port), False
+    groups = st.get("groups") or []
+    fams = ["IPv4"] + (["IPv6"] if any("IPv6" in (g.get("families") or ()) for g in groups) else [])
+    public = [f for f in fams if _r6g_open_to_all(groups, like, [f])]
+    if not public:
+        if firewall.remote_ufw_default_allows_in(server):
+            return True, i18n.Sentence("Firewall: every port is let in by default, so no rule was added for {port}.",
+                                       port=port), False
+        return False, i18n.Sentence("Port {cur}/tcp is not open to everyone, so the panel can't tell which rule port "
+                                    "{port} needs. Add the same rule for port {port}/tcp first.",
+                                    cur=like, port=port), False
+    return _r6g_open_families(server, groups, port, public, cmt)
+
+
+def _r6g_rule_read(server):
+    """`ufw status numbered` as {installed, enabled, groups} (unannotated), or {unreachable: True} when unread."""
+    out, _err, rc = _core.run_privileged(server, "ufw-status", ["numbered"], timeout=15)
+    if rc == 127:
+        return {"installed": False, "enabled": False, "groups": []}
+    if rc != 0 or not (out or "").strip():
+        return {"unreachable": True}
+    rules = []
+    for line in out.splitlines():
+        m = firewall._UFW_NUMBERED_RE.match(line)
+        if m:
+            rules.append({"num": m.group(1), "detail": re.sub(r"\s{2,}", "  ", m.group(2).strip())})
+    return {"installed": True, "enabled": firewall._ufw_is_active(out), "groups": firewall._group_ufw_rules(rules)}
+
+
+def _r6g_open_families(server, groups, port, public, cmt):
+    """_r6g_open_like's write: the allow for `port`/tcp in each family of `public` no rule decides yet."""
+    todo = []
+    for fam in public:
+        first = _r6g_first_public(groups, port, fam)
+        if first is None:
+            todo.append(fam)
+        elif first.get("action") not in ("ALLOW", "LIMIT"):
+            return False, i18n.Sentence("Port {port}/tcp is blocked by the firewall rule `{rule}`, so the panel would be "
+                                        "unreachable there. Remove or change that rule first.",
+                                        port=port, rule=_rule_label(first)), False
+    if not todo:
+        return True, i18n.Sentence("Firewall: port {port} is already open.", port=port), False
+    family = "both" if len(todo) == 2 else ("v4" if todo == ["IPv4"] else "v6")
+    verb, vargs, label = _fwa_open_verb(port, "tcp", family, cmt)
+    out, err, rc = _core.run_privileged(server, verb, vargs, timeout=15)
+    if rc == 0:
+        return True, i18n.Sentence("Port {port} opened on remote", port=label), True
+    return False, err or out or "Unknown error", False
 
 
 # What ufw accepts after `port`: one port, or a lo:hi range. The verb's own _portspec is the
@@ -1171,6 +1252,22 @@ def _first_rule_for(groups, port, proto):
     match), or None when no rule names it."""
     hits = [g for g in groups if g.get("nums") and _rule_covers(g, port, proto)]
     return min(hits, key=lambda g: min(g["nums"])) if hits else None
+
+
+def _r6g_first_public(groups, port, fam):
+    """The rule group a TCP connection from anywhere to `port` meets first in family `fam` ("IPv4"/"IPv6"), or None.
+
+    ufw keeps one list per family and stops at the first match in it, so a group's place is its number in
+    that family (fam_nums). Inbound, on no interface, from anywhere, naming the port (_rule_covers).
+    """
+    hits = [(min((g.get("fam_nums") or {}).get(fam) or [1 << 20]), i, g) for i, g in enumerate(groups or ())
+            if fam in (g.get("families") or ()) and _rule_covers(g, int(port), "tcp")]
+    return min(hits)[2] if hits else None
+
+
+def _r6g_open_to_all(groups, port, fams):
+    """Whether, in every family of `fams`, the first public rule for `port`/tcp lets everyone in (ALLOW or LIMIT)."""
+    return all((_r6g_first_public(groups, port, f) or {}).get("action") in ("ALLOW", "LIMIT") for f in fams)
 
 
 def _rule_label(g):
