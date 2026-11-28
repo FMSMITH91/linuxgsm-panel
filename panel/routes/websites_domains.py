@@ -357,13 +357,27 @@ def _check(site, row):
     newly = state in _dns.VERIFIED and row.verified_at is None and _own.proven(row)
     if newly:
         row.verified_at = utcnow()
+    dropped = _unshown(row, was)
     db.session.commit()
     said = _check_sentence(site, row, state)
+    if dropped and site.enabled:
+        _w.reconcile_proxy(site.remote)
     if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
             "owner_proof": row.owner_proof, "message": i18n.tr(said)}
+
+
+def _unshown(row, was):
+    """Whether a check took `row`'s proof away: it is then not served (verified_at cleared).
+
+    The proxy serves on verified_at, and the page said "Show this domain is yours" while the proxy still served it.
+    """
+    dropped = was and not _own.proven(row) and row.verified_at is not None
+    if dropped:
+        row.verified_at = None
+    return dropped
 
 
 def _serves_now(site, row, newly, was):
@@ -712,11 +726,18 @@ def _add(site, form):
     if refused:
         _w.audit(site, "website_domain_add", "refused domain: %s" % i18n.tr(refused[1]), False)
         return _w.say(refused[0], refused[1], **(refused[2] if len(refused) > 2 else {}))
-    moving = _wf.moves(site, got[1])
+    moving, wp_moving = _wf.moves(site, got[1]), _wf.wp_moves(site)
     row = _store(site, *got)
     if row is None:
         return _w.say(409, S_TAKEN)
     _w.audit(site, "website_domain_add", _added_detail(row, confirmed and _shared(site, row)))
+    if wp_moving:
+        # WordPress keeps its address in its database: rewritten there after a backup, or the address goes again.
+        from panel.routes import websites_wp_move
+        ok, said = websites_wp_move.move(site, row)
+        if not ok:
+            return _w.say(502, said)
+        return jsonify(dict(_check(site, row), success=True, moved_note=i18n.tr(said)))
     moved = _move_into(site, moving)
     got = _check(site, row)
     return jsonify(dict(got, success=True, moved_note=moved))

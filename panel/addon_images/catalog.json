@@ -163,7 +163,7 @@
             "append": true,
             "dest": "sites/default/settings.php",
             "escape": "php",
-            "template": "\n$settings['trusted_host_patterns'] = [{trusted_hosts}];\n",
+            "template": "\n$settings['trusted_host_patterns'] = [{trusted_hosts}];\n/* Behind the panel's web proxy, which ends TLS and is the only thing that reaches this site's port: its\n   X-Forwarded-Proto, -Host and -For are trusted, so Drupal's own redirects (after sign-in) stay on https. */\n$settings['reverse_proxy'] = TRUE;\n$settings['reverse_proxy_addresses'] = [$_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'];\n",
             "type": "render-config"
           },
           {

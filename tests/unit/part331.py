@@ -242,8 +242,11 @@ def _s2_routes(host, other_host, su):
     eq("folder (refused in words: a bad folder, an empty one from the folder form)",
        (_add331(su.id, nest, domain=_DOM331, folder="a.php"), _add331(su.id, nest, domain=_DOM331, folder="")),
        ((400, _wd331.S_BAD_FOLDER), (400, _wd331.S_FOLDER_NEEDED)))
-    app = _site331(host, "p331app", kind="wordpress", app_recipe="wordpress")
-    eq("folder (refused: a one-click app installed at a root keeps its address; its folder is chosen at install)",
+    # phpBB: WordPress moves to a folder after install (part334, its address rewritten in its database); the other
+    # one-click apps keep theirs.
+    app = _site331(host, "p331app", kind="php", app_recipe="phpbb")
+    eq("folder (refused: a one-click app other than WordPress installed at a root keeps its address; its folder is "
+       "chosen at install)",
        _add331(su.id, app, domain=_DOM331, folder="wp"), (409, _wf331.S_APP_FOLDER))
     _s2_tenants(host, root)
 

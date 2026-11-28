@@ -186,14 +186,20 @@ def _bup_no_edit():
 
 
 def register(app):
-    """The upload routes: four for a game server's backup, four for the panel's (start, piece, finish, cancel).
-
-    And the sweep of the part files a restart left (services/upload_sweep), on its supervised thread.
-    """
-    from app import _make_supervisor   # lazily: app imports this module while it is still loading
+    """The upload routes: four for a game server's backup, four for the panel's (start, piece, finish, cancel)."""
     _register_game(app)
     _register_game_cancel(app)
     _register_panel(app)
+
+
+def start_sweep(app):
+    """Start the sweep of the part files a restart left (services/upload_sweep) on its supervised thread.
+
+    manage_servers.register calls this, beside the wipe sweep and the restore recovery, not register(): a page
+    built from the backup routes alone starts no ticker. The same supervisor every ticker gets
+    (app._make_supervisor: named, respawned, and not started under the recovery CLI's no-workers switch).
+    """
+    from app import _make_supervisor   # lazily: app imports this module while it is still loading
     _make_supervisor(app)("upload-sweep", lambda: _bup_sweep_ticker(app))
 
 
