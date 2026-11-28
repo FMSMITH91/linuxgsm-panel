@@ -532,8 +532,10 @@ OK_RELEASED = "{ip} is no longer blocked."
 
 
 def _guard_ban(parts):
+    """One ban= line: `jail` and `host` as printed (comma-joined when the ban names more than one), and as lists."""
     ok = len(parts) == 5 and parts[2].isdecimal() and parts[3].isdecimal()
-    return {"ip": parts[0], "jail": parts[1], "at": int(parts[2]), "until": int(parts[3]), "host": parts[4]} if ok else None
+    return {"ip": parts[0], "jail": parts[1], "jails": parts[1].split(","), "at": int(parts[2]), "until": int(parts[3]),
+            "host": parts[4], "hosts": parts[4].split(",")} if ok else None
 
 
 def _guard_event(parts):
@@ -567,6 +569,23 @@ def guard_release(remote, ip):
     if ok and "released=yes" in out:
         return True, i18n.Sentence(OK_RELEASED, ip=ip)
     return False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED
+
+
+GUARD_CHANGED = "The ban on {ip} changed while you asked (another website's visitors were counted too). Look at the list again."
+
+
+def guard_release_if(remote, entry):
+    """Unban the ban `entry` (the list's) only if its entry still names its jails and sites, and only in those jails.
+
+    (ok, sentence, changed): `changed` when the host's entry was no longer the one checked, and nothing was lifted.
+    """
+    from panel.core import i18n
+    ok, out = _helper(remote, "website-guard-release-if", [entry["ip"], entry["jail"], entry["host"]], timeout=60)
+    if ok and "released=changed" in out:
+        return False, i18n.Sentence(GUARD_CHANGED, ip=entry["ip"]), True
+    if ok and "released=yes" in out:
+        return True, i18n.Sentence(OK_RELEASED, ip=entry["ip"]), False
+    return False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED, False
 
 
 def proxy_stop(remote):

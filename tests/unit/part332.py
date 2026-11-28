@@ -141,6 +141,207 @@ def _api_domains332(client, site):
     return {d.get("address") or d.get("domain"): d for d in doms}
 
 
+# ── 2. Unblock across tenants ────────────────────────────────────────────────────────────────────────
+def _helper332():
+    import importlib.machinery as _mach
+    import importlib.util as _ilu
+    spec = _ilu.spec_from_loader("panel_helper_p332", _mach.SourceFileLoader(
+        "panel_helper_p332", os.path.join(_root, "tools", "panel-helper")))
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_H332 = _helper332()
+_GID332 = 4332
+
+
+def _quiet332(fn, *a):
+    out = _io332.StringIO()
+    with _ctx332.redirect_stdout(out):
+        rc = fn(*a)
+    return rc, out.getvalue()
+
+
+class _F2b332:
+    """fail2ban as the helper's action sees it: unbanip runs the action's own unban (website-guard-unban)."""
+
+    def __init__(self):
+        self.banned = {"lgsm-web-login": set(), "lgsm-web-scan": set()}
+        self.calls = []
+
+    def __call__(self, argv, timeout=60, **k):
+        argv = list(argv)
+        if argv[1:2] == ["set"] and argv[3:4] == ["unbanip"]:
+            self.calls.append(("unbanip", argv[2], argv[4]))
+            if argv[4] in self.banned.get(argv[2], ()):
+                self.banned[argv[2]].discard(argv[4])
+                _H332.do_website_guard_unban([argv[4], argv[2]], "")
+                return 0, "1"
+            return 255, ""
+        if argv[1:2] == ["get"] and argv[3:4] == ["banip"]:
+            return 0, " ".join(sorted(self.banned.get(argv[2], ())))
+        return 0, ""
+
+
+class _Tree332:
+    """The helper's guard paths in a scratch folder, its writes plain files, fail2ban the stand-in."""
+
+    def __init__(self):
+        self.d = _tf332.mkdtemp(prefix="lgsm-unit-p332-")
+        self.f2b = _F2b332()
+        paths = {"WEB_DENY_DIR": os.path.join(self.d, "deny"), "WEB_GUARD_NEVER": os.path.join(self.d, "never"),
+                 "WEB_GUARD_EVENTS": os.path.join(self.d, "events"),
+                 "WEB_SECURITY_LOG": os.path.join(self.d, "security.log"),
+                 "WEB_GUARD_JAIL_FILE": os.path.join(self.d, "jail.conf")}
+        os.makedirs(paths["WEB_DENY_DIR"])
+        with open(paths["WEB_GUARD_NEVER"], "w", encoding="ascii") as fh:
+            fh.write("127.0.0.0/8\n")
+        with open(paths["WEB_GUARD_JAIL_FILE"], "w", encoding="ascii") as fh:
+            fh.write("[lgsm-web-login]\nfindtime = 600\n\n[lgsm-web-scan]\nfindtime = 600\n")
+        open(paths["WEB_SECURITY_LOG"], "w", encoding="utf-8").close()
+
+        def write(path, data, mode, uid=0, gid=0):
+            with open(path, "wb") as fh:
+                fh.write(data)
+        stubs = dict(paths, pwd=_NS332(getpwnam=lambda n: _NS332(pw_uid=os.getuid(), pw_gid=_GID332)),
+                     _web_write=write, resolve=lambda name: name, _run_quiet=self.f2b)
+        self.saved = {k: getattr(_H332, k) for k in stubs}
+        for k, v in stubs.items():
+            setattr(_H332, k, v)
+
+    def line(self, ip, tag, host, age=0):
+        when = _dt332.fromtimestamp(int(_time332.time()) - age, _tz332.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        with open(_H332.WEB_SECURITY_LOG, "a", encoding="utf-8") as fh:
+            request = {"client_ip": ip, "method": "POST", "host": host}
+            record = {"level": "info", "ts": when, "request": request, "status": 200, "lgsm": tag}
+            fh.write(_json332.dumps(record, separators=(",", ":")) + "\n")
+
+    def ban(self, ip, jail):
+        self.f2b.banned[jail].add(ip)
+        return _quiet332(_H332.do_website_guard_ban_at, [ip, jail, str(int(_time332.time())), "600", "0"], "")
+
+    def entry(self, ip):
+        try:
+            with open(os.path.join(_H332.WEB_DENY_DIR, ip), encoding="ascii") as fh:
+                return _H332.web_guard_entry(fh.read())
+        except OSError:
+            return None
+
+    def close(self):
+        for k, v in self.saved.items():
+            setattr(_H332, k, v)
+        _shutil332.rmtree(self.d, ignore_errors=True)
+
+
+def _s2_helper():
+    tree = _Tree332()
+    try:
+        a, b, c = "a.p332h.example.org", "b.p332h.example.org", "c.p332h.example.org"
+        tree.line("198.51.100.30", "login", c, age=3600)      # an hour ago: outside the jail's findtime
+        for _ in range(4):
+            tree.line("198.51.100.30", "login", b)
+        tree.line("198.51.100.30", "login", a)
+        tree.ban("198.51.100.30", "lgsm-web-login")
+        credited = tree.entry("198.51.100.30")
+        tree.line("198.51.100.31", "login", b)
+        tree.ban("198.51.100.31", "lgsm-web-login")
+        tree.line("198.51.100.31", "scan", a)
+        tree.ban("198.51.100.31", "lgsm-web-scan")
+        merged = tree.entry("198.51.100.31")
+        tree.line("198.51.100.32", "login", a)
+        tree.ban("198.51.100.32", "lgsm-web-login")
+        stale = _quiet332(_H332.do_website_guard_release_if, ["198.51.100.32", "lgsm-web-login", "%s,%s" % (a, b)], "")
+        kept, calls_stale = tree.entry("198.51.100.32") is not None, list(tree.f2b.calls)
+        same = _quiet332(_H332.do_website_guard_release_if, ["198.51.100.32", "lgsm-web-login", a], "")
+        gone = tree.entry("198.51.100.32") is None
+        tree.f2b.banned["lgsm-web-scan"].add("198.51.100.32")      # banned by the other jail meanwhile
+        lifted = [cl for cl in tree.f2b.calls[len(calls_stale):]]
+        listed = _quiet332(_H332.do_website_guard_list, ["0"], "")[1]
+    finally:
+        tree.close()
+    eq("blocked visitors (helper website-guard-ban-at): a ban is credited to every site its counted lines asked for "
+       "within the jail's findtime (newest first), never only the newest line's: one last failed sign-in on a site "
+       "cannot file a ban under it alone; a line older than the window is not credited",
+       ((credited or {}).get("hosts"), (credited or {}).get("jails")), ([a, b], ["lgsm-web-login"]))
+    eq("blocked visitors (helper, a second ban of an address already banned): added to its entry (both jails, every "
+       "site), never replacing it", ((merged or {}).get("jails"), (merged or {}).get("hosts")),
+       (["lgsm-web-login", "lgsm-web-scan"], [b, a]))
+    eq("blocked visitors (helper website-guard-release-if): an entry that no longer names what the panel checked is "
+       "left alone and nothing is lifted (released=changed); the one checked is removed and only its own jail is "
+       "told to lift the address",
+       (stale, kept, calls_stale, (same[0], same[1].splitlines()[-1:]), gone, lifted),
+       ((0, "released=changed\n"), True, [], (0, ["released=yes"]), True,
+        [("unbanip", "lgsm-web-login", "198.51.100.32")]))
+    eq("blocked visitors (helper website-guard-list): a ban credited to two sites lists both, comma-joined",
+       "ban=198.51.100.31 lgsm-web-login,lgsm-web-scan " in listed and (" %s,%s\n" % (b, a)) in listed, True)
+
+
+def _host_helper332(remote, verb, args=(), timeout=120, doc=None):
+    """ssh_manager.websites' helper call answered by the helper's own verb, run here over the scratch tree."""
+    rc, out = _quiet332(_H332.ACTIONS[verb], list(args), doc or "")
+    return rc == 0, out
+
+
+def _s2_routes(st):
+    from panel.routes import websites_guard as _rg
+    site_a = _site332(st, "p332ra")
+    site_b = _site332(st, "p332rb")
+    cust_a, _ga = _customer332("p332ra", [site_a])
+    cust_b, _gb = _customer332("p332rb", [site_b])
+    a, b = site_a.domains[0].address, site_b.domains[0].address
+    tree = _Tree332()
+    try:
+        shared, own, race = "198.51.100.40", "198.51.100.41", "198.51.100.42"
+        for host in (b, b, b, a):
+            tree.line(shared, "login", host)
+        tree.ban(shared, "lgsm-web-login")
+        tree.line(own, "login", a)
+        tree.ban(own, "lgsm-web-login")
+        tree.line(race, "login", a)
+        tree.ban(race, "lgsm-web-login")
+        _p9_patch(_sw332, "_helper", _host_helper332)
+        _rg._set_cursor(st.host.id, 0)
+        ca, cb, su = _Client332(cust_a.id), _Client332(cust_b.id), _Client332(st.su.id)
+        listed_a = {e["ip"]: e.get("others_too") for e in _p9_json(ca.get("/websites/%d/blocked" % site_a.id))
+                    .get("entries") or []}
+        listed_b = [e["ip"] for e in _p9_json(cb.get("/websites/%d/blocked" % site_b.id)).get("entries") or []]
+        r_shared = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": shared})
+        shared_kept = tree.entry(shared) is not None
+        calls0 = len(tree.f2b.calls)
+        r_own = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": own})
+        own_lifted = (tree.entry(own) is None, tree.f2b.calls[calls0:])
+
+        def landing(remote, verb, args=(), timeout=120, doc=None):
+            if verb == "website-guard-release-if":       # a ban for B's site lands between the check and the lift
+                tree.line(race, "scan", b)
+                tree.ban(race, "lgsm-web-scan")
+            return _host_helper332(remote, verb, args, timeout, doc)
+        _p9_patch(_sw332, "_helper", landing)
+        r_race = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": race})
+        race_entry = tree.entry(race)
+        _p9_patch(_sw332, "_helper", _host_helper332)
+        r_su = su.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": shared})
+        audit_b = [x.detail for x in _Audit332.query.filter_by(action="website_unban", website_id=site_b.id)]
+    finally:
+        tree.close()
+    eq("blocked visitors (GET /websites/<id>/blocked): a ban credited to two tenants' sites is on both lists; on a "
+       "customer's it says only the administrator can lift it, a ban of their own site alone does not",
+       (listed_a, shared in listed_b), ({shared: True, own: False, race: False}, True))
+    eq("blocked visitors (POST /websites/<id>/blocked/unban by a customer, a ban other tenants' sites were counted "
+       "on too): refused with the reason, and the ban stays (it no longer cancels the other tenant's protection)",
+       (r_shared.status_code, _p9_json(r_shared).get("others_too"), shared_kept), (403, True, True))
+    eq("blocked visitors (control: a customer lifts a ban of their own site alone): lifted, in its own jail only",
+       (r_own.status_code, own_lifted), (200, (True, [("unbanip", "lgsm-web-login", own)])))
+    eq("blocked visitors (Unblock, a ban for another tenant's site lands between the list and the lift): nothing is "
+       "lifted, the entry keeps both bans, and the answer says it changed",
+       (r_race.status_code, _p9_json(r_race).get("changed"), (race_entry or {}).get("jails"),
+        (race_entry or {}).get("hosts")),
+       (409, True, ["lgsm-web-login", "lgsm-web-scan"], [a, b]))
+    eq("blocked visitors (a superadmin lifts the shared ban): lifted, and audited on the other site it named too",
+       (r_su.status_code, any(shared in (d or "") and "asked on p332ra" in (d or "") for d in audit_b)), (200, True))
+
+
 # ── 3. One tenant never bans another's visitors ──────────────────────────────────────────────────────
 def _s3_render(st):
     import json
@@ -275,7 +476,7 @@ def _ran332(step, *args):
 
 _ran332.last = ""
 _trips332 = len(_P9_TRIPPED)
-for _sec332 in ():
+for _sec332 in (_s2_helper,):
     check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332), _ran332.last)
 with _p9.app_context():
     try:
@@ -283,7 +484,7 @@ with _p9.app_context():
         _seams332()
         _st332 = _rows332()
 
-        for _sec332 in (_s3_render, _s4_tenants, _s5_markers, _s5_customer_group,):
+        for _sec332 in (_s2_routes, _s3_render, _s4_tenants, _s5_markers, _s5_customer_group,):
             check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332, _st332), _ran332.last)
         eq("part332: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips332:], [])
     finally:

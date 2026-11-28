@@ -263,11 +263,17 @@ the panel's login whitelist, so a CDN's own address is never blocked.
 
 Each website's **Rules** tab lists the addresses blocked while attacking it (why, since when and until
 when), with **Unblock**, and counts the host's other blocked addresses, which are kept off this website too
-(they attacked another one, so they are not named). A ban is listed on the site its counted requests asked for
-(never the site of a refused request), and a ban fail2ban puts back after a restart keeps that site. Until when
-is fail2ban's own end: a growing ban is raised by fail2ban a moment after it starts, and the list follows it.
-Unblock asks first, then lifts the address in fail2ban and in the web proxy, and its row leaves the list at once;
-an address already lifted on the host (fail2ban's `unbanip`) answers that it was already unblocked. Every ban, every ban's end and every Unblock is in the audit
+(they attacked another one, so they are not named). A ban is listed on every site its counted requests asked
+for in the jail's window (never the site of a refused request), so an address that guessed passwords on two
+websites is on both lists; a second ban of the same address adds to the first, and a ban fail2ban puts back
+after a restart keeps its sites. Until when is fail2ban's own end: a growing ban is raised by fail2ban a moment
+after it starts, and the list follows it. Unblock asks first, then lifts the address in fail2ban and in the web
+proxy, and its row leaves the list at once; an address already lifted on the host (fail2ban's `unbanip`) answers
+that it was already unblocked. A superadmin can unblock any address. Anyone else can unblock only a ban whose
+every site is one they manage: a ban other websites were counted on too is greyed with the reason (only the
+administrator can lift it), so one customer can never cancel the protection of another's sites. If a new ban
+lands while they press it, nothing is lifted and the page says to look again; a customer's Unblock lifts only
+the jails that ban was in. An Unblock is audited on every site the ban named. Every ban, every ban's end and every Unblock is in the audit
 log, each end in its own words: the ban ran its time, it was lifted on the host (fail2ban's `unbanip`), or
 the jail stopped or restarted (a restart blocks the addresses whose ban is still running again). A ban is
 recorded within 30 minutes even when nobody opens the list, with the time it happened. Switching the
