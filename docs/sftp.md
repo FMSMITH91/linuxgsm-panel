@@ -100,7 +100,8 @@ in with a password at all. Backup codes are not accepted over SFTP.
 ## What you see and can do
 
 - The top folder lists one folder per game server you hold `edit_files` on (with access to that
-  server), named after the server. Reading files also needs `view_files`, as in the file manager.
+  server), named after the server; servers that share a name get their number in brackets, and every
+  server has a folder of its own. Reading files also needs `view_files`, as in the file manager.
 - Inside a folder: the game account's home. Files are read and written **as the game account**, never
   as root and never as the panel's own account.
 - A link that leads outside the server's folder cannot be opened, listed or written through. Links

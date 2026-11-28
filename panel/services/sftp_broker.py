@@ -711,7 +711,9 @@ def site_folders(user, taken=()):
     from panel.services import websites_access
     out = {}
     for site in websites_access.visible_sites(user, EDIT_WEBSITE_FILES).all():
-        name = site.name if site.name not in taken else "%s (website)" % site.name
+        name = site.name
+        while name in taken or name in out:     # never one folder for two (sftp_common.folder_names)
+            name = "%s (website)" % name
         out[name] = site
     return out
 

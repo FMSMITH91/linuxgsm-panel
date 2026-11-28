@@ -505,6 +505,11 @@ def folder_names(servers):
     A slash would make a name a path and a control character hides what a name is, so both become
     "-"; leading and trailing spaces and dots go; an empty name, or one two servers share, gets the
     server's id in brackets.
+
+    A name that is unique keeps its folder first; a bracketed name that some other server's own name
+    already is gets the id again until it is free. Servers 1 and 2 named "a" and server 3 named
+    "a [1]" used to leave server 1's "a [1]" overwritten by server 3's, so server 1 vanished from
+    SFTP with no word said.
     """
     base = {}
     for sid, name in servers:
@@ -514,10 +519,13 @@ def folder_names(servers):
     seen = {}
     for sid, clean in base.items():
         seen.setdefault(clean, []).append(sid)
-    out = {}
+    out = {clean: sid for sid, clean in base.items() if clean and len(seen[clean]) == 1}
     for sid, clean in sorted(base.items()):
-        if not clean or len(seen[clean]) > 1:
-            clean = ("%s [%d]" % (clean, sid)).strip()
+        if clean and len(seen[clean]) == 1:
+            continue
+        clean = ("%s [%d]" % (clean, sid)).strip()
+        while clean in out:
+            clean = "%s [%d]" % (clean, sid)
         out[clean] = sid
     return out
 
