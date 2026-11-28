@@ -49,6 +49,7 @@
 19. Ownership (POST /websites/<id>/domains/check, website_ownership.prove, websites_proxy._served): a domain an
     operator showed by its exact A/AAAA answer stays shown, and served, after its site is given to a customer, while
     that answer holds; a check that drops its proof stops serving it at once; no proof, never served.
+20. Drupal's recipe (catalog.json): settings.php trusts the panel's web proxy, so Drupal stays on https.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -1581,6 +1582,27 @@ def _served_needs_proof334():
 
 
 _SECTIONS334 += [_owned_checks334, _served_needs_proof334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 20. Drupal behind the panel's proxy stays on https
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _drupal_https334():
+    import json as _json334
+    from unit.part01 import _root
+    from panel.services import websites_catalog as _wc334, websites_recipes as _wr334
+    with open(os.path.join(_root, "panel", "addon_images", "catalog.json"), encoding="utf-8") as fh:
+        cat = _json334.load(fh)
+    step = [x for x in cat["sites"]["recipes"]["drupal"]["steps"] if x["type"] == "render-config"][0]
+    text = _wr334.render_template(step["template"], {"trusted_hosts": "'^p334\\.example\\.org$'"}, "php")
+    want = ("$settings['reverse_proxy'] = TRUE;", "$settings['reverse_proxy_addresses'] = [$_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'];",
+            "$settings['trusted_host_patterns'] = ['^p334\\.example\\.org$'];")
+    check("drupal recipe: settings.php trusts the panel's web proxy (reverse_proxy, the address that connects), so "
+          "Drupal reads X-Forwarded-Proto and its redirect after sign-in stays https; the recipe still passes the "
+          "catalog's rules", all(w in text for w in want) and not _wc334.sites_problems(cat["sites"]), text)
+
+
+_SECTIONS334 += [_drupal_https334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
