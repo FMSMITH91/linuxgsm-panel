@@ -9,6 +9,8 @@
 3. A panel port move (POST /api/panel/change-port) opens the new port only as the current one is reached now:
    nothing public while the panel is served over Tailscale, only the families open to everyone, never over a rule
    that already decides the new port.
+4. Prepare & Secure (remote_bootstrap_vps): no public SSH limit where SSH is not open to everyone (unless chosen),
+   the panel's own session let in from its own source, and the Firewall page's enable guard before UFW goes on.
 
 HOW IT RUNS. part12's app and its database. ufw is a stand-in (_Ufw337) that answers the panel's privileged ufw verbs
 the way ufw 0.36 does what the project has measured: an add that differs from a rule only in comment or action
@@ -33,7 +35,9 @@ from panel.core import config as _cfg337
 from panel.core.config import encrypt_secret as _enc337
 from panel.db.models import (RemoteServer as _Remote337, User as _User337, Website as _Site337,
                              WebsiteDomain as _Dom337, db as _db337)
+from panel.ops.ssh_manager import _core as _core337
 from panel.ops.ssh_manager import firewall as _fw337
+from panel.ops.ssh_manager import ufweval as _ue337
 from panel.ops.ssh_manager import hosts as _hosts337
 from panel.ops.ssh_manager import websites as _sw337
 from panel.routes import remote_security as _rs337
@@ -445,6 +449,53 @@ def _s3_move(_st):
        (True, 5055, [("5055/tcp", False), ("5055/tcp", True)]))
 
 
+# ── 4. Prepare & Secure ────────────────────────────────────────────────────────────────────────────
+
+
+def _bootstrap337(ufw, public_ssh=False, refusal=None, session=True):
+    """remote_bootstrap_vps with only its UFW step's facts real: (ok, message, log)."""
+    for name, value in (("run_privileged", ufw.run_privileged), ("ufw_lock", ufw.ufw_lock),
+                        ("run_command", lambda s, cmd, **k: ("NO\n", "", 0)),
+                        ("write_root_file", lambda *a, **k: ("", "", 0)), ("is_local_server", lambda s: False),
+                        ("_wait_for_dpkg_lock", lambda *a, **k: True), ("_restart_sshd", lambda *a, **k: ("", "", 0))):
+        _p9_patch(_core337, name, value)
+    for name, value in (("_bootstrap_node", lambda s: []), ("install_gamedig", lambda s, timeout=600: ("", 0)),
+                        ("_write_node_tools_cron", lambda s: True), ("_bootstrap_ssh_ports", lambda s: ["22"]),
+                        ("_r38a_session_conn", lambda s: _ue337.Conn(4, _ip337.ip_address("100.64.0.9"),
+                                                                      _ip337.ip_address("100.64.0.2"), 22,
+                                                                      "tailscale0", "ssh") if session else None)):
+        _p9_patch(_hosts337, name, value)
+    st = {"read_ok": True, "installed": True, "enabled": ufw.active, "ipv6": True, "incoming": "deny"}
+    _p9_patch(_fw337, "_fwa_checked_settings", lambda s: (st, None))
+    _p9_patch(_fw337, "_fwa_rule_groups", lambda s, st=None: _groups337(ufw))
+    _p9_patch(_fw337, "_fwa_policy_refusal", lambda *a, **k: refusal)
+    return _hosts337.remote_bootstrap_vps(_NS337(id=9337, host="203.0.113.37", auth_method="key", port=22),
+                                          set_timezone="", install_lgsm_deps=False, install_fail2ban=False,
+                                          do_reboot=False, public_ssh=public_ssh)
+
+
+def _public337(ufw, port="22/tcp"):
+    return sorted((r["v6"], r["action"]) for r in ufw.rules if r["to"] == port and r["src"] == "Anywhere")
+
+
+def _s4_bootstrap(_st):
+    ufw = _Ufw337([_r337("Anywhere on tailscale0")])
+    ok, _msg, log = _bootstrap337(ufw)
+    eq("bootstrap G2: on a host whose SSH is tailnet-only, Prepare & Secure adds no public SSH rule; the panel's own "
+       "session gets a rule from its own address only, and the log says SSH was kept as it is reached",
+       (ok, _public337(ufw), ("ufw-allow-from-port", ["100.64.0.9", "22", "tcp", "SSH panel"]) in ufw.writes(),
+        "no public rule was added" in log, ("ufw-enable", []) in ufw.writes()),
+       (True, [], True, True, True))
+    ufw = _Ufw337(_both337("22/tcp"))
+    _bootstrap337(ufw)
+    eq("bootstrap G2 (control): SSH already open to everyone in both families is rate limited in place, as before",
+       _public337(ufw), [(False, "LIMIT"), (True, "LIMIT")])
+    ufw = _Ufw337([_r337("Anywhere on tailscale0")])
+    _bootstrap337(ufw, public_ssh=True)
+    eq("bootstrap G2: ...and public SSH (rate limited) is added only where the operator chose it",
+       _public337(ufw), [(False, "LIMIT"), (True, "LIMIT")])
+
+
 def _cleanup337():
     _db337.session.rollback()
     for model, ids in ((_User337, _ROWS337["users"]), (_Remote337, _ROWS337["remotes"])):
@@ -477,7 +528,7 @@ with _p9.app_context():
         _p9_arm(who="part337")
         _st337 = _state337()
         for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off,
-                         _s2_limit, _s3_move):
+                         _s2_limit, _s3_move, _s4_bootstrap):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])

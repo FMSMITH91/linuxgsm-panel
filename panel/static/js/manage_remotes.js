@@ -540,7 +540,12 @@ function showBootstrap(remoteId, name) {
     + '</div>'
     + '<div class="form-check mb-2">'
     + '<input type="checkbox" id="bootstrap-ufw" class="form-check-input" checked>'
-    + '<label class="form-check-label small" for="bootstrap-ufw">Configure UFW (deny incoming, allow SSH)</label>'
+    + '<label class="form-check-label small" for="bootstrap-ufw">Configure UFW (deny incoming, keep SSH reachable the way it is now)</label>'
+    + '</div>'
+    + '<div class="form-check mb-2">'
+    + '<input type="checkbox" id="bootstrap-public-ssh" class="form-check-input">'
+    + '<label class="form-check-label small" for="bootstrap-public-ssh">Also let SSH in from anywhere (rate limited)</label>'
+    + '<div class="form-text text-warning">Opens SSH to the whole internet. Leave it off when you reach this server over Tailscale or from one address.</div>'
     + '</div>'
     + '<div class="form-check mb-2">'
     + '<input type="checkbox" id="bootstrap-lgsm" class="form-check-input" checked>'
@@ -574,6 +579,7 @@ function _runBootstrapNow(remoteId) {
   var tz = document.getElementById('bootstrap-tz').value.trim() || 'UTC';
   var username = document.getElementById('bootstrap-user').value.trim();
   var ufw = document.getElementById('bootstrap-ufw').checked;
+  var publicSsh = !!(document.getElementById('bootstrap-public-ssh') && document.getElementById('bootstrap-public-ssh').checked);
   var lgsm = document.getElementById('bootstrap-lgsm').checked;
   var fb = document.getElementById('bootstrap-fail2ban') ? document.getElementById('bootstrap-fail2ban').checked : true;
   var reboot = document.getElementById('bootstrap-reboot') ? document.getElementById('bootstrap-reboot').checked : true;
@@ -588,7 +594,7 @@ function _runBootstrapNow(remoteId) {
   fetch(MOUNT + '/api/remote/' + remoteId + '/bootstrap', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({timezone: tz, enable_ufw: ufw, install_lgsm_deps: lgsm, lgsm_user: username, install_fail2ban: fb, reboot: reboot}),
+    body: JSON.stringify({timezone: tz, enable_ufw: ufw, install_lgsm_deps: lgsm, lgsm_user: username, install_fail2ban: fb, reboot: reboot, public_ssh: publicSsh}),
   })
   .then(r => r.json())
   .then(data => {

@@ -2697,7 +2697,7 @@ def _r11a_step_failed(note, not_done, res, what):
 
 def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lgsm_deps=True,
                            username="", install_fail2ban=True, do_reboot=True,
-                           progress=None):
+                           progress=None, public_ssh=False):
     """One-shot bootstrap of a fresh Ubuntu VPS.
 
     Runs: system updates → essential packages → timezone → UFW firewall →
@@ -2708,6 +2708,9 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
 
     A caller that knows a game server it manages here was last seen online passes do_reboot=False:
     the reboot step then only reports a pending reboot, whatever the process probe says.
+
+    `public_ssh`: the operator chose to let SSH in from anywhere (rate limited). Without it no public SSH
+    rule is added where SSH is not open to everyone already (_r6g_bootstrap_ufw).
 
     Returns (success, message, log).
     """
@@ -2841,53 +2844,11 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     ssh_ports = _bootstrap_ssh_ports(server) if (enable_ufw or install_fail2ban) else []
     if enable_ufw:
         emit(i18n.Sentence("Configuring UFW firewall (deny incoming, rate-limit SSH on port {ports})",
-                           ports=", ".join(ssh_ports)))
-        # Rate-limit SSH by default — `ufw limit` allows SSH (so we never lock ourselves
-        # out) while throttling brute-force sources. We do NOT add a plain `allow 22`:
-        # a lower-numbered allow rule would match first and shadow the limit, leaving SSH
-        # effectively unthrottled. EVERY SSH port, and all of them before anything is removed or
-        # switched on: one that failed would be a port UFW is about to close.
-        _l_rc, _l_why = 0, ""
-        for _sp in ssh_ports:
-            _l_out, _l_err, _l_rc = _core.run_privileged(server, "ufw-limit-port", ["%s/tcp" % _sp],
-                                                         timeout=15)
-            if _l_rc != 0:
-                _l_why = i18n.Sentence("`ufw limit {port}/tcp` failed ({why})", port=_sp,
-                                       why=(_l_err or _l_out or "exit %s" % _l_rc).replace("\n", " ").strip()[:160])
-                break
-        if _l_rc == 0:
-            # The same goes for `ufw allow OpenSSH` / a bare `ufw allow 22` already on the host:
-            # to ufw neither is the `22/tcp` rule above, so the limit is appended AFTER them and
-            # never reached. Removed only now that the limit is in place, so SSH is never left
-            # unallowed — and only when 22 IS one of the ports just limited.
-            if "22" in ssh_ports:
-                for _verb, _args in _SSH22_SHADOWING:
-                    _core.run_privileged(server, _verb, _args, timeout=15)
-            # Read, both: a container-class VPS whose `ufw --force enable` fails ("problem running
-            # ufw-init") or times out was reported "VPS bootstrap complete" with its firewall off.
-            _dd = _core.run_privileged(server, "ufw-default", ["deny", "incoming"], timeout=15)
-            _core.run_privileged(server, "ufw-default", ["allow", "outgoing"], timeout=15)
-            _en = _core.run_privileged(server, "ufw-enable", [], timeout=15)
-            # Worded apart: a failed default with `ufw enable` at 0 leaves UFW ON, so "the
-            # firewall was NOT enabled" was false there; what failed is the incoming policy.
-            if _en[2] != 0:
-                ufw_enable_failed = i18n.Sentence("the firewall was NOT enabled: `ufw enable` failed ({why})",
-                                                  why=_r11a_why(_en))
-                note(i18n.Sentence("NOT DONE: {why} — the firewall is not protecting this host.",
-                                   why=ufw_enable_failed))
-            elif _dd[2] != 0:
-                ufw_enable_failed = i18n.Sentence("UFW is on, though its default incoming policy could not be set to "
-                                                  "deny: `ufw default deny incoming` failed ({why})", why=_r11a_why(_dd))
-                note(i18n.Sentence("NOT DONE: {why} — run `ufw status verbose` on the host to see the "
-                                   "policy in force.", why=ufw_enable_failed))
-        else:
-            # The limit's exit code was never read, so when it failed the rules that DO let SSH in
-            # were deleted "now that the limit is in place" and UFW was switched on at deny-incoming
-            # — a fresh host cut off from SSH mid-bootstrap. Nothing is removed and the firewall is
-            # left as it was; the job says so rather than "complete".
-            ufw_not_enabled = _l_why
-            note(i18n.Sentence("NOT DONE: {why}. UFW was left as it was — turning it on without a rule "
-                               "letting SSH in would lock this host out.", why=ufw_not_enabled))
+                           ports=", ".join(ssh_ports)) if public_ssh else
+             i18n.Sentence("Configuring UFW firewall (deny incoming; SSH on port {ports} kept to the way it is "
+                           "reached now)", ports=", ".join(ssh_ports)))
+        with _core.ufw_lock(server):
+            ufw_not_enabled, ufw_enable_failed = _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh)
 
     # ── 6. Basic SSH hardening ──
     emit("Hardening SSH configuration")
@@ -6119,6 +6080,95 @@ def change_ssh_port(server, new_port, bind_addr=""):
 # `22/tcp` leaves them in place — AHEAD of whatever was just appended, where every connection
 # meets them first. Removed wherever the panel sets what public SSH is.
 _SSH22_SHADOWING = (("ufw-delete-allow-app", ["OpenSSH"]), ("ufw-delete-allow-port", ["22"]))
+
+
+def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
+    """Bootstrap step 5, under the host's ufw lock -> (why UFW was left as it was, why switching it on failed).
+
+    It ran `ufw limit <port>/tcp` for every SSH port, which adds the rule from Anywhere in both families:
+    on a host whose SSH was tailnet-only or open to one source, Prepare & Secure turned public SSH back on
+    without anyone asking. Then it switched UFW on at deny-incoming without the Firewall page's enable
+    guard. Now:
+      * a port is rate limited only where every family already lets everyone in (the limit then rewrites
+        that rule in place), or where the operator chose public SSH (`public_ssh`);
+      * any other SSH port keeps the way it is reached now, and the panel's own SSH session gets a rule
+        from its own source only where no rule names that source and port yet (_r6g_session_rule);
+      * the default deny and the switch go through the same checks as the Firewall page
+        (firewall._fwa_policy_refusal: SSH in every family it is reached in, the panel's connections, a
+        family ufw would drop whole, a stored DENY above the limit), on the rules as they read afterwards.
+    A refusal leaves the incoming policy and the switch as they were, and says so before the reboot.
+    """
+    st, why = firewall._fwa_checked_settings(server)
+    groups = firewall._fwa_rule_groups(server, st) if st is not None else None
+    if groups is None:
+        why = why or firewall._FWA_UNREAD
+        note(i18n.Sentence("NOT DONE: {why} UFW was left as it was.", why=why))
+        return why, ""
+    fams = ["IPv4"] + (["IPv6"] if st.get("ipv6") is not False else [])
+    limit = [p for p in ssh_ports if public_ssh or _r6g_open_to_all(groups, p, fams)]
+    for port in limit:
+        out, err, rc = _core.run_privileged(server, "ufw-limit-port", ["%s/tcp" % port], timeout=15)
+        if rc != 0:
+            # The limit's exit code was never read, so when it failed the rules that DO let SSH in were
+            # deleted "now that the limit is in place" and UFW was switched on at deny-incoming.
+            why = i18n.Sentence("`ufw limit {port}/tcp` failed ({why})", port=port,
+                                why=(err or out or "exit %s" % rc).replace("\n", " ").strip()[:160])
+            note(i18n.Sentence("NOT DONE: {why}. UFW was left as it was — turning it on without a rule "
+                               "letting SSH in would lock this host out.", why=why))
+            return why, ""
+    # `ufw allow OpenSSH` / a bare `ufw allow 22` is not the `22/tcp` rule above to ufw, so the limit is
+    # appended after it and never reached: removed now that the limit is in place, only when 22 was limited.
+    if "22" in limit:
+        for verb, args in _SSH22_SHADOWING:
+            _core.run_privileged(server, verb, args, timeout=15)
+    kept = [p for p in ssh_ports if p not in limit]
+    if kept:
+        note(i18n.Sentence("SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached "
+                           "(the tailnet, one source or one interface): no public rule was added.",
+                           ports=", ".join(kept)))
+        _r6g_session_rule(server, groups, kept, note)
+    return _r6g_bootstrap_switch(server, note)
+
+
+def _r6g_session_rule(server, groups, kept, note):
+    """Let the panel's own SSH session in on its port from its own source, where no rule names them yet."""
+    conn = _r38a_session_conn(server) if _r26b_dials_after_bind(server) else None
+    if conn is None or str(conn.dport) not in kept or conn.src is None:
+        return
+    src = str(conn.src)
+    if any(not g.get("is_iface") and _r15a_src_key(g.get("src")) == _r15a_src_key(src)
+           and _rule_covers(dict(g, scope="Any address"), int(conn.dport), "tcp") for g in groups):
+        return
+    _o, _e, rc = _core.run_privileged(server, "ufw-allow-from-port", [src, str(conn.dport), "tcp", "SSH panel"],
+                                      timeout=15)
+    if rc == 0:
+        note(i18n.Sentence("Added a firewall rule letting SSH in on port {port} from {source} only, the address the "
+                           "panel connects from.", port=conn.dport, source=src))
+
+
+def _r6g_bootstrap_switch(server, note):
+    """Default incoming deny, outgoing allow and UFW on, after the enable guard: (why left as it was, why it failed)."""
+    st, why = firewall._fwa_checked_settings(server)
+    if why:
+        note(i18n.Sentence("NOT DONE: {why} UFW's incoming policy and its on/off switch were left as they were.",
+                           why=why))
+        return why, ""
+    dd = _core.run_privileged(server, "ufw-default", ["deny", "incoming"], timeout=15)
+    _core.run_privileged(server, "ufw-default", ["allow", "outgoing"], timeout=15)
+    en = _core.run_privileged(server, "ufw-enable", [], timeout=15)
+    # Worded apart: a failed default with `ufw enable` at 0 leaves UFW ON, so "the firewall was NOT
+    # enabled" was false there; what failed is the incoming policy.
+    if en[2] != 0:
+        failed = i18n.Sentence("the firewall was NOT enabled: `ufw enable` failed ({why})", why=_r11a_why(en))
+        note(i18n.Sentence("NOT DONE: {why} — the firewall is not protecting this host.", why=failed))
+        return None, failed
+    if dd[2] != 0:
+        failed = i18n.Sentence("UFW is on, though its default incoming policy could not be set to deny: `ufw "
+                               "default deny incoming` failed ({why})", why=_r11a_why(dd))
+        note(i18n.Sentence("NOT DONE: {why} — run `ufw status verbose` on the host to see the policy in force.",
+                           why=failed))
+        return None, failed
+    return None, ""
 
 
 _R22B_OPENNESS = {"off": 0, "limit": 1, "allow": 2}

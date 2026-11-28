@@ -78,6 +78,10 @@ Deleting a host on **Remote Servers** makes the panel forget it and its game ser
 - **auto-block firewall rules**, UFW denies commented `panel-autoblock` (`sudo ufw status numbered`, then `sudo ufw delete <n>`).
 - **add-ons (B3, IW4MAdmin) keep running.** Each starts at every boot as its game account's user service (lingering is on), with the game's RCON password and its database login in its settings. Remove them on each server's **Add-ons** tab before deleting the host. Afterwards it takes, as that account, stopping and disabling its `lgsm-addon-*` user units and `podman system reset`, then `sudo loginctl disable-linger <account>`.
 - **whatever "Prepare & Secure" set up**, if you ran it: ordinary host configuration (packages, UFW, fail2ban, SSH hardening, swap, timezone, automatic updates).
+  Its UFW step rate limits SSH only on a port already open to everyone, unless you tick **Also let SSH in from
+  anywhere**; otherwise SSH keeps the way it is reached now (the tailnet, one address) and the panel adds a rule
+  for its own address only. It switches UFW on only when the Firewall page's own check says that would not lock
+  the panel or SSH out, and says so in the job log when it did not.
 
 To remove the panel's gamedig and its cron, run this on the host over SSH — **not on a host where a panel is installed** (there `uninstall.sh` removes them), and not if that host's servers use "restart when empty", which counts players with gamedig:
 

@@ -12,5 +12,12 @@
   "Firewall: every port is let in by default, so no rule was added for {port}.": "Cortafuegos: todos los puertos se dejan entrar por defecto, así que no se añadió ninguna regla para {port}.",
   "Port {cur}/tcp is not open to everyone, so the panel can't tell which rule port {port} needs. Add the same rule for port {port}/tcp first.": "El puerto {cur}/tcp no está abierto a todos, así que el panel no puede saber qué regla necesita el puerto {port}. Añade primero la misma regla para el puerto {port}/tcp.",
   "Port {port}/tcp is blocked by the firewall rule `{rule}`, so the panel would be unreachable there. Remove or change that rule first.": "El puerto {port}/tcp está bloqueado por la regla del cortafuegos `{rule}`, así que el panel no sería accesible ahí. Quita o cambia primero esa regla.",
-  "Firewall: port {port} is already open.": "Cortafuegos: el puerto {port} ya está abierto."
+  "Firewall: port {port} is already open.": "Cortafuegos: el puerto {port} ya está abierto.",
+  "Configuring UFW firewall (deny incoming; SSH on port {ports} kept to the way it is reached now)": "Configurando el cortafuegos UFW (denegar entrantes; SSH en el puerto {ports} se mantiene como se accede ahora)",
+  "NOT DONE: {why} UFW was left as it was.": "NO HECHO: {why} UFW se dejó como estaba.",
+  "SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached (the tailnet, one source or one interface): no public rule was added.": "SSH en el puerto {ports} no está abierto a todos ahora, así que se mantuvo como se accede (la tailnet, un origen o una interfaz): no se añadió ninguna regla pública.",
+  "Added a firewall rule letting SSH in on port {port} from {source} only, the address the panel connects from.": "Se añadió una regla del cortafuegos que deja entrar SSH en el puerto {port} solo desde {source}, la dirección desde la que se conecta el panel.",
+  "Configure UFW (deny incoming, keep SSH reachable the way it is now)": "Configurar UFW (denegar entrantes, mantener SSH accesible como ahora)",
+  "Also let SSH in from anywhere (rate limited)": "Dejar entrar también SSH desde cualquier lugar (con límite de velocidad)",
+  "Opens SSH to the whole internet. Leave it off when you reach this server over Tailscale or from one address.": "Abre SSH a todo internet. Déjalo desactivado si llegas a este servidor por Tailscale o desde una sola dirección."
 }

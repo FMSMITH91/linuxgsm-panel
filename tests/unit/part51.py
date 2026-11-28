@@ -419,6 +419,13 @@ def _bootstrap51(fail):
         _patch(_smh51, "install_gamedig", lambda s, timeout=600: ("", 0))
         _patch(_smh51, "_write_node_tools_cron", lambda s: True)
         _patch(_smh51, "_bootstrap_ssh_ports", lambda s: ["22"])
+        # The UFW step reads the firewall and asks the enable guard first (part337 drives those decisions): a host
+        # whose SSH is already open to everyone, and whose enable guard passes.
+        _patch(_smh51.firewall, "_fwa_checked_settings", lambda s: ({"read_ok": True, "installed": True,
+                                                                     "enabled": False, "ipv6": False}, None))
+        _patch(_smh51.firewall, "_fwa_rule_groups", lambda s, st=None: _smh51.firewall._group_ufw_rules(
+            [{"num": "1", "detail": "22/tcp  ALLOW IN  Anywhere"}]))
+        _patch(_smh51.firewall, "_fwa_policy_refusal", lambda *a, **k: None)
         ok, msg, log = _smh51.remote_bootstrap_vps(
             NS(id=9151, host="203.0.113.51", auth_method="key"), set_timezone="America/Chicago",
             enable_ufw=True, install_lgsm_deps=False, username="", install_fail2ban=True,

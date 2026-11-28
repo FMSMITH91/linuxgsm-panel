@@ -42,10 +42,12 @@ def register(app):
             "username": data.get("lgsm_user", ""),
             "install_fail2ban": _r12c_json_flag(data, "install_fail2ban", True),
             "do_reboot": _r12c_json_flag(data, "reboot", True),
+            # Off unless the operator ticks it: never SSH from anywhere unasked (OWASP Top 10:2025 A02).
+            "public_ssh": _r12c_json_flag(data, "public_ssh", False),
         }
         # Each switch is a JSON boolean or a 400: read by truthiness, {"reboot": "false"} rebooted
         # the host and {"enable_ufw": "no"} turned its firewall on.
-        _r12c_bad = [k for k in ("enable_ufw", "install_lgsm_deps", "install_fail2ban", "do_reboot")
+        _r12c_bad = [k for k in ("enable_ufw", "install_lgsm_deps", "install_fail2ban", "do_reboot", "public_ssh")
                      if opts[k] is None]
         if _r12c_bad:
             # Named as the request names them: `do_reboot` is the panel's key, read from "reboot".

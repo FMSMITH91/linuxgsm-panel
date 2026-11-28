@@ -4597,7 +4597,17 @@ for _route in ("/firewall/open", "/firewall/allow-from", "/firewall/limit"):
 _bs_saved = (_sm_core.run_command, _sm_core.run_privileged, _sm_core.write_root_file,
              _sm_core.create_game_user, _sm_core.is_local_server, _sm_core.close_connection,
              _sm_hosts._wait_for_reboot, _sm_core._wait_for_dpkg_lock)
+_bs_fw = (_sm_hosts.firewall._fwa_checked_settings, _sm_hosts.firewall._fwa_rule_groups,
+          _sm_hosts.firewall._fwa_policy_refusal)
 try:
+    # Bootstrap's UFW step reads the firewall and asks the enable guard first (part337 drives those decisions):
+    # here a host whose SSH is already open to everyone on each port these runs use, so the limit rewrites that
+    # rule in place, and whose enable guard passes.
+    _sm_hosts.firewall._fwa_checked_settings = lambda s: ({"read_ok": True, "installed": True, "enabled": False,
+                                                           "ipv6": False, "incoming": "deny"}, None)
+    _sm_hosts.firewall._fwa_rule_groups = lambda s, st=None: _sm_hosts.firewall._group_ufw_rules(
+        [{"num": str(i + 1), "detail": "%d/tcp  ALLOW IN  Anywhere" % p} for i, p in enumerate((22, 2200, 2222))])
+    _sm_hosts.firewall._fwa_policy_refusal = lambda *a, **k: None
     _bs_priv = []
     _sm_core.is_local_server = lambda s: False
     # Stubbed, or step 1 polls `dpkg-lock-held` once a second for 180s per call: run_privileged
@@ -4845,6 +4855,8 @@ finally:
     (_sm_core.run_command, _sm_core.run_privileged, _sm_core.write_root_file,
      _sm_core.create_game_user, _sm_core.is_local_server, _sm_core.close_connection,
      _sm_hosts._wait_for_reboot, _sm_core._wait_for_dpkg_lock) = _bs_saved
+    (_sm_hosts.firewall._fwa_checked_settings, _sm_hosts.firewall._fwa_rule_groups,
+     _sm_hosts.firewall._fwa_policy_refusal) = _bs_fw
 
 # ── a live-metrics read that produced nothing is not a host sitting at 0% ────────────────────
 # run_command returns ("", "...timed out", -1) and does not raise, so every number the metrics
