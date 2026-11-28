@@ -27,7 +27,7 @@ import threading
 import time
 import os as _os
 
-from paramiko import SFTP_FAILURE, SFTP_OK, SFTP_OP_UNSUPPORTED, SFTP_PERMISSION_DENIED, SFTPHandle
+from paramiko import SFTP_FAILURE, SFTP_NO_SUCH_FILE, SFTP_OK, SFTP_OP_UNSUPPORTED, SFTP_PERMISSION_DENIED, SFTPHandle
 
 from panel.ops.ssh_manager.files import (CMPC_DEFAULT_CFG_REFUSED, CREATE_RESERVED, DELETE_PROTECTED,
                                          LOGIN_FILE_REFUSED, _CMPC_DEFAULT_CFG_RE,
@@ -185,6 +185,7 @@ class Files:
         """A WriteHandle once the file manager's write rules pass (`a`: the file's attributes, or None)."""
         target, backend, real, rel = resolved
         flags, attr = how
+        _open_flags_check(flags, a)
         why = _write_problem(target, rel, a is not None)
         if why:
             vfs.audit(target, "upload_file", "refused: %s: %s" % (rel, why), success=False)
@@ -192,7 +193,8 @@ class Files:
         cfg = _rawlts_cfg_path(posixpath.join("/home", target.user, rel))
         info = {"rel": rel, "real": real, "existed": a is not None, "old": a or {},
                 "limit": self._limit(backend, real, _room_of(a, cfg, flags)),
-                "readable": (flags & 3) == _os.O_RDWR, "mode": _mode_attrs(attr) if a is None else {}}
+                "readable": (flags & 3) == _os.O_RDWR, "mode": _mode_attrs(attr) if a is None else {},
+                "exclusive": bool(flags & _os.O_EXCL)}
         if cfg:
             # A LinuxGSM config: nothing reaches the host until the whole file has been checked.
             info["staged_to"] = _staged_name(real)
@@ -292,6 +294,25 @@ class Files:
         if "mode" in attrs or "size" in attrs:
             vfs.audit(target, "edit_file", "%s (%s)" % (rel, _attr_words(attrs)))
         return SFTP_OK
+
+
+def _open_flags_check(flags, a):
+    """Refuse an open whose flags the staged write would not honour (`a`: the file's attributes, or None).
+
+    A whole-file upload is written to a staged copy, which is always created new, and renamed into
+    place at the close, so the flags about the REAL name are judged here: O_EXCL on a name that
+    exists fails (open(2)'s EEXIST, a lock file's whole point), and a write without O_CREAT to a
+    name that does not exist fails as "no such file" instead of creating it. An exclusive create
+    is also put in place by a rename that never replaces (_into_place), so of two clients creating
+    the same new name at once only one succeeds.
+    """
+    if a is not None and flags & _os.O_EXCL:
+        raise _refused(SFTP_FAILURE, EXISTS)
+    if a is None and not flags & _os.O_CREAT:
+        raise _refused(SFTP_NO_SUCH_FILE, "No such file")
+
+
+EXISTS = "A file of that name already exists."
 
 
 def _staged_name(real):
@@ -620,10 +641,13 @@ class WriteHandle(_Handle):
             if why is None:
                 if self.info["existed"] and "mode" in self.info.get("old", {}):
                     self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
-                self.backend.replace(staged, self.info["real"])
+                # An exclusive create never replaces: RENAME fails when the name exists by now.
+                (self.backend.rename if self.info.get("exclusive") else self.backend.replace)(staged, self.info["real"])
                 return None
         except bk.BackendError as exc:
-            why = str(exc) or "The file could not be put in place."
+            # An exclusive create is always a new name (_open_flags_check), so its rename fails when
+            # another client made that name meanwhile.
+            why = EXISTS if self.info.get("exclusive") else str(exc) or "The file could not be put in place."
         try:
             self.backend.remove(staged)
         except bk.BackendError:

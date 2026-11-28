@@ -116,6 +116,9 @@ in with a password at all. Backup codes are not accepted over SFTP.
   at either end are refused.
 - Renaming never replaces a file that is already there. Moving between two servers' folders is not
   possible.
+- Creating a file exclusively (a client's "create new", as lock files use) fails when the name is
+  already there, and when two clients create the same new name at once only one succeeds. Opening a
+  name that is not there for writing without asking to create it fails with "no such file".
 - An upload larger than the limit, or one that would leave less than 256 MiB free on the game host's
   disk, is refused. A new file is staged and only moved into place when it completes, so a refused one
   leaves nothing. Writing into, or appending to, an existing file changes it in place: the part written
