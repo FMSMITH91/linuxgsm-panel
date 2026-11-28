@@ -13,8 +13,11 @@ to log", "Event attributes", "Data to exclude").
 Who may do what (auth.py, websites_access.py): VIEW_WEBSITES sees a site; MANAGE_WEBSITE starts,
 stops and restarts it; MANAGE_WEBSITES administers it (online/offline, which opens ports 80 and 443,
 limits, image updates, removal); a superadmin may also give it the internet. Adding a site takes
-websites_access.can_create. Everything on the host goes through ssh_manager.websites, which answers
-(ok, sentence) and never a command's raw output.
+websites_access.can_create. Putting a site online, deleting it and changing its full-internet switch also
+take a recent password check (account_guard.step_up_required; OWASP Authentication Cheat Sheet, "Require
+Re-authentication for Sensitive Features"), as do a backup restore and the site's own certificate in their
+modules. Everything on the host goes through ssh_manager.websites, which answers (ok, sentence) and never a
+command's raw output.
 
 The sibling modules (websites_domains, _files, _backups, _settings, _apps, _customers, _proxy, _guard and
 databases_sites) share the helpers here and are registered by register().
@@ -34,6 +37,7 @@ from panel.core.http import _json_body, _json_str
 from panel.core.validation import WEBSITE_KINDS, WEBSITE_PORT_MAX, WEBSITE_PORT_MIN, website_name_problem
 from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db
 from panel.ops.ssh_manager import websites as _sw
+from panel.security.account_guard import step_up_needed, step_up_refusal, step_up_required
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
                                  log_website_action)
 from panel.services import websites_access as _wa
@@ -754,6 +758,7 @@ def online_refusal(site):
 def _admin_routes(app):
     @app.route("/websites/<int:site_id>/enable", methods=["POST"])
     @login_required
+    @step_up_required
     def website_enable(site_id):
         site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
         from panel.routes import websites_domains
@@ -789,6 +794,7 @@ def _admin_routes(app):
 
     @app.route("/websites/<int:site_id>/delete", methods=["POST"])
     @login_required
+    @step_up_required
     def website_delete(site_id):
         site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
         if field(body(), "confirm") != site.name:
@@ -919,16 +925,24 @@ def _settings_apply(site, changed, form, log_was):
 
 
 def _egress_refusal(site, form):
-    """404 for anyone but a superadmin changing the site's full-internet switch."""
+    """404 for anyone but a superadmin changing the site's full-internet switch; the step-up answer when it is stale.
+
+    The switch lets the site's container reach the whole internet, past the egress proxy: a change of it asks for a
+    recent password proof (account_guard.step_up_needed), as the firewall's own changes do. A save that leaves it as
+    it was asks for none. Returns None, or the step-up refusal to answer with.
+    """
     changing = "full_egress" in form and flag(form, "full_egress") != bool(site.full_egress)
     if changing and not current_user.is_superadmin:
         abort(404)
+    return step_up_refusal() if changing and step_up_needed() else None
 
 
 def _settings(site, form):
     """The Settings form: {limits: {..., backup_keep}, access_log, full_egress, customer_note}."""
     limits = dict(form.get("limits")) if isinstance(form.get("limits"), dict) else {}
-    _egress_refusal(site, form)
+    stale = _egress_refusal(site, form)
+    if stale is not None:
+        return stale
     log_was = bool(site.access_log)
     refused, changed = _limits(site, limits)
     refused = refused or _keep(site, limits)

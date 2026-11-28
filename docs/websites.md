@@ -571,6 +571,10 @@ running site (a stopped one from its next start), so its code reaches the databa
 tab) removes its databases and their database user too; if one cannot be removed, nothing else is, and the
 site stays offline for another try. A site still being set up cannot be deleted until that finishes or fails.
 
+Putting a site online, deleting it, restoring a backup, setting or removing its own certificate and switching its
+full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
+password again after**), as the firewall and a game server's delete do.
+
 ## Updates and settings
 
 When the signed catalog has a newer image for a site (a security rebuild), or the panel changed the files it

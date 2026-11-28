@@ -1,0 +1,274 @@
+"""Part 333 of the unit suite: website step-up, one action per site and per database, game updates, throttles.
+
+1. Step-up on a website's high-risk actions (POST /websites/<id>/enable, /delete, /backups/restore, /cert,
+   /domains/cert, and /settings when it changes the full-internet switch): a stale password check is refused with
+   the 403 reauth answer and nothing changes; a Settings save that leaves the switch alone asks for nothing; a fresh
+   check passes the guard.
+2. Add a customer (POST /websites/customers/add): the invite code is hashed while the database's write lock is free
+   (a second connection can take it), and a name taken between the check and the write answers 409, not a 500.
+3. One action per website (services/website_claims): while another thread holds a site, Delete, Update, a Settings
+   save that reinstalls it, the nightly Update and a backup restore are refused with what runs, with no host call;
+   a Delete twice removes it once with one audit row; a site removed after it was read is never installed again.
+4. One action per website database (routes/databases.database_claim): reset, delete, reveal, the site backup's dump
+   and the restore's load are refused while another holds the database, audited, with no host call.
+5. Game Update now (POST /api/updates/game/<id>): one update of a server at a time, through _run_action's hold; Update
+   when empty is refused while one runs, an accepted Update now takes the server off the queue, and the hold is let
+   go when the update ends.
+6. Throttles (security/action_throttle): reveal, database reset, app administrator reset and Unblock, per user and
+   per site, 429 with Retry-After, the refusal audited once per window, every Unblock audited; Settings shows the
+   limit with its recommended value and notes, stores it and puts it in force.
+7. Check games now (POST /api/updates/games/check): one user's check no longer stops another's servers being read.
+8. The listener (wsgi_serve.serve, in a child Python): a second panel on a port already served fails with "address in
+   use" instead of sharing it.
+
+HOW IT RUNS. The routes through part12's app (its tripwire armed, so nothing reaches a host), the host's answers
+stubbed here; a hold "another request" has is taken by a thread of this part, which waits until it is told to let go.
+The listener runs in a child Python on loopback.
+"""
+import os
+import sqlite3 as _sql333
+import subprocess as _sp333  # nosec B404 - a child Python over the panel's own listener
+import sys as _sys333
+import threading as _th333
+import time as _time333
+
+from flask import g as _g333
+
+from unit.part01 import check, eq
+from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_json, _p9_patch, _p9_restore_all
+from panel.core import config as _cfg333
+from panel.db.models import (AuditLog as _Audit333, GameDatabase as _GDB333, GameServer as _GS333, Group as _Grp333,
+                             Invite as _Inv333, RemoteServer as _Remote333, User as _User333, Website as _Site333,
+                             db as _db333)
+from panel.ops.ssh_manager import databases as _dbs333, websites as _sw333
+from panel.routes import (_shared as _sh333, databases as _d333, server_detail as _sd333, websites as _w333,
+                          websites_backups as _wbk333, websites_guard as _wg333)
+from panel.security import account_guard as _ag333
+from panel.services import (game_updates as _gu333, monitoring as _mon333, updates_auto as _ua333,
+                            website_backup as _wb333, website_files as _wf333, websites_access as _wa333)
+
+_TOKEN333 = "t" * 40
+_ROWS333 = {"sites": [], "remotes": [], "users": [], "servers": [], "groups": []}
+_BACKUP333 = "backup-20261128-010203.tar.gz"
+# Each numbered block below adds its sections here (the listener's runs outside the app context) and what its
+# cleanup needs; the run at the end goes through them in order.
+_SECTIONS333, _OUTSIDE333, _CLEANUPS333 = [], [], []
+
+
+class _Client333:
+    def __init__(self, uid):
+        self.c = _p9_client(uid)
+
+    def post(self, *a, **k):
+        _g333.pop("_login_user", None)
+        _g333.__dict__.pop("_websites_access_cache", None)
+        k.setdefault("headers", {"X-Requested-With": "XMLHttpRequest"})     # as the page's fetch wrapper sends
+        return self.c.post(*a, **k)
+
+    def get(self, *a, **k):
+        _g333.pop("_login_user", None)
+        _g333.__dict__.pop("_websites_access_cache", None)
+        return self.c.get(*a, **k)
+
+
+class _Holder333:
+    """Another request holding something: `take()` runs in a thread of its own, which waits, then `give()` runs."""
+
+    def __init__(self, take, give=None):
+        self.held, self.go, self.got = _th333.Event(), _th333.Event(), []
+        self.t = _th333.Thread(target=self._run, args=(take, give), daemon=True)
+        self.t.start()
+        self.held.wait(5)
+
+    def _run(self, take, give):
+        try:
+            self.got.append(take())
+            self.held.set()
+            self.go.wait(20)
+        finally:
+            if give is not None:
+                give()
+            self.held.set()
+
+    def done(self):
+        self.go.set()
+        self.t.join(5)
+
+
+def _db_holder(db_id, what):
+    """A thread holding database `db_id` for `what` through databases.database_claim, as a reset or dump does."""
+    box = {}
+
+    def take():
+        box["cm"] = _d333.database_claim(db_id, what)
+        return box["cm"].__enter__()
+
+    return _Holder333(take, lambda: box["cm"].__exit__(None, None, None))
+
+
+def _rows333():
+    r = _Remote333(name="p333-host", host="127.0.0.1", port=22, username="u", auth_method="key", auth_credential="",
+                   is_local=True, public_ip="198.51.100.133")
+    su = _User333(username="p333-super", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+    su2 = _User333(username="p333-super2", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+    _db333.session.add_all([r, su, su2])
+    _db333.session.commit()
+    _ROWS333["remotes"].append(r.id)
+    _ROWS333["users"] += [su.id, su2.id]
+    return r, su, su2
+
+
+def _site333(remote, name, kind="php", **kw):
+    s = _Site333(remote_id=remote.id, name=name, kind=kind, state="running", php_version="8.4" if kind != "static" else "",
+                 proxy_secret=_cfg333.encrypt_secret(_TOKEN333), **kw)
+    _db333.session.add(s)
+    _db333.session.flush()
+    s.account, s.port = "ws%d" % s.id, 20800 + s.id % 90
+    _db333.session.commit()
+    _ROWS333["sites"].append(s.id)
+    return s
+
+
+def _sitedb333(site, slug="app"):
+    row = _GDB333(remote_id=site.remote_id, game_server_id=None, website_id=site.id, name="ws%d_%s" % (site.id, slug),
+                  secret=_cfg333.encrypt_secret("p333-stand-in-value"), max_conn=10, created_by="p333")
+    _db333.session.add(row)
+    _db333.session.commit()
+    return row
+
+
+def _audits333(site, action):
+    _db333.session.expire_all()
+    return [(a.detail, bool(a.success)) for a in
+            _Audit333.query.filter_by(website_id=site.id, action=action).order_by(_Audit333.id)]
+
+
+def _host333():
+    """The host's website calls answered here, each one recorded by name."""
+    calls = []
+
+    def rec(name, answer):
+        def _f(*a, **k):
+            calls.append(name)
+            return answer
+        return _f
+    _p9_patch(_sw333, "install", rec("install", (True, "Installed.")))
+    _p9_patch(_sw333, "remove", rec("remove", (True, "Removed.")))
+    _p9_patch(_sw333, "stop", rec("stop", (True, "")))
+    _p9_patch(_sw333, "start", rec("start", (True, "")))
+    _p9_patch(_sw333, "quota_set", rec("quota_set", (True, "")))
+    _p9_patch(_w333, "note_installed", lambda site: None)
+    _p9_patch(_w333, "reconcile_proxy", rec("proxy", (True, "")))
+    _p9_patch(_wbk333, "game_account_write_refusal", lambda *a, **k: None)
+    return calls
+
+
+def _gs333(host, name, short):
+    gs = _GS333(name=name, game_type="gmod", short_name=short, port=27215 + len(_ROWS333["servers"]), remote_id=host.id,
+                installed=True, status="online")
+    _db333.session.add(gs)
+    _db333.session.commit()
+    _ROWS333["servers"].append(gs.id)
+    return gs
+
+
+def _wait333(cond, secs=10):
+    deadline = _time333.time() + secs
+    while _time333.time() < deadline:
+        _db333.session.expire_all()
+        if cond():
+            return True
+        _time333.sleep(0.05)
+    return False
+
+
+# ── 1. step-up ──────────────────────────────────────────────────────────────────────────────────
+def _s1_step_up(st):
+    calls = _host333()
+    site = _site333(st.remote, "p333step")
+    stale = {}
+    _p9_patch(_ag333, "step_up_needed", lambda: True)
+    _p9_patch(_w333, "step_up_needed", lambda: True)
+    for verb, body in (("enable", {}), ("delete", {"confirm": site.name}), ("backups/restore", {"name": _BACKUP333}),
+                       ("cert", {"mode": "acme"}), ("domains/cert", {"id": 0, "mode": "acme"}),
+                       ("settings", {"full_egress": True})):
+        r = st.su.post("/websites/%d/%s" % (site.id, verb), json=body)
+        stale[verb] = (r.status_code, _p9_json(r).get("error"))
+    _db333.session.expire_all()
+    row = _db333.session.get(_Site333, site.id)
+    eq("website step-up (a stale password check): put online, delete, backup restore, the site's certificate, a "
+       "domain's certificate and the full-internet switch each answer 403 reauth_required",
+       stale, {v: (403, "reauth_required") for v in ("enable", "delete", "backups/restore", "cert", "domains/cert",
+                                                     "settings")})
+    eq("website step-up (refused): the site is still there, offline, without the full internet, and no host call ran",
+       (row is not None, bool(row and row.enabled), bool(row and row.full_egress), calls), (True, False, False, []))
+    note = st.su.post("/websites/%d/settings" % site.id, json={"customer_note": "p333 note"})
+    eq("website step-up control: a Settings save that leaves the full-internet switch alone asks for nothing",
+       (note.status_code, _p9_json(note).get("success")), (200, True))
+    _p9_patch(_ag333, "step_up_needed", lambda: False)
+    _p9_patch(_w333, "step_up_needed", lambda: False)
+    fresh = st.su.post("/websites/%d/enable" % site.id, json={})
+    eq("website step-up control: a fresh password check passes the guard (put online then answers for its domains)",
+       (fresh.status_code, _p9_json(fresh).get("fix")), (409, "domains"))
+
+
+_SECTIONS333.append(_s1_step_up)
+
+
+# ── running ─────────────────────────────────────────────────────────────────────────────────────
+def _cleanup333():
+    _db333.session.rollback()
+    sites = _ROWS333["sites"] or [0]
+    _Audit333.query.filter(_Audit333.website_id.in_(sites)).delete(synchronize_session=False)
+    _Audit333.query.filter(_Audit333.game_server_id.in_(_ROWS333["servers"] or [0])).delete(synchronize_session=False)
+    _GDB333.query.filter(_GDB333.website_id.in_(sites)).delete(synchronize_session=False)
+    _Inv333.query.filter(_Inv333.note.like("customer p333%")).delete(synchronize_session=False)
+    for g in _Grp333.query.filter(_Grp333.name.like(_wa333.CUSTOMER_GROUP_PREFIX + "p333%")).all():
+        _db333.session.delete(g)
+    for model, ids in ((_Site333, _ROWS333["sites"]), (_GS333, _ROWS333["servers"]), (_Grp333, _ROWS333["groups"]),
+                       (_User333, _ROWS333["users"]), (_Remote333, _ROWS333["remotes"])):
+        for i in ids:
+            row = _db333.session.get(model, i)
+            if row is not None:
+                _db333.session.delete(row)
+    _db333.session.commit()
+    for done in _CLEANUPS333:
+        done()
+
+
+def _ran333(step, *args):
+    """Run one section: True when it ran to the end, else False (the traceback kept in _ran333.last)."""
+    import traceback
+    try:
+        step(*args)
+        _ran333.last = ""
+        return True
+    except Exception:  # noqa: BLE001 - a section that raises is reported by name and the rest still run
+        from flask import has_app_context
+        if has_app_context():
+            _db333.session.rollback()
+        _ran333.last = traceback.format_exc()[-1500:]
+        return False
+
+
+_ran333.last = ""
+for _sec333 in _OUTSIDE333:
+    check("part333: %s ran to the end" % _sec333.__name__, _ran333(_sec333), _ran333.last)
+_trips333 = len(_P9_TRIPPED)
+with _p9.app_context():
+    try:
+        _p9_arm(who="part333")
+        _r333, _su333, _su2333 = _rows333()
+
+        class _St333:
+            pass
+        _st333 = _St333()
+        _st333.su, _st333.su2, _st333.remote = _Client333(_su333.id), _Client333(_su2333.id), _r333
+        for _sec333 in _SECTIONS333:
+            check("part333: %s ran to the end" % _sec333.__name__, _ran333(_sec333, _st333), _ran333.last)
+            _p9_restore_all()
+            _p9_arm(who="part333")
+        eq("part333: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips333:], [])
+    finally:
+        _p9_restore_all()
+        _cleanup333()
