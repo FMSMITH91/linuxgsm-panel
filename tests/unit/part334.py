@@ -21,6 +21,7 @@
    old WAL/SHM pair goes only when the new database is in place.
 8. A root file written where there is no helper (security/privileged.remote_write_command, and the content cron's)
    goes to a temp beside it and is renamed into place: a write cut off part-way leaves the file as it was.
+9. The panel's own host's CPU% (system_ops._local_cpu_percent) counts I/O wait as busy, as every remote sampler does.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -616,6 +617,40 @@ def _root_write_checks334():
 
 
 _SECTIONS334 += [_root_write_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 9. The panel's own host's CPU% is counted as every remote host's is
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _local_cpu334(before, after):
+    """system_ops._local_cpu_percent over two /proc/stat `cpu` lines (the first as the previous call's sample)."""
+    import io as _io334
+    from panel.ops import system_ops as _so334
+    f = [int(x) for x in before.split()[1:]]
+    saved = dict(_so334._CPU_SAMPLE)
+    _so334._CPU_SAMPLE.update(idle=f[3], total=sum(f))
+    _p9_patch(_so334, "open", lambda path, *a, **k: _io334.StringIO(after + "\n"))
+    try:
+        return _so334._local_cpu_percent()
+    finally:
+        _p9_restore_all()
+        _so334._CPU_SAMPLE.clear()
+        _so334._CPU_SAMPLE.update(saved)
+
+
+def _cpu_checks334():
+    from panel.ops import live_read as _lr334
+    a, b = "cpu  100 0 100 700 100 0 0 0", "cpu  200 0 200 800 200 0 0 0"
+    remote = _lr334.cpu_pct({"cpu": [int(x) for x in a.split()[1:]]}, {"cpu": [int(x) for x in b.split()[1:]]}, "cpu")
+    local = _local_cpu334(a, b)
+    check("cpu%: the panel's own host counts a window with I/O wait as the remote hosts do (it added iowait to "
+          "idle, so the same load read 50% here and 75% on a remote)", (local, remote) == ("75.0", 75.0),
+          repr((local, remote)))
+    calm = _local_cpu334("cpu  100 0 100 700 0 0 0 0", "cpu  200 0 200 800 0 0 0 0")
+    check("cpu%: ...and a window with no I/O wait reads the same as before (control)", calm == "66.7", repr(calm))
+
+
+_SECTIONS334 += [_cpu_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

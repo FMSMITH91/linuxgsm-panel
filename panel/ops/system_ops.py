@@ -1340,8 +1340,10 @@ def _read_cpu_jiffies():
             for line in fh:
                 if line.startswith("cpu "):
                     f = [int(x) for x in line.split()[1:]]
-                    # idle + iowait, exactly as the remote sampler counts it
-                    return (f[3] + (f[4] if len(f) > 4 else 0)), sum(f)
+                    # idle alone, exactly as every remote sampler counts it (live_read.cpu_pct,
+                    # ssh_manager._core's host sample, live_metrics): iowait is counted busy there, and
+                    # this added it to idle, so the same load read lower on the panel's own host.
+                    return f[3], sum(f)
     except (OSError, ValueError):
         # A missing or unparseable /proc/stat is not an error worth surfacing: the caller renders
         # the "?" it already renders on any host that cannot answer, and this runs every 15s.
