@@ -331,20 +331,27 @@ def serve(app, sock, spawn):
 
 
 def _dispatch(app, link, req, spawn):
-    """Answer `req` in a thread of its own slot; a file request with no free slot is answered "busy"."""
+    """Answer `req` in a thread of its own slot; a file request with no free slot is answered "busy".
+
+    The reader never waits here. A sign-in request waits for a sign-in slot in its own thread: a
+    burst of password attempts (each an Argon2id check) used to make the reader itself wait, so
+    signed-in users' permission checks queued behind them and timed out. The waiting is bounded by
+    the service: each connection asks one sign-in question at a time, and it holds MAX_CONNECTIONS.
+    """
     if req.get("op") in SIGN_IN_OPS:
-        pool = link["sign_in"]
-        pool.acquire()          # quick database work only: never held by a host that does not answer
+        pool, wait = link["sign_in"], True
     else:
-        pool = link["slots"]
+        pool, wait = link["slots"], False
         if not pool.acquire(blocking=False):
             _send(link, {"ok": False, "busy": True, "reason": BUSY, "id": req.get("id")})
             return
-    threading.Thread(target=_answer_in_slot, args=(app, link, req, spawn, pool), name="sftp-answer",
+    threading.Thread(target=_answer_in_slot, args=(app, link, req, spawn, pool, wait), name="sftp-answer",
                      daemon=True).start()
 
 
-def _answer_in_slot(app, link, req, spawn, pool):
+def _answer_in_slot(app, link, req, spawn, pool, wait=False):
+    if wait:
+        pool.acquire()          # quick database work only: never held by a host that does not answer
     try:
         _answer(app, link, req, spawn)
     finally:
