@@ -60,6 +60,17 @@
     if (fold.querySelector('summary') !== sum) return;
     window.setTimeout(function(){ _remember(fold); }, 0);
   });
+  // An in-page link (the "Jump to" list's, templates/_jump_to.html) to a section in a fold the viewer closed, or
+  // to a closed fold itself, opens it before the page scrolls there: a jump never lands on a shut section. Not
+  // recorded: the viewer's own choice is a click on the summary.
+  document.addEventListener('click', function(e){
+    var a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    var id = a ? a.getAttribute('href').slice(1) : '';
+    var el = id ? document.getElementById(id) : null;
+    for (var node = el; node && node !== document; node = node.parentNode) {
+      if (node.tagName === 'DETAILS' && !node.open) node.open = true;
+    }
+  });
   window.restoreFolds = restoreFolds;
   restoreFolds(document);
 })();

@@ -36,6 +36,9 @@
     in the app's own scheme with its sessions ended, by a one-off container of the site's image; the values on
     stdin only, audited without the password; an email (WordPress only), a password past bcrypt's 72 bytes, or a
     name that is not one refused before any host call.
+16. "Jump to" (templates/_jump_to.html) on Settings and the Websites page: every section (and Settings' Save button)
+    in page order, each link naming an element of the page; js/fold_memory.js opens the closed folds a link
+    leads into (run in node).
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -1116,6 +1119,66 @@ def _app_admin_checks334():
 
 
 _SECTIONS334 += [_app_admin_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 16. "Jump to" on Settings and the Websites page
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _jump_links334(html):
+    """The "Jump to" list's link targets in page order, and which of them name no element of the page."""
+    import re as _re334
+    nav = _re334.search(r'<nav class="jump-to" aria-label="[^"]+">(.*?)</nav>', html, _re334.S)
+    links = _re334.findall(r'<a href="#([\w-]+)">', nav.group(1)) if nav else []
+    return links, [i for i in links if 'id="%s"' % i not in html]
+
+
+def _jump_pages334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    c = _p9_client(P9_ADMIN)
+    got = {}
+    for page in ("/settings", "/websites"):
+        r = c.get(page)
+        got[page] = (r.status_code,) + _jump_links334(r.get_data(as_text=True))
+    check("jump to: Settings lists every section, and its Save button, in page order, each link naming an element "
+          "of the page", got["/settings"] == (200, ["sec-branding", "sec-localization", "sec-outside", "sec-security",
+                                                    "sec-reboots", "set-save", "sec-schedules", "sec-tls", "sec-sftp"],
+                                               []), repr(got["/settings"]))
+    check("jump to: the Websites page lists the list, Add a customer and the web proxy card's own sections (for a "
+          "superadmin), each naming an element of the page, and nothing reached a host",
+          got["/websites"] == (200, ["ws-list", "wc-box", "wp-card", "wp-mode-box", "wp-guard-box", "wp-opts-box"], [])
+          and len(_P9_TRIPPED) == trips, repr((got["/websites"], _P9_TRIPPED[trips:])))
+
+
+def _jump_opens_fold334():
+    """fold_memory.js's in-page link handler in node: a link into a closed fold opens it and its outer fold."""
+    from unit.part01 import _root
+    from unit.part47 import _node47
+    with open(os.path.join(_root, "panel", "static", "js", "fold_memory.js"), encoding="utf-8") as fh:
+        src = fh.read()
+    prog = (
+        "const handlers = []; const outer = {tagName: 'DETAILS', open: false, parentNode: null};\n"
+        "const inner = {tagName: 'DETAILS', open: false, parentNode: outer};\n"
+        "const target = {tagName: 'DIV', parentNode: inner}; const shut = {tagName: 'DETAILS', open: false, parentNode: null};\n"
+        "global.document = {addEventListener: (t, f) => handlers.push(f), querySelectorAll: () => [],\n"
+        "  getElementById: id => ({deep: target, shut: shut})[id] || null};\n"
+        "outer.parentNode = global.document;\n"
+        "global.window = {location: {hash: ''}, localStorage: {getItem: () => null}, setTimeout: f => f()};\n"
+        + src + "\n"
+        "const link = href => ({target: {closest: s => s.indexOf('summary') >= 0 ? null : {getAttribute: () => href}}});\n"
+        "handlers.forEach(h => h(link('#deep')));\n"
+        "const deep = [inner.open, outer.open];\n"
+        "handlers.forEach(h => h(link('#nowhere')));\n"
+        "console.log(JSON.stringify({deep, shut: shut.open}));\n")
+    got = _node47(prog)
+    if got is None:
+        check("jump to: the fold opener needs node (not installed here)", False, "node missing")
+        return
+    check("jump to: a link to a section inside folds the viewer closed opens each of them (the jump never lands on a "
+          "shut section), and a link to nothing changes nothing", got == {"deep": [True, True], "shut": False}, repr(got))
+
+
+_SECTIONS334 += [_jump_pages334, _jump_opens_fold334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
