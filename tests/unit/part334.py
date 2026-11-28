@@ -611,6 +611,7 @@ def _root_write334(cmd, cut):
     os.makedirs(fake)
     with open(os.path.join(fake, "base64"), "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\nhead -c 3\nexit 1\n")
+    # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- a stand-in in this part's temp dir
     os.chmod(os.path.join(fake, "base64"), 0o755)  # nosec B103 - this part's own stand-in program
     path = (fake + ":" if cut else "") + "/usr/bin:/bin"
     r = _sp334.run(["/bin/bash", "-c", cmd.replace(" /etc/", " %s/etc/" % root)], capture_output=True,  # nosec B603
@@ -717,6 +718,7 @@ def _remote_cron_order334():
     for name, body in progs.items():
         with open(os.path.join(fake, name), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n" + body + "\n")
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- a stand-in in this part's temp dir
         os.chmod(os.path.join(fake, name), 0o755)  # nosec B103 - this part's own stand-in programs
     cmd = _priv334.remote_root_crontab_write_command("# new\n", _hl334.sha256(b"# old\n").hexdigest())
     r = _sp334.run(["/bin/bash", "-c", cmd.replace("/var/spool/cron", spool)], capture_output=True,  # nosec B603
@@ -775,6 +777,7 @@ def _swap_bin334(d, swapon_ok):
     for name, body in progs.items():
         with open(os.path.join(fake, name), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n" + body + "\n")
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- a stand-in in this part's temp dir
         os.chmod(os.path.join(fake, name), 0o755)  # nosec B103 - this part's own stand-in programs
     return fake
 
@@ -867,6 +870,7 @@ def _db_prog334(d, name, body):
     path = os.path.join(d, name)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\n" + body + "\n")
+    # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- a stand-in in this part's temp dir
     os.chmod(path, 0o755)  # nosec B103 - this part's own stand-in program
     return path
 

@@ -21,6 +21,9 @@ password is stored the way the app itself stores one, so its own sign-in reads i
   forum's bcrypt_hash_cost; a new password_salt ends every login cookie. An administrator is in group 1.
 
 Each step prints only its marks: APPADMIN=<hex of a name> lines, APPADMIN_DONE, APPADMIN_NO_SUCH.
+
+The SQL here is PHP source text (Bandit's B608 reads it as Python's): its only names are the app's own table
+prefix, read from its settings file, and every value is a bound parameter of a prepared statement.
 """
 
 _VALUE = "$v = function ($n) { return (string) @file_get_contents('/run/panel-values/' . $n); }; "
@@ -38,11 +41,11 @@ _PHPBB_DB = ("include 'config.php'; $m = new mysqli($dbhost, $dbuser, $dbpasswd,
 _PHPBB_ADMIN = ("(user_type = 3 OR user_id IN (SELECT ug.user_id FROM {$p}user_group ug JOIN {$p}groups g "
                 "ON g.group_id = ug.group_id WHERE g.group_name = 'ADMINISTRATORS' AND ug.user_pending = 0))")
 PHPBB_LIST = (_PHPBB_DB + _QUERY
-              + "$names = array_column($q(\"SELECT username FROM {$p}users WHERE " + _PHPBB_ADMIN
+              + "$names = array_column($q(\"SELECT username FROM {$p}users WHERE " + _PHPBB_ADMIN  # nosec B608
               + " ORDER BY username LIMIT 30\"), 0); " + _LIST_OUT)
 PHPBB_RESET = (_VALUE + _PHPBB_DB + _QUERY
-               + "$row = $q(\"SELECT user_id FROM {$p}users WHERE username = ? AND " + _PHPBB_ADMIN
-               + " LIMIT 1\", 's', $v('ADMIN_USER')); if (! $row) { " + _NO_SUCH + "} $id = (int) $row[0][0]; "
+               + "$row = $q(\"SELECT user_id FROM {$p}users WHERE username = ? AND " + _PHPBB_ADMIN  # nosec B608
+               + " LIMIT 1\", 's', $v('ADMIN_USER')); if (! $row) { " + _NO_SUCH + "} $id = (int) $row[0][0]; "  # nosec B608
                "$pw = $v('ADMIN_PASSWORD'); $h = ''; "
                "if (defined('PASSWORD_ARGON2ID')) { try { $h = password_hash($pw, PASSWORD_ARGON2ID, "
                "array('memory_cost' => 65536, 'time_cost' => 4, 'threads' => 2)); } catch (\\Throwable $e) { $h = ''; } } "
@@ -78,11 +81,11 @@ _MYBB_ADMIN = ("(u.usergroup IN (SELECT gid FROM {$p}usergroups WHERE cancp = 1)
 # MyBB's random_str alphabet: letters and digits.
 _MYBB_RANDOM = ("$rs = function ($n) { $a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; $o = ''; "
                 "for ($i = 0; $i < $n; $i++) { $o .= $a[random_int(0, 61)]; } return $o; }; ")
-MYBB_LIST = (_MYBB_DB + _QUERY + "$names = array_column($q(\"SELECT u.username FROM {$p}users u WHERE " + _MYBB_ADMIN
+MYBB_LIST = (_MYBB_DB + _QUERY + "$names = array_column($q(\"SELECT u.username FROM {$p}users u WHERE " + _MYBB_ADMIN  # nosec B608
              + " ORDER BY u.username LIMIT 30\"), 0); " + _LIST_OUT)
 MYBB_RESET = (_VALUE + _MYBB_DB + _QUERY + _MYBB_RANDOM
-              + "$row = $q(\"SELECT u.uid FROM {$p}users u WHERE u.username = ? AND " + _MYBB_ADMIN
-              + " LIMIT 1\", 's', $v('ADMIN_USER')); if (! $row) { " + _NO_SUCH + "} $id = (int) $row[0][0]; "
+              + "$row = $q(\"SELECT u.uid FROM {$p}users u WHERE u.username = ? AND " + _MYBB_ADMIN  # nosec B608
+              + " LIMIT 1\", 's', $v('ADMIN_USER')); if (! $row) { " + _NO_SUCH + "} $id = (int) $row[0][0]; "  # nosec B608
               "$salt = $rs(8); $h = md5(md5($salt) . md5($v('ADMIN_PASSWORD'))); "
               "$q(\"UPDATE {$p}users SET password = ?, salt = ?, loginkey = ?, loginattempts = 0 WHERE uid = ?\", "
               "'sssi', $h, $salt, $rs(50), $id); "
@@ -93,11 +96,11 @@ _SMF_DB = ("define('SMF', 1); require 'Settings.php'; "
            "$m = new mysqli($db_server, $db_user, $db_passwd, $db_name, empty($db_port) ? 3306 : (int) $db_port); "
            "$m->set_charset('utf8mb4'); $p = $db_prefix; ")
 _SMF_ADMIN = "(id_group = 1 OR FIND_IN_SET(1, additional_groups))"
-SMF_LIST = (_SMF_DB + _QUERY + "$names = array_column($q(\"SELECT member_name FROM {$p}members WHERE " + _SMF_ADMIN
+SMF_LIST = (_SMF_DB + _QUERY + "$names = array_column($q(\"SELECT member_name FROM {$p}members WHERE " + _SMF_ADMIN  # nosec B608
             + " ORDER BY member_name LIMIT 30\"), 0); " + _LIST_OUT)
 SMF_RESET = (_VALUE + _SMF_DB + _QUERY
-             + "$row = $q(\"SELECT id_member, member_name, password_salt FROM {$p}members WHERE member_name = ? AND "
-             + _SMF_ADMIN + " LIMIT 1\", 's', $v('ADMIN_USER')); if (! $row) { " + _NO_SUCH + "} "
+             + "$row = $q(\"SELECT id_member, member_name, password_salt FROM {$p}members WHERE member_name = ? AND "  # nosec B608
+             + _SMF_ADMIN + " LIMIT 1\", 's', $v('ADMIN_USER')); if (! $row) { " + _NO_SUCH + "} "  # nosec B608
              "$id = (int) $row[0][0]; $name = (string) $row[0][1]; "
              # The forum's own lower-casing (Subs-Charset's utf8_strtolower), mb_strtolower when it cannot be read.
              "if (! function_exists('utf8_strtolower')) { @include_once $sourcedir . '/Subs-Charset.php'; } "

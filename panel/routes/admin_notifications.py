@@ -739,7 +739,7 @@ def _apply_profile_fields(user, active=None):
         _new_email = request.form.get("email", "").strip()
         user.email = encrypt_secret(_new_email) if _new_email else None
     _was_active = bool(user.is_active)
-    user.is_active = bool(active)
+    user.is_active = active is True
     if _was_active and not user.is_active:
         # load_user() refuses an inactive account, so the sessions are already dead the moment
         # this commits. Clear the registry rows and bump the epoch anyway: an offboarded

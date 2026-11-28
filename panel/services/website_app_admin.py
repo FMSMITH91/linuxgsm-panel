@@ -139,7 +139,7 @@ def app_reset_step(app):
     if app == "wordpress":
         return reset_step()
     return {"name": "app-admin-reset", "type": "run-in-container", "image": "site",
-            "argv": ["php", "-r", _php.STEPS[app][1]], "values": {"ADMIN_USER": "admin_user", "ADMIN_PASSWORD": "admin_password"}}
+            "argv": ["php", "-r", _php.STEPS[app][1]], "values": {k: v for k, v in VALUES.items() if k != "ADMIN_EMAIL"}}
 
 
 def app_logins(app, out):
