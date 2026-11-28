@@ -988,3 +988,11 @@ bc2e25ea Settings are shown open, never tucked away.
 8ad0882f Database passwords are hidden until you press Show, and Reset password keeps the site working.
 e0a99f98 Reset a website app's admin password from the panel.
 6347571d WordPress pretty links survive a Permalinks save.
+8970ac3d Websites only serve a domain once it is shown to be the site's.
+07f4e80f A customer can only unblock a visitor blocked on their own websites.
+7514e7b2 One website can no longer get visitors blocked from every other website.
+7ea9fdc9 Websites ask for the password again before going online, deletion, restores, certificates and full internet.
+7e1e44b2 Limits on revealing and resetting website passwords and on Unblock.
+3257523f Websites, their databases and game updates run one action at a time.
+8739e2da Adding a customer no longer freezes the panel.
+57a41825 Putting two customers' websites on one domain asks first.

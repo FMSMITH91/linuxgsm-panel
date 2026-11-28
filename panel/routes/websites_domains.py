@@ -60,7 +60,6 @@ from panel.core.config import decrypt_secret, encrypt_secret, load_config
 from panel.core.validation import website_address, website_domain, website_folder
 from panel.db.models import Website, WebsiteDomain, db
 from panel.ops.ssh_manager import websites as _sw
-from panel.security.account_guard import step_up_required
 from panel.routes import websites as _w
 from panel.security.account_guard import step_up_required
 from panel.services import tls_own
