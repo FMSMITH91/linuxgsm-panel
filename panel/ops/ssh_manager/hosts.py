@@ -521,6 +521,9 @@ def _r42f_limit_held(server, port, proto, limit):
     spec = "%d/%s" % (port, proto)
     before, _, brc = _core.run_privileged(server, "ufw-status", ["numbered"], timeout=15)
     before = (before or "") if brc == 0 else ""
+    labelled = _r6g_labelled_refusal(before, port, proto)
+    if labelled is not None:
+        return False, labelled
     if not limit:
         return _r42f_unlimit(server, spec, before, brc)
     refusal = _r42f_limit_refusal(server, before if brc == 0 else None, port, proto)
@@ -531,6 +534,23 @@ def _r42f_limit_held(server, port, proto, limit):
         return False, err or out or "Unknown error"
     other, split, unsplit = _r42f_split_bare(server, port, proto, before)
     return _r42f_limit_read_back(server, port, proto, before, (other, split, unsplit))
+
+
+def _r6g_labelled_refusal(before, port, proto):
+    """Why a rate limit, or lifting one, must leave `port`/`proto` alone, or None: the websites' own rule holds it.
+
+    `ufw limit` (and "remove the rate limit", an `ufw allow` with no comment) REPLACES a rule that differs only
+    in action or comment, label and all: the websites' `443/tcp ALLOW # lgsmpanel-websites` became an untagged
+    LIMIT, which the websites no longer knew as theirs, so 443 stayed open after the last site went offline.
+    """
+    for v6 in (False, True):
+        for r in _ufw_public_rules(before, v6=v6):
+            if r["comment"].strip() in firewall.INTENTIONAL_RULES and r["to"] in ("%d/%s" % (port, proto), str(port)):
+                return i18n.Sentence("{spec} is open through the websites' own firewall rule (`{rule}`), which the "
+                                     "panel opens and closes with the sites. A rate limit would replace it without its "
+                                     "label, and the port would stay open once no site is online. Nothing was changed.",
+                                     spec="%d/%s" % (port, proto), rule=r["detail"])
+    return None
 
 
 def _r42f_unlimit(server, spec, before, brc):

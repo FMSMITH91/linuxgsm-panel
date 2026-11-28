@@ -3,7 +3,9 @@
 1. The websites' ports 80/443 (ssh_manager.websites.ports_apply, through the Put online route and reconcile_proxy):
    a rule another rule already decides is left to it and never taken over, only the websites' own labelled rules
    are deleted, by number naming the rule, the read and the writes are one hold of the host's ufw lock, and 80/443
-   are left alone where they are the panel's or SSH's, or where the panel sits behind a reverse proxy.
+   are left alone where they are the panel's or SSH's, or where the panel sits behind a reverse proxy; sources
+   compare as ufw stores them; with ufw off nothing changes and the answer says so (the Tunnel path too).
+2. A Firewall-page rate limit (or lifting one) refuses the websites' own labelled rule, which it would replace.
 
 HOW IT RUNS. part12's app and its database. ufw is a stand-in (_Ufw337) that answers the panel's privileged ufw verbs
 the way ufw 0.36 does what the project has measured: an add that differs from a rule only in comment or action
@@ -355,6 +357,27 @@ def _s1_ufw_off(st):
        (ok, _wpr337.S_TUNNEL_CLOSED in str(said), ufw.rules), (False, True, []))
 
 
+# ── 2. a rate limit on the websites' own rule ──────────────────────────────────────────────────────
+
+
+def _s2_limit(_st):
+    labelled = _both337("443/tcp", comment=_LABEL337)
+    ufw = _Ufw337(labelled)
+    _p9_patch(_hosts337, "_core", ufw)
+    ok, said = _hosts337.remote_ufw_limit_port(_NS337(id=0), 443, "tcp")
+    eq("websites G7: a rate limit on 443 held by the websites' labelled rule is refused, naming the rule; nothing is "
+       "written, so the label the websites close by stays",
+       (ok, "websites' own firewall rule" in str(said), ufw.writes(), ufw.rules), (False, True, [], labelled))
+    ok, said = _hosts337.remote_ufw_limit_port(_NS337(id=0), 443, "tcp", limit=False)
+    eq("websites G7: ...and so is lifting a rate limit there", (ok, "websites' own firewall rule" in str(said)),
+       (False, True))
+    ufw = _Ufw337(_both337("443/tcp", comment="nginx"))
+    _p9_patch(_hosts337, "_core", ufw)
+    ok, _said = _hosts337.remote_ufw_limit_port(_NS337(id=0), 443, "tcp")
+    eq("websites G7 (control): a public 443 rule of anyone else's is rate limited as before",
+       (ok, sorted({(r["to"], r["action"]) for r in ufw.rules})), (True, [("443/tcp", "LIMIT")]))
+
+
 def _cleanup337():
     _db337.session.rollback()
     for model, ids in ((_User337, _ROWS337["users"]), (_Remote337, _ROWS337["remotes"])):
@@ -386,7 +409,8 @@ with _p9.app_context():
     try:
         _p9_arm(who="part337")
         _st337 = _state337()
-        for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off):
+        for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off,
+                         _s2_limit):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])
