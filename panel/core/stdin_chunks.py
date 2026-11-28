@@ -53,6 +53,10 @@ def write_channel_stdin(stdin, stdin_text):
     A command that exits without reading it all (a write the guard refused before its decode)
     closes the channel, and the write that follows raises: that ends the writing, as it does on
     the local transport, and the command's own exit status and output say what happened.
+
+    Any other failure is raised. The channel's timeout (socket.timeout, an OSError) on a remote
+    that stopped reading was taken for that case: the EOF that followed ended the remote's
+    `base64 -d` early, and the cut-short copy it had decoded was renamed into place as a success.
     """
     if stdin_text is None:
         return
@@ -61,4 +65,15 @@ def write_channel_stdin(stdin, stdin_text):
             stdin.write(piece)
         stdin.flush()
     except OSError:
-        return
+        if not _command_ended(getattr(stdin, "channel", None)):
+            raise
+
+
+def _command_ended(chan):
+    """Whether an exec channel's command has gone: the channel closed, or its exit status in."""
+    if chan is None:
+        return False
+    try:
+        return bool(chan.closed or chan.exit_status_ready())
+    except Exception:  # noqa: BLE001 - a channel that cannot answer is not a command known to have ended
+        return False
