@@ -15,6 +15,15 @@ from panel.routes._shared import (_begin_bootstrap)
 from panel.ops import ssh_manager as _sm
 
 
+def _r6g_public_ssh(opts):
+    """Fold the request's public_ssh into enable_ufw ("public", recorded so in the audit row).
+
+    remote_bootstrap_vps takes no other key for it; UFW not asked for stays off whatever public_ssh says.
+    """
+    if opts.pop("public_ssh") and opts["enable_ufw"]:
+        opts["enable_ufw"] = "public"
+
+
 def register(app):
     @app.route("/api/remote/<int:remote_id>/bootstrap", methods=["POST"])
     @login_required
@@ -55,9 +64,7 @@ def register(app):
             return jsonify({"success": False,
                             "message": i18n.tr("These options must be true or false: {names}.",
                                                names=", ".join(_sent))}), 400
-        # Public SSH rides on enable_ufw ("public", recorded so in the audit row): the bootstrap takes no other key.
-        if opts.pop("public_ssh") and opts["enable_ufw"]:
-            opts["enable_ufw"] = "public"
+        _r6g_public_ssh(opts)
         # Refused HERE as well as in the worker: the worker's refusal came after the kick-off
         # audit row below, which then recorded whatever timezone and account text was posted.
         bad = _sm._bsval_refusal(opts["set_timezone"], opts["username"])
