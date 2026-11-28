@@ -7,6 +7,8 @@
    when it holds every byte sent: a stdin cut short at a 4-character boundary leaves the file as it was.
 2. The outside downloads (services/geoip._get, services/modrinth._mdr_http_get) end at an overall deadline: a
    server trickling a byte inside every read timeout no longer holds the worker for as long as it likes.
+3. B3's RCON password (routes/addons._install_refusal): one that starts with ';' is refused, as B3's ini reader
+   takes it for an empty password.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -224,6 +226,31 @@ def _deadline_checks334():
 
 
 _SECTIONS334 += [_deadline_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 3. B3's RCON password: one B3's ini would read as something else is refused before the install
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _b3_rcon_checks334():
+    from panel.routes import addons as _ra334
+    from panel.services import addons as _ad334
+    _p9_patch(_ad334, "runtime_refusal", lambda *_a: "")
+    _p9_patch(_ra334, "_host_refusal", lambda *_a: "")
+    plan = {"id": _ad334.B3, "db": None, "ports": 0}
+    try:
+        got = {pw: _ra334._install_refusal(None, plan, {"installed": False, "rcon": pw, "os": "", "podman": True})
+               for pw in (";secret", "; secret", "pass ;word", "pa;ss%word", "secret")}
+    finally:
+        _p9_restore_all()
+    no = _ad334._B3_RCON_REFUSAL
+    check("b3: an RCON password that starts with ';' (B3's ini reads `rcon_password: ;...` as an empty password) is "
+          "refused before the install, as one with a blank before a ';' already was",
+          [got[k] for k in (";secret", "; secret", "pass ;word")] == [no, no, no], repr(got))
+    check("b3: ...while a ';' or a '%' inside the password, or a plain one, installs (control: interpolation is off "
+          "in B3's parser)", [got["pa;ss%word"], got["secret"]] == ["", ""], repr(got))
+
+
+_SECTIONS334 += [_b3_rcon_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

@@ -390,8 +390,8 @@ _FAIL_MARKS = {
                            "the checksum Mojang publishes. Check that this host can reach piston-data.mojang.com.",
 }
 START_LIMIT = _FAIL_MARKS["ADDON_START_LIMIT"]
-_B3_RCON_REFUSAL = ("B3 can't use this RCON password: it has a space at either end, or a space before a ';'. "
-                    "Change it, then install again.")
+_B3_RCON_REFUSAL = ("B3 can't use this RCON password: it has a space at either end, starts with a ';', or has a space "
+                    "before a ';'. Change it, then install again.")
 # `set` is optional: a config line is a console command, and Source's server.cfg has none.
 _RCON_RE = {name: re.compile(r'^[ \t]*(?:seta?[ \t]+)?%s[ \t]+(?:"([^"\r\n]*)"|(\S+))' % name, re.I | re.M)
             for name in ("rcon_password", "rconpassword")}
@@ -797,9 +797,13 @@ def b3_ini_refusal(rcon):
     """Why B3's ini can't hold this RCON password ("" when it can).
 
     B3 reads b3.ini with ConfigParser: a value loses its leading and trailing blanks, and a `;`
-    after a blank starts a comment (b3/config.py, inline_comment_prefixes).
+    after a blank starts a comment (b3/config.py, inline_comment_prefixes). The line is written
+    `rcon_password: <value>`, so a value that starts with `;` follows a blank too: B3 read it as an
+    empty password and could not use the game's RCON. Interpolation is off there, so `%` is kept.
     """
-    return _B3_RCON_REFUSAL if rcon != rcon.strip() or re.search(r"\s;", rcon) else ""
+    if rcon != rcon.strip() or rcon.startswith(";") or re.search(r"\s;", rcon):
+        return _B3_RCON_REFUSAL
+    return ""
 
 
 def b3_plugin_line(name):
