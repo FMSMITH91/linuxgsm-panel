@@ -42,7 +42,7 @@ from panel.services import sftp_common as sc
 _log = logging.getLogger("panel.sftp")
 
 _STATUS = {"state": "off", "bound": [], "error": "", "detail": "", "since": 0.0}
-_STATE = {"proc": None, "spawn": None}
+_STATE = {"proc": None, "spawn": None, "gen": 0}     # gen: how many restarts were asked (restart)
 _WAKE = threading.Event()
 _LOCK = threading.Lock()
 RETRY_SECONDS = 30
@@ -77,6 +77,7 @@ def start_supervisor(app):
 
 def restart():
     """Stop the service so the loop starts it again with the settings as they are now (or leaves it off)."""
+    _STATE["gen"] += 1
     _WAKE.set()
     _stop_child()
 
@@ -100,15 +101,26 @@ def _stop_child():
 def run_loop(app):
     """Keep the service in the state Settings asks for, for the life of the panel."""
     while True:
-        _WAKE.clear()
-        spawn, why = spawn_config(app)
-        if spawn is None:
-            _set_status("off" if why is None else "waiting", error=why or "", detail=_STATE.pop("wait_detail", ""))
-            _WAKE.wait(None if why is None else RETRY_SECONDS)
-            continue
-        ended_ok = run_once(app, spawn)
-        if not _WAKE.is_set():
-            _WAKE.wait(5 if ended_ok else RETRY_SECONDS)
+        loop_once(app)
+
+
+def loop_once(app):
+    """One turn of run_loop: read the settings, then run the service until it ends, or wait while it is off.
+
+    The restart count is read BEFORE the settings, and run_once is told it: a Settings save while
+    the settings are read and the service started (spawn_config can take seconds) is then seen by
+    run_once, which stops the service it started on the old settings.
+    """
+    _WAKE.clear()
+    gen = _STATE["gen"]
+    spawn, why = spawn_config(app)
+    if spawn is None:
+        _set_status("off" if why is None else "waiting", error=why or "", detail=_STATE.pop("wait_detail", ""))
+        _WAKE.wait(None if why is None else RETRY_SECONDS)
+        return
+    ended_ok = run_once(app, spawn, since=gen)
+    if not _WAKE.is_set():
+        _WAKE.wait(5 if ended_ok else RETRY_SECONDS)
 
 
 def spawn_config(app):
@@ -217,11 +229,15 @@ def tailscale_ips():
         return []
 
 
-def run_once(app, spawn, argv=None):
-    """Start the service, answer it until it ends, and return whether it had been listening."""
+def run_once(app, spawn, argv=None, since=None):
+    """Start the service, answer it until it ends, and return whether it had been listening.
+
+    `since`: the restart count (_STATE["gen"]) when `spawn` was read; a restart asked after that
+    stops the service as soon as it has started.
+    """
     from panel import REPO_ROOT
     ours, theirs = socket.socketpair()
-    env = dict(os.environ, **{sc.IPC_FD_ENV: str(theirs.fileno())})
+    env = service_env(os.environ, theirs.fileno())
     _set_status("starting")
     try:
         proc = subprocess.Popen(argv or [sys.executable, "-m", "panel.services.sftp_server"],  # nosec B603
@@ -234,6 +250,12 @@ def run_once(app, spawn, argv=None):
         return False
     theirs.close()
     _STATE.update(proc=proc, spawn=spawn)
+    if since is not None and _STATE["gen"] != since:
+        # Settings changed while this start was being prepared (spawn_config can take seconds):
+        # restart() found no process to stop then, so this one, started with the settings as they
+        # were, is stopped now and the loop starts again with the settings as saved. Otherwise a
+        # port change, or password sign-in or the whole service turned off, waited for a crash.
+        _stop_child()
     listening = False
     ended = threading.Event()
     if spawn.get("choice") == sc.BIND_ADDRESS:
@@ -250,6 +272,24 @@ def run_once(app, spawn, argv=None):
             _set_status("error" if not _WAKE.is_set() else "off",
                         error="" if _WAKE.is_set() else "The SFTP service stopped; starting it again.")
     return listening
+
+
+# The panel's environment the service is given: what a process, sudo, ssh and Python need to run,
+# the panel's own LGSM_PANEL_ switches, and coverage.py's settings for the test suites (CI measures
+# the service too). Nothing else: the service parses SSH from the network before anyone has signed
+# in, and a variable some deployment put in the panel's environment (a token, an agent socket) is
+# no business of it (OWASP Secrets Management Cheat Sheet, "5.1 Injection of Secrets": environment
+# variables "are generally accessible to all processes and may be included in logs or system dumps").
+SERVICE_ENV_NAMES = frozenset(("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR",
+                               "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTHONIOENCODING"))
+SERVICE_ENV_PREFIXES = ("LC_", "LGSM_PANEL_", "COVERAGE_")
+
+
+def service_env(environ, ipc_fd):
+    """The environment the SFTP service starts with: SERVICE_ENV_NAMES and _PREFIXES of `environ`, and its socket."""
+    env = {k: v for k, v in environ.items() if k in SERVICE_ENV_NAMES or k.startswith(SERVICE_ENV_PREFIXES)}
+    env[sc.IPC_FD_ENV] = str(ipc_fd)
+    return env
 
 
 HANDLER_SLOTS = 16          # file requests (authz, servers) answered at once; one more is answered "busy"
@@ -307,20 +347,27 @@ def serve(app, sock, spawn):
 
 
 def _dispatch(app, link, req, spawn):
-    """Answer `req` in a thread of its own slot; a file request with no free slot is answered "busy"."""
+    """Answer `req` in a thread of its own slot; a file request with no free slot is answered "busy".
+
+    The reader never waits here. A sign-in request waits for a sign-in slot in its own thread: a
+    burst of password attempts (each an Argon2id check) used to make the reader itself wait, so
+    signed-in users' permission checks queued behind them and timed out. The waiting is bounded by
+    the service: each connection asks one sign-in question at a time, and it holds MAX_CONNECTIONS.
+    """
     if req.get("op") in SIGN_IN_OPS:
-        pool = link["sign_in"]
-        pool.acquire()          # quick database work only: never held by a host that does not answer
+        pool, wait = link["sign_in"], True
     else:
-        pool = link["slots"]
+        pool, wait = link["slots"], False
         if not pool.acquire(blocking=False):
             _send(link, {"ok": False, "busy": True, "reason": BUSY, "id": req.get("id")})
             return
-    threading.Thread(target=_answer_in_slot, args=(app, link, req, spawn, pool), name="sftp-answer",
+    threading.Thread(target=_answer_in_slot, args=(app, link, req, spawn, pool, wait), name="sftp-answer",
                      daemon=True).start()
 
 
-def _answer_in_slot(app, link, req, spawn, pool):
+def _answer_in_slot(app, link, req, spawn, pool, wait=False):
+    if wait:
+        pool.acquire()          # quick database work only: never held by a host that does not answer
     try:
         _answer(app, link, req, spawn)
     finally:
@@ -411,15 +458,36 @@ def _throttled(ip, now):
     return len(fails) >= LOGIN_MAX_FAILS or account_guard.ip_day_blocked(tk, now)
 
 
-def _count_failure(ip, now):
-    """Count one failed sign-in from `ip` for the address throttle and its day limit."""
+def _reserve_attempt(ip, now):
+    """Count one sign-in attempt from `ip` against the address's 5-minute limit (given back on success).
+
+    Reserved before the password is checked, as /login reserves it, so a parallel burst cannot all
+    read "under the limit". The day limit is not touched here: it counts failures only (_note_day).
+    """
     from app import _LOGIN_FAILS, _LOGIN_FAILS_LOCK
+    from panel.security.auth import throttle_key
+    with _LOGIN_FAILS_LOCK:
+        _LOGIN_FAILS.setdefault(throttle_key(ip), []).append(now)
+
+
+def _note_day(ip, now):
+    """Count one FAILED sign-in from `ip` against the address's day limit (account_guard.IP_DAY_FAILS).
+
+    Only a failure, as /login notes it (auth_routes._login_fail): a successful sign-in used to be
+    noted here too and was never given back, so 100 good sign-ins in a day from one address (a
+    sync script, an office behind one NAT address) shut SFTP and the web sign-in for that address
+    (OWASP Authentication Cheat Sheet, "Account Lockout": a lockout must not become a denial of
+    service).
+    """
     from panel.security import account_guard
     from panel.security.auth import throttle_key
-    tk = throttle_key(ip)
-    with _LOGIN_FAILS_LOCK:
-        _LOGIN_FAILS.setdefault(tk, []).append(now)
-    account_guard.ip_day_note(tk, now)
+    account_guard.ip_day_note(throttle_key(ip), now)
+
+
+def _count_failure(ip, now):
+    """Count one failed sign-in from `ip` for the address throttle and its day limit."""
+    _reserve_attempt(ip, now)
+    _note_day(ip, now)
 
 
 def _authlog(ip, what="failed"):
@@ -515,7 +583,7 @@ def _h_auth_kbd(_app, req, spawn):
     if _throttled(ip, now):
         _authlog(ip, "blocked")
         return {"ok": False}
-    _count_failure(ip, now)              # reserved now, given back only on a sign-in (as /login does)
+    _reserve_attempt(ip, now)            # reserved now, given back only on a sign-in (as /login does)
     name, user = _named(req.get("username"))
     slot, _left = account_guard.account_reserve(name, now)
     if slot is None:
@@ -561,7 +629,7 @@ def _code_refusal(user, code):
 
 
 def _release_failure(ip, now):
-    """Give back the address slot _count_failure took, for an attempt that signed in."""
+    """Give back the address slot _reserve_attempt took, for an attempt that signed in."""
     from app import _LOGIN_FAILS, _LOGIN_FAILS_LOCK
     from panel.security.auth import throttle_key
     tk = throttle_key(ip)
@@ -577,6 +645,7 @@ def _kbd_fail(ip, name, now, slot, why):
     """Log, audit and (once per pause) alert one failed password sign-in; the refusal answer."""
     from flask import g
     from panel.routes.auth_routes import _note_lockout
+    _note_day(ip, now)                   # the 5-minute slot _reserve_attempt took is kept: it counts this failure
     _authlog(ip)
     who = name or "(blank)"
     _sftp_audit(ip, None, "sftp_login_failed", target=who, actor=who, detail="password: %s" % why, success=False)
@@ -665,7 +734,9 @@ def site_folders(user, taken=()):
     from panel.services import websites_access
     out = {}
     for site in websites_access.visible_sites(user, EDIT_WEBSITE_FILES).all():
-        name = site.name if site.name not in taken else "%s (website)" % site.name
+        name = site.name
+        while name in taken or name in out:     # never one folder for two (sftp_common.folder_names)
+            name = "%s (website)" % name
         out[name] = site
     return out
 
@@ -781,7 +852,8 @@ def describe_site(site):
     else:
         transport = "paramiko"
     return {"sid": "w%d" % site.id, "name": site.name, "user": site.account, "selfname": site.account,
-            "home": "/home/%s/site/html" % site.account, "transport": transport, "remote_id": site.remote_id}
+            "home": "/home/%s/site/html" % site.account, "prefix": "site/html", "transport": transport,
+            "remote_id": site.remote_id}
 
 
 # An SFTP change to a website's files, as the web file manager's audit actions name it.

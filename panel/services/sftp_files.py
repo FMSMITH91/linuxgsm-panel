@@ -27,7 +27,7 @@ import threading
 import time
 import os as _os
 
-from paramiko import SFTP_FAILURE, SFTP_OK, SFTP_OP_UNSUPPORTED, SFTP_PERMISSION_DENIED, SFTPHandle
+from paramiko import SFTP_FAILURE, SFTP_NO_SUCH_FILE, SFTP_OK, SFTP_OP_UNSUPPORTED, SFTP_PERMISSION_DENIED, SFTPHandle
 
 from panel.ops.ssh_manager.files import (CMPC_DEFAULT_CFG_REFUSED, CREATE_RESERVED, DELETE_PROTECTED,
                                          LOGIN_FILE_REFUSED, _CMPC_DEFAULT_CFG_RE,
@@ -80,15 +80,28 @@ def _refused(code, text):
     return Refused(code, text)
 
 
+def _home_rel(target, rel):
+    """`rel` (relative to the folder the session shows) relative to the ACCOUNT's home, for the name rules.
+
+    A game server's folder is the account's home, so the two are the same. A website's folder is its
+    document root (sftp_broker.describe_site: prefix "site/html"), which is where the website file
+    manager's rules see it too: a docroot entry named log, lgsm, serverfiles or .bashrc is a site's
+    own file, not the game home's console log, LinuxGSM tree or sign-in file, and was refused as one.
+    """
+    prefix = getattr(target, "prefix", "") or ""
+    return posixpath.join(prefix, rel) if rel and prefix else rel
+
+
 def _write_problem(target, rel, existed):
     """Why a file write at `rel` (relative to the home) is refused, or None. `existed`: a file is there."""
     if not rel:
         return TOP_REFUSED
-    if _is_login_path(rel):
+    hrel = _home_rel(target, rel)
+    if _is_login_path(hrel):
         return LOGIN_FILE_REFUSED
-    if _CMPC_DEFAULT_CFG_RE.fullmatch(posixpath.join("/home", target.user, rel)):
+    if _CMPC_DEFAULT_CFG_RE.fullmatch(posixpath.join("/home", target.user, hrel)):
         return CMPC_DEFAULT_CFG_REFUSED
-    if rel in _console_paths(target.selfname) or _above_console(rel, target.selfname):
+    if hrel in _console_paths(target.selfname) or _above_console(hrel, target.selfname):
         return CONSOLE_REFUSED
     if not existed:
         # A new file's name, as the file manager's upload checks it (upload_file): its name rules
@@ -103,11 +116,12 @@ def _new_name_problem(target, rel, above=True):
     problem = name_problem(posixpath.basename(rel))
     if problem:
         return problem
-    if _is_protected_path(rel, target.selfname):
+    hrel = _home_rel(target, rel)
+    if _is_protected_path(hrel, target.selfname):
         return CREATE_RESERVED
-    if rel in _console_paths(target.selfname):
+    if hrel in _console_paths(target.selfname):
         return CONSOLE_REFUSED
-    if _is_login_path(rel, above=above):
+    if _is_login_path(hrel, above=above):
         return LOGIN_FILE_REFUSED
     return None
 
@@ -119,9 +133,9 @@ def _above_console(rel, selfname):
 
 def _removal_problem(target, rel):
     """Why `rel` may not be deleted (or renamed away), or None."""
-    if not rel or _is_protected_path(rel, target.selfname):
+    if not rel or _is_protected_path(_home_rel(target, rel), target.selfname):
         return DELETE_PROTECTED
-    if rel in _console_paths(target.selfname):
+    if _home_rel(target, rel) in _console_paths(target.selfname):
         return CONSOLE_REFUSED
     return None
 
@@ -185,14 +199,16 @@ class Files:
         """A WriteHandle once the file manager's write rules pass (`a`: the file's attributes, or None)."""
         target, backend, real, rel = resolved
         flags, attr = how
+        _open_flags_check(flags, a)
         why = _write_problem(target, rel, a is not None)
         if why:
             vfs.audit(target, "upload_file", "refused: %s: %s" % (rel, why), success=False)
             raise _refused(SFTP_PERMISSION_DENIED, why)
-        cfg = _rawlts_cfg_path(posixpath.join("/home", target.user, rel))
+        cfg = _rawlts_cfg_path(posixpath.join("/home", target.user, _home_rel(target, rel)))
         info = {"rel": rel, "real": real, "existed": a is not None, "old": a or {},
                 "limit": self._limit(backend, real, _room_of(a, cfg, flags)),
-                "readable": (flags & 3) == _os.O_RDWR, "mode": _mode_attrs(attr) if a is None else {}}
+                "readable": (flags & 3) == _os.O_RDWR, "mode": _mode_attrs(attr) if a is None else {},
+                "exclusive": bool(flags & _os.O_EXCL)}
         if cfg:
             # A LinuxGSM config: nothing reaches the host until the whole file has been checked.
             info["staged_to"] = _staged_name(real)
@@ -269,7 +285,8 @@ class Files:
         target, backend, real, rel = vfs.resolve(path, write=True, follow=False)
         _t2, _b2, real_new, rel_new = vfs.resolve(new, write=True, follow=False)
         detail = "%s -> %s" % (rel, rel_new)
-        why = (_removal_problem(target, rel) or (LOGIN_FILE_REFUSED if _is_login_path(rel) else None)
+        login = _is_login_path(_home_rel(target, rel))
+        why = (_removal_problem(target, rel) or (LOGIN_FILE_REFUSED if login else None)
                or (_new_name_problem(target, rel_new) if rel_new else TOP_REFUSED))
         if why:
             vfs.audit(target, "rename_file", "refused: %s: %s" % (detail, why), success=False)
@@ -294,11 +311,36 @@ class Files:
         return SFTP_OK
 
 
+def _open_flags_check(flags, a):
+    """Refuse an open whose flags the staged write would not honour (`a`: the file's attributes, or None).
+
+    A whole-file upload is written to a staged copy, which is always created new, and renamed into
+    place at the close, so the flags about the REAL name are judged here: O_EXCL on a name that
+    exists fails (open(2)'s EEXIST, a lock file's whole point), and a write without O_CREAT to a
+    name that does not exist fails as "no such file" instead of creating it. An exclusive create
+    is also put in place by a rename that never replaces (_into_place), so of two clients creating
+    the same new name at once only one succeeds.
+    """
+    if a is not None and flags & _os.O_EXCL:
+        raise _refused(SFTP_FAILURE, EXISTS)
+    if a is None and not flags & _os.O_CREAT:
+        raise _refused(SFTP_NO_SUCH_FILE, "No such file")
+
+
+EXISTS = "A file of that name already exists."
+
+
 def _staged_name(real):
-    """The name a whole-file upload is written to before it is renamed over `real`: hidden, unique, beside it."""
+    """The name a whole-file upload is written to before it is renamed over `real`: hidden, unique, beside it.
+
+    The file's name is cut to 200 BYTES (not characters, on a character boundary), so the staged
+    name stays within the 255 bytes a file name may have: a 255-byte name of multibyte characters
+    cut at 200 characters was up to 800 bytes, and its upload failed with "name too long".
+    """
     import secrets
     folder, name = posixpath.split(real)
-    return posixpath.join(folder, ".%s.panel-sftp-%s" % (name[:200], secrets.token_hex(6)))
+    short = name.encode("utf-8", "surrogateescape")[:200].decode("utf-8", "ignore")
+    return posixpath.join(folder, ".%s.panel-sftp-%s" % (short, secrets.token_hex(6)))
 
 
 def _stage_from(backend, real, existing, flags):
@@ -326,7 +368,7 @@ STAGE_TOO_BIG = "A LinuxGSM config file this large is not written over SFTP."
 
 def _chattr_problem(target, rel, attrs):
     """Why a permission or size change at `rel` is refused, or None (times alone are always allowed)."""
-    if "mode" in attrs and (not rel or _is_protected_path(rel, target.selfname)):
+    if "mode" in attrs and (not rel or _is_protected_path(_home_rel(target, rel), target.selfname)):
         return MODE_PROTECTED
     if "size" in attrs or "mode" in attrs:
         return _write_problem(target, rel, True)
@@ -618,17 +660,26 @@ class WriteHandle(_Handle):
             return why
         try:
             if why is None:
-                if self.info["existed"] and "mode" in self.info.get("old", {}):
-                    self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
-                self.backend.replace(staged, self.info["real"])
+                self._place(staged)
                 return None
         except bk.BackendError as exc:
-            why = str(exc) or "The file could not be put in place."
+            # An exclusive create is always a new name (_open_flags_check), so its rename fails when
+            # another client made that name meanwhile.
+            why = EXISTS if self.info.get("exclusive") else str(exc) or "The file could not be put in place."
         try:
             self.backend.remove(staged)
         except bk.BackendError:
             bk._log.debug("could not remove a staged upload", exc_info=True)
         return why
+
+    def _place(self, staged):
+        """Give the staged copy the old file's mode and rename it to the file's name. Raises BackendError.
+
+        An exclusive create never replaces: RENAME fails when the name exists by now.
+        """
+        if self.info["existed"] and "mode" in self.info.get("old", {}):
+            self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
+        (self.backend.rename if self.info.get("exclusive") else self.backend.replace)(staged, self.info["real"])
 
     def _write_stage(self):
         """Write a staged LinuxGSM config whole, unless it switches logtimestamp on. -> why not, or None.

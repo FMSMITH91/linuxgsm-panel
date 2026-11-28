@@ -295,6 +295,7 @@ class Target:
         self.home = reply["home"]
         self.transport = reply["transport"]
         self.remote_id = reply.get("remote_id")
+        self.prefix = str(reply.get("prefix") or "")     # where `home` is in the account's home (a website's docroot)
         self.key = (self.sid, self.user, self.home, self.transport, self.remote_id)
 
 
@@ -673,11 +674,14 @@ class Service:
         if not self._admit(ip):
             sock.close()
             return
-        unauth = True
+        # Whether the connection still counts as not signed in. _run_transport clears it the moment
+        # it drops the address's unauthenticated count, so an error after that (in the signed-in
+        # loop) does not drop the count a second time and undercount the address's other connections.
+        state = {"unauth": True}
         try:
             if not self.panel.ask({"op": "conn", "ip": ip}).get("ok"):
                 return
-            unauth = self._run_transport(sock, ip)
+            self._run_transport(sock, ip, state)
         except Exception:  # noqa: BLE001 - one client's failure must never end the service
             _log.debug("SFTP connection ended with an error", exc_info=True)
         finally:
@@ -685,10 +689,11 @@ class Service:
                 sock.close()
             except OSError:
                 _log.debug("socket close", exc_info=True)
-            self._release(ip, unauth)
+            self._release(ip, state["unauth"])
 
-    def _run_transport(self, sock, ip):
-        """Run one client's SSH connection to its end. Returns whether it never signed in."""
+    def _run_transport(self, sock, ip, state=None):
+        """Run one client's SSH connection to its end. Returns whether it never signed in (also in `state`)."""
+        state = {"unauth": True} if state is None else state
         t = paramiko.Transport(sock, default_window_size=WINDOW, default_max_packet_size=32768)
         conn = Connection(self, ip)
         conn.transport = t
@@ -705,6 +710,7 @@ class Service:
                 self._report_failure(conn)
                 return True
             self._signed_in(ip)
+            state["unauth"] = False
             conn.last_activity = conn.signed_in_at = time.monotonic()
             while t.is_active():
                 time.sleep(IDLE_POLL)
@@ -862,6 +868,12 @@ def main():
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr,
                         format="panel-sftp: %(levelname)s %(message)s")
     _set_parent_death_signal()
+    # Not dumpable before the panel's first answer brings the host's private key: a program the panel
+    # starts gets the usual setting back at execve, so this process was dumpable (a core file, and
+    # ptrace or /proc/<pid>/mem by any process of the account) until it first read the key ring for
+    # a remote host, if ever (OWASP Secrets Management Cheat Sheet, "2.5 Handling Secrets in Memory").
+    from panel.core.config import keep_out_of_core_dumps
+    keep_out_of_core_dumps()
     fd = int(os.environ.get(sc.IPC_FD_ENV, "-1"))
     if fd < 0:
         print("panel-sftp: started without the panel", file=sys.stderr)

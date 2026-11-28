@@ -100,7 +100,8 @@ in with a password at all. Backup codes are not accepted over SFTP.
 ## What you see and can do
 
 - The top folder lists one folder per game server you hold `edit_files` on (with access to that
-  server), named after the server. Reading files also needs `view_files`, as in the file manager.
+  server), named after the server; servers that share a name get their number in brackets, and every
+  server has a folder of its own. Reading files also needs `view_files`, as in the file manager.
 - Inside a folder: the game account's home. Files are read and written **as the game account**, never
   as root and never as the panel's own account.
 - A link that leads outside the server's folder cannot be opened, listed or written through. Links
@@ -116,6 +117,9 @@ in with a password at all. Backup codes are not accepted over SFTP.
   at either end are refused.
 - Renaming never replaces a file that is already there. Moving between two servers' folders is not
   possible.
+- Creating a file exclusively (a client's "create new", as lock files use) fails when the name is
+  already there, and when two clients create the same new name at once only one succeeds. Opening a
+  name that is not there for writing without asking to create it fails with "no such file".
 - An upload larger than the limit, or one that would leave less than 256 MiB free on the game host's
   disk, is refused. A new file is staged and only moved into place when it completes, so a refused one
   leaves nothing. Writing into, or appending to, an existing file changes it in place: the part written
@@ -139,15 +143,18 @@ in with a password at all. Backup codes are not accepted over SFTP.
 A user who holds `edit_website_files` on a [website](websites.md) also sees one folder per such site,
 named after the site. Inside it is the site's own folder (what visitors are served) and its backups,
 read-only. Files are read and written **as the site's own account**, never as root, the panel's account
-or a game account, and nothing outside the site's folder can be reached. A customer therefore needs a
-panel account and the SFTP service on; there are no separate FTP or SSH accounts.
+or a game account, and nothing outside the site's folder can be reached. The name rules apply there
+too, but not the game servers' rules about LinuxGSM's folders, the console's log or a game account's
+sign-in files: a site's own `log` folder or `.bashrc`-named file is just a file of the site. A customer
+therefore needs a panel account and the SFTP service on; there are no separate FTP or SSH accounts.
 
 ## Signing in safely
 
 - Sign-in counts against the same limits as the web sign-in: 8 failures from one address in 5
-  minutes, then a pause; a day limit per address; and a pause for a name after repeated wrong
-  passwords (password sign-in only: a key cannot be guessed, so wrong passwords sent by someone else
-  cannot lock you out of key sign-in). Each failure is in the audit log and in `data/auth.log`, which
+  minutes, then a pause; a day limit of failures per address (a successful sign-in never counts, so
+  a client that signs in often cannot lock its own address out); and a pause for a name after
+  repeated wrong passwords (password sign-in only: a key cannot be guessed, so wrong passwords sent by
+  someone else cannot lock you out of key sign-in). Each failure is in the audit log and in `data/auth.log`, which
   the panel's fail2ban jail reads.
 - A deactivated account, one that must change its password first, and one that Settings requires
   two-factor authentication of and has none, cannot sign in.

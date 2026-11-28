@@ -151,9 +151,13 @@ def _no_slot_why(bad):
 
 
 def _act(gs, action, client_id):
-    reason = _b3c.clean_reason(_json_body().get("reason"), required=action == "warn")
+    sent = _json_body().get("reason")
+    reason = _b3c.clean_reason(sent, required=action == "warn")
     if reason is None:
-        return _r3._say(400, S_NEED_REASON if action == "warn" and not _json_body().get("reason") else S_BAD_REASON)
+        # Blank is "no reason" (clean_reason trims it): a warning with only spaces as its reason is told it
+        # needs one, not that its reason is too long.
+        blank = not (sent.strip() if isinstance(sent, str) else sent)
+        return _r3._say(400, S_NEED_REASON if action == "warn" and blank else S_BAD_REASON)
     if client_id > _b3c.CLIENT_ID_MAX or client_id < 1:
         return _r3._say(404, _r3.S_NO_PLAYER)
     extra = {"reason": reason} if reason else {}
