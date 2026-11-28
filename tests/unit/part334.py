@@ -43,6 +43,9 @@
     first address moves it into a folder, out of one or to another domain: the site's backup, its address, a dry
     run of wp-cli's search-replace, the rewrite, its server; a failure before the rewrite changes nothing, one at
     or after it puts the backup back; the address is added only when the move succeeds.
+18. Website routes the earlier parts left least covered: the PHP settings and app environment forms' refusals (POST
+    /websites/<id>/php and /app: nothing stored, nothing written) and the backups routes' refusals, a failed
+    safety backup before a restore (nothing restored, the site started again), and a host that does not answer.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -1341,6 +1344,154 @@ def _wp_step_checks334():
 
 
 _SECTIONS334 += [_wp_move_checks334, _wp_step_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 18. Website coverage: the settings forms' refusals, the backups routes' refusals, failures and rollback
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _cov_rows334():
+    """A superadmin, a host, a PHP site, an app site and a static site (for the backups routes)."""
+    from panel.core.config import encrypt_secret as _enc334
+    from panel.db.models import RemoteServer as _R334, User as _U334, Website as _W334
+    with _p9.app_context():
+        r = _R334(name="p334-covhost", host="127.0.0.1", port=22, username="u", auth_method="key", auth_credential="",
+                  is_local=True, public_ip="198.51.100.136")
+        su = _U334(username="p334-covsuper", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+        _db334.session.add_all([r, su])
+        _db334.session.commit()
+        ids = {}
+        for name, kind in (("php", "php"), ("app", "app"), ("bk", "static")):
+            w = _W334(remote_id=r.id, name="p334-cov-" + name, kind=kind, state="running",
+                      php_version="8.4" if kind == "php" else "", proxy_secret=_enc334("p" * 40))
+            _db334.session.add(w)
+            _db334.session.flush()
+            w.account, w.port = "ws%d" % w.id, 20990 + w.id % 9
+            ids[name] = w.id
+        _db334.session.commit()
+        return su.id, ids, r.id
+
+
+def _cov_post334(su, path, body, method="post"):
+    c = _p9_client(su)
+    r = getattr(c, method)(path, **({"json": body} if method == "post" else {}), headers={"X-Requested-With": "XMLHttpRequest"})
+    return r.status_code, (r.get_json(silent=True) or {}).get("message", "") if r.is_json else r.get_data()[:40]
+
+
+def _cov_site334(sid):
+    from panel.db.models import Website as _W334
+    with _p9.app_context():
+        w = _db334.session.get(_W334, sid)
+        return w.php_settings or "", w.php_ini_custom or "", w.env_enc or ""
+
+
+def _php_refusals334(su, sid):
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
+    from panel.ops.ssh_manager import websites as _sw334
+    applied = []
+    _p9_patch(_sw334, "php_apply", lambda *a: applied.append(a) or (True, ""))
+    before = _cov_site334(sid)
+    cases = {
+        "memory past the site's": {"settings": {"memory_limit": "99999M"}},
+        "time not a number": {"settings": {"max_execution_time": "soon"}},
+        "zone not one": {"settings": {"date.timezone": "Mars/Olympus"}},
+        "switch not On or Off": {"settings": {"display_errors": "maybe"}},
+        "ini with a NUL": {"custom": "short_open_tag=Off\x00"},
+        "ini too long": {"custom": "x=1\n" * 400},
+    }
+    try:
+        got = {k: _cov_post334(su, "/websites/%d/php" % sid, body) for k, body in cases.items()}
+    finally:
+        _p9_restore_all()
+    words = {"memory past the site's": "must be a size like 64M", "time not a number": "whole number from 1 to 3600",
+             "zone not one": "time zone name", "switch not On or Off": "must be On or Off",
+             "ini with a NUL": "must be text", "ini too long": "at most 300 lines"}
+    bad = {k: v for k, v in got.items() if v[0] != 400 or words[k] not in v[1]}
+    check("website PHP settings (POST /websites/<id>/php): a size past the site's memory, a number that is not one, a "
+          "zone that is not one, a switch that is not On/Off, an Advanced php.ini with a NUL or past 300 lines are each "
+          "refused 400 with their sentence; nothing is stored and php.ini is not written",
+          not bad and _cov_site334(sid) == before and not applied, repr((bad, applied)))
+
+
+def _env_refusals334(su, sid):
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
+    from panel.services import website_settings as _wss334
+    many = {"V%d" % i: "x" for i in range(_wss334.ENV_MAX_VARS + 1)}
+    big = {"BIG%d" % i: "y" * (_wss334.ENV_MAX_VALUE - 10) for i in range(_wss334.ENV_MAX_TOTAL // _wss334.ENV_MAX_VALUE + 2)}
+    cases = {"name": ({"env": {"1BAD": "x"}}, "variable name"), "two lines": ({"env": {"GOOD": "a\nb"}}, "one line"),
+             "too many": ({"env": many}, "At most %d environment variables" % _wss334.ENV_MAX_VARS),
+             "too much": ({"env": big}, "KB in all"), "keep nothing": ({"env": {"NEVER": None}}, "no saved value to keep")}
+    before = _cov_site334(sid)
+    got = {k: _cov_post334(su, "/websites/%d/app" % sid, body) for k, (body, _w) in cases.items()}
+    bad = {k: v for k, v in got.items() if v[0] != 400 or cases[k][1] not in v[1]}
+    check("website app environment (POST /websites/<id>/app): a name that is not one, a value over one line, more "
+          "variables or bytes than allowed, and keeping a value never saved are refused 400 with their sentence, and "
+          "nothing is stored", not bad and _cov_site334(sid) == before, repr(bad)[:800])
+
+
+def _backup_stubs334(calls, room_why="", listing=True, stat=None):
+    from panel.routes import _shared as _shd334, websites_backups as _wbk334
+    from panel.ops.ssh_manager import websites as _sw334
+    from panel.services import website_backup as _wb334, website_files as _wf334
+    _p9_patch(_shd334, "game_account_write_refusal", lambda *a, **k: calls.get("refusal"))
+    _p9_patch(_wbk334, "game_account_write_refusal", lambda *a, **k: calls.get("refusal"))
+    _p9_patch(_wf334, "room_bytes", lambda remote, site: (1 << 30, room_why))
+    _p9_patch(_wbk334, "make_backup", lambda site: (calls.setdefault("log", []).append("backup"),
+                                                    (calls.get("backup_ok", True), "disk full", "safety.tar.gz"))[1])
+    _p9_patch(_wb334, "listing", lambda remote, account: [] if listing else None)
+    _p9_patch(_wb334, "check_archive", lambda remote, account, name: "")
+    _p9_patch(_wb334, "restore", lambda remote, account, name: (calls.setdefault("log", []).append("restore"), (True, ""))[1])
+    _p9_patch(_wb334, "delete", lambda remote, account, name: (calls.setdefault("log", []).append("delete " + name), (True, ""))[1])
+    _p9_patch(_sw334, "stop", lambda remote, site: (calls.setdefault("log", []).append("stop"), (True, ""))[1])
+    _p9_patch(_sw334, "start", lambda remote, site: (calls.setdefault("log", []).append("start"), (True, ""))[1])
+    _p9_patch(_wbk334._files, "stat_path", lambda remote, account, rel: stat)
+    _p9_patch(_wbk334._files, "stream_path", lambda remote, account, rel, limit=None: iter([b"gz"]))
+
+
+def _backup_route334(su, sid, path, body=None, method="post", **stubs):
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
+    calls = {k: v for k, v in stubs.items() if k in ("refusal", "backup_ok")}
+    _backup_stubs334(calls, **{k: v for k, v in stubs.items() if k not in ("refusal", "backup_ok")})
+    try:
+        got = _cov_post334(su, "/websites/%d/backups/%s" % (sid, path), body, method)
+    finally:
+        _p9_restore_all()
+    return got[0], got[1], calls.get("log", [])
+
+
+def _backup_checks334(su, sid):
+    name = "backup-20261128-010203.tar.gz"
+    create = {"refused": _backup_route334(su, sid, "create", {}, refusal="not a plain account"),
+              "no room": _backup_route334(su, sid, "create", {}, room_why="Not enough room for a backup.")}
+    check("website backups (create): an account the host has not confirmed, or a disk with no room, is refused (409, "
+          "507) before any backup is made", [(v[0], v[2]) for v in create.values()] == [(409, []), (507, [])], repr(create))
+    failed = _backup_route334(su, sid, "restore", {"name": name}, backup_ok=False)
+    check("website backups (restore): a safety backup that cannot be made restores nothing, and a running site is "
+          "started again", (failed[2], failed[0] >= 400) == (["stop", "backup", "start"], True), repr(failed))
+    listed = _backup_route334(su, sid, "list", method="get", listing=False)
+    bad = {p: _backup_route334(su, sid, p, {"name": "../../etc/passwd"}) for p in ("delete", "restore")}
+    gone = _backup_route334(su, sid, "download?name=" + name, method="get", stat=None)
+    deleted = _backup_route334(su, sid, "delete", {"name": name})
+    check("website backups: a host that does not answer the list is 502; a name that is not a backup's is refused 404 "
+          "for delete and restore with nothing run; a download of a backup that is not there is 404; a delete of one "
+          "that is runs it (control)",
+          (listed[0], [(v[0], v[2]) for v in bad.values()], gone[0], deleted[2]) ==
+          (502, [(404, []), (404, [])], 404, ["delete " + name]), repr((listed, bad, gone, deleted)))
+
+
+def _coverage_checks334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    su, ids, rid = _cov_rows334()
+    try:
+        _php_refusals334(su, ids["php"])
+        _env_refusals334(su, ids["app"])
+        _backup_checks334(su, ids["bk"])
+    finally:
+        _wp_drop334(su, ids, rid)
+    check("website coverage: nothing reached a host", len(_P9_TRIPPED) == trips, repr(_P9_TRIPPED[trips:]))
+
+
+_SECTIONS334 += [_coverage_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
