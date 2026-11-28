@@ -295,6 +295,7 @@ class Target:
         self.home = reply["home"]
         self.transport = reply["transport"]
         self.remote_id = reply.get("remote_id")
+        self.prefix = str(reply.get("prefix") or "")     # where `home` is in the account's home (a website's docroot)
         self.key = (self.sid, self.user, self.home, self.transport, self.remote_id)
 
 

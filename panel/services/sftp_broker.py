@@ -836,7 +836,8 @@ def describe_site(site):
     else:
         transport = "paramiko"
     return {"sid": "w%d" % site.id, "name": site.name, "user": site.account, "selfname": site.account,
-            "home": "/home/%s/site/html" % site.account, "transport": transport, "remote_id": site.remote_id}
+            "home": "/home/%s/site/html" % site.account, "prefix": "site/html", "transport": transport,
+            "remote_id": site.remote_id}
 
 
 # An SFTP change to a website's files, as the web file manager's audit actions name it.

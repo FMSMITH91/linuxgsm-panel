@@ -143,8 +143,10 @@ in with a password at all. Backup codes are not accepted over SFTP.
 A user who holds `edit_website_files` on a [website](websites.md) also sees one folder per such site,
 named after the site. Inside it is the site's own folder (what visitors are served) and its backups,
 read-only. Files are read and written **as the site's own account**, never as root, the panel's account
-or a game account, and nothing outside the site's folder can be reached. A customer therefore needs a
-panel account and the SFTP service on; there are no separate FTP or SSH accounts.
+or a game account, and nothing outside the site's folder can be reached. The name rules apply there
+too, but not the game servers' rules about LinuxGSM's folders, the console's log or a game account's
+sign-in files: a site's own `log` folder or `.bashrc`-named file is just a file of the site. A customer
+therefore needs a panel account and the SFTP service on; there are no separate FTP or SSH accounts.
 
 ## Signing in safely
 
