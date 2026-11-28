@@ -428,6 +428,56 @@ def _s4_db_claims(st):
 _SECTIONS333.append(_s4_db_claims)
 
 
+# ── 5. game Update now ──────────────────────────────────────────────────────────────────────────
+def _s5_updates(st):
+    gs = _gs333(st.remote, "p333-gmod", "p333gmod")
+    gate, ran = _th333.Event(), []
+
+    def teed(app, remote, sid, short, action, selfname, monitor=True):
+        ran.append(action)
+        gate.wait(20)
+        return "", "", 0
+    _p9_patch(_sh333, "game_account_write_refusal", lambda *a, **k: None)
+    _p9_patch(_sd333, "_db_dump_before", lambda *a, **k: None)
+    _p9_patch(_sd333, "_run_teed", teed)
+    _p9_patch(_mon333, "_cached_player_count", lambda sid: 0)
+    url = "/api/updates/game/%d" % gs.id
+    try:
+        first = st.su.post(url, json={"when": "now"})
+        _wait333(lambda: bool(ran))
+        burst = [st.su.post(url, json={"when": "now"}) for _ in range(3)]
+        queued = st.su.post(url, json={"when": "empty"})
+        page = st.su.post("/api/server/%d/action" % gs.id, json={"action": "update"})
+        _db333.session.expire_all()
+        pending = _db333.session.get(_GS333, gs.id).update_pending
+    finally:
+        gate.set()
+    eq("game Update now x4 (POST /api/updates/game/<id>): the first starts; the others are refused 'already updating', "
+       "and LinuxGSM's update ran once",
+       ((_p9_json(first).get("success")), [(_p9_json(b).get("success"), "already updating" in
+                                            (_p9_json(b).get("message") or "")) for b in burst], ran),
+       (True, [(False, True)] * 3, ["update"]))
+    eq("game updates: Update when empty is refused while an update runs (the server is not queued), and the server "
+       "page's own Update is refused too",
+       (_p9_json(queued).get("success"), bool(pending), "already updating" in (_p9_json(page).get("message") or "")),
+       (False, False, True))
+    _wait333(lambda: not _sh333.update_running(gs.id))
+    st.su.post(url, json={"when": "empty"})
+    _db333.session.expire_all()
+    was = _db333.session.get(_GS333, gs.id).update_pending
+    again = st.su.post(url, json={"when": "now"})
+    _wait333(lambda: not _sh333.update_running(gs.id))
+    _db333.session.expire_all()
+    eq("game updates control: once the update ended its hold is gone; queued for when empty, then Update now runs and "
+       "takes the server off the queue",
+       (bool(was), _p9_json(again).get("success"), ran, bool(_db333.session.get(_GS333, gs.id).update_pending)),
+       (True, True, ["update", "update"], False))
+
+
+_SECTIONS333.append(_s5_updates)
+_CLEANUPS333.append(lambda: [_sh333.update_release(i) for i in _ROWS333["servers"]])
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()

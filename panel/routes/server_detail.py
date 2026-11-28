@@ -46,7 +46,7 @@ from app import (LONG_ACTIONS, RUNNABLE_ACTIONS, _apply_mod_restart, _live_run_s
 from panel.routes._shared import (CONSOLE_CONTROL_MSG, _action_log_path, _begin_action_tail, _console_push,
     _console_send_failure, _end_action_tail, _host_timezone_cached, _json_int, _maybe_resolve_public_ip,
     _server_action_buttons, _r20b_audit_on_raise, _r21b_audited, _r39a_wipe_running, grs_restore_running,
-    BUTTON_BACKUP_BUSY, button_backup_claim,
+    BUTTON_BACKUP_BUSY, button_backup_claim, UPDATE_ACTIONS, update_busy_sentence, update_claim, update_release,
     game_account_write_refusal, uninstall_running, uninstall_sentence,
     lg265_refresh_commands, lg265_schedule_gained)
 
@@ -618,10 +618,7 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
         # back (paged only if it does not), and a Start ends a Stop's window.
         _mark_expected_offline(gs.id, action)
     if action in LONG_ACTIONS:
-        _bg_action(app, gs, remote, action, on_done=on_done)
-        log_action(actor, f"{action}_server", target=gs.name, actor=origin, server=gs)
-        return True, i18n.Sentence("'{action}' started — watch the live console for progress.",
-                                   action=action)
+        return _start_long_action(app, gs, remote, action, (actor, origin), on_done)
     if action in ("start", "stop", "restart"):
         # These block for ~8-17s (srcds Steam/VAC init on start, a graceful `quit` wait on stop,
         # plus LinuxGSM confirming the outcome). Run them in the background so the click returns
@@ -633,6 +630,20 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
     # `monitor` can start the server: registered for its run, as the background ones are.
     with r36j_route_job(gs.id, "action"):
         return _run_sync_action(app, gs, remote, action, actor, origin)
+
+
+def _start_long_action(app, gs, remote, action, who, on_done):
+    """_run_action's long actions: started in the background (_bg_action) and audited. -> (ok, message).
+
+    One update, force-update or validate of a server at a time (_shared.update_claim): a second one is refused
+    while the first runs, and the hold is let go when its run ends (_bg_action). `who` is (actor, origin).
+    """
+    if action in UPDATE_ACTIONS and not update_claim(gs.id):
+        return False, update_busy_sentence(gs.name, action)
+    _bg_action(app, gs, remote, action, on_done=on_done)
+    log_action(who[0], f"{action}_server", target=gs.name, actor=who[1], server=gs)
+    return True, i18n.Sentence("'{action}' started — watch the live console for progress.",
+                               action=action)
 
 
 def _bg_bulk_action(app, server_id, remote_id, action, actor_id, born=_NO_BIRTH):
@@ -1138,6 +1149,14 @@ def _bg_action(app, gs, remote, action, on_done=None):
     server_id, remote_id, short_name, selfname = gs.id, remote.id, gs.short_name, gs.lgsm_name
     born, autostart, name = row_birth(gs), bool(getattr(gs, "autostart", True)), gs.name
     _app = app
+    # An update's hold (_shared.update_claim, taken by _run_action), let go ONCE: as soon as LinuxGSM's command
+    # ends, before its outcome is recorded (a caller that reads the outcome may update again at once), and on any
+    # other way out. A second release could free a hold another update took meanwhile.
+    held = [action in UPDATE_ACTIONS]
+
+    def _let_go():
+        if held and held.pop():
+            update_release(server_id)
 
     def _run():
         ok, detail = False, "the action didn't run"
@@ -1162,6 +1181,7 @@ def _bg_action(app, gs, remote, action, on_done=None):
                     with _r41r_audit_raise(f"{action}_complete", name, (None, None), (server_id, born)):
                         out, err, rc = _run_teed(_app, remote, server_id, short_name, action, selfname,
                                                  monitor=autostart)
+                _let_go()
                 ok, detail = (rc == 0), terminal.strip_escapes(out or err or "")
                 gs = claim_row(GameServer, server_id, born)
                 oc = _lgp.outcome_of(out, rc, action)
@@ -1187,6 +1207,7 @@ def _bg_action(app, gs, remote, action, on_done=None):
         except Exception:
             app.logger.exception("background action failed")
         finally:
+            _let_go()
             _fire_on_done(on_done, ok, detail, action, server_id)
 
     threading.Thread(target=_run, daemon=True).start()

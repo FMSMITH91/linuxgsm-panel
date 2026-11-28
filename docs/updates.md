@@ -62,7 +62,10 @@ console output and history). It asks first, naming the server, with what it cost
 they are warned first. With players on, on a game whose console has a chat
 command (Source, GoldSrc, idTech3, Minecraft), the panel says "The server restarts in 1 minute to install a game
 update." in the game and starts the update a minute later, unless LinuxGSM's own warning timer warns them already.
-LinuxGSM only stops the server when the builds differ, and starts it again only if it was running.
+LinuxGSM only stops the server when the builds differ, and starts it again only if it was running. One update of a
+server runs at a time: while one runs (or its warning counts down), another Update now, the server page's Update or
+Validate, and Update when empty are refused with "already updating". An Update now takes the server off Update when
+empty, so it is not updated a second time once players leave.
 
 **Update when empty** queues the update on the server: the same sweep that runs *Restart when empty* runs it once
 the server has no players (or is stopped). The row then says it is queued, before any scheduled task or window.
