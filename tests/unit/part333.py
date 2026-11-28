@@ -508,7 +508,7 @@ def _s6_unblock(st, site):
 def _s6_app_admin(st):
     wp = _site333(st.remote, "p333wp", kind="wordpress", app_recipe="wordpress")
     ran = []
-    _p9_patch(_sw333, "wp_admin_reset", lambda *a: ran.append(a[2]) or (True, "Done."))
+    _p9_patch(_sw333, "app_admin_reset", lambda *a: ran.append(a[3]) or (True, "Done."))
     got = [st.su.post("/websites/%d/app-admin/reset" % wp.id, json={"user": "alice"}).status_code for _ in range(4)]
     eq("throttle (app administrator reset, 3 a minute): three resets reach WordPress, the fourth is refused 429",
        (got, len(ran)), ([200, 200, 200, 429], 3))

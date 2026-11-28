@@ -1,4 +1,6 @@
-"""Reset a WordPress site's administrator password, and its email, from the site's Overview.
+"""Reset a site app's administrator password (and, for WordPress, its email) from the site's Overview.
+
+WordPress, phpBB, Drupal, MyBB and Simple Machines Forum (services.website_app_admin: each app's own way).
 
 Whoever runs the site (MANAGE_WEBSITE on it, or an administrator: site_for, 404 otherwise) may do it, after
 the password check (step-up: OWASP Authentication Cheat Sheet, "Require Re-authentication for Sensitive
@@ -25,10 +27,14 @@ from panel.security.account_guard import step_up_needed, step_up_refusal
 from panel.services import website_app_admin as _adm
 from panel.services import websites_access as _wa
 
-S_NOT_WP = "The panel can reset the administrator password of a WordPress site only."
+S_NOT_WP = ("The panel can reset the administrator password of WordPress, phpBB, Drupal, MyBB and Simple Machines "
+            "Forum sites only.")
 S_BUSY = "The website is being set up. Wait until it is running or stopped, then try again."
 S_USER = "Choose one of the site's administrators."
 S_EMAIL = "Enter an email address, or leave it empty to keep the current one."
+S_EMAIL_WP = "The panel changes the administrator's email of a WordPress site only. Leave it empty."
+S_TOO_LONG = ("This app reads only the first 72 bytes of a password (and Simple Machines Forum counts the "
+              "administrator's name in them). Use a shorter password.")
 
 
 def _no_store(resp):
@@ -39,7 +45,7 @@ def _no_store(resp):
 
 def _refusal(site):
     """The answer refusing to reach `site`'s administrators now, or None."""
-    if site.kind != "wordpress":
+    if not _adm.app_of(site):
         return _w.say(409, S_NOT_WP)
     if site.state not in ("running", "stopped") or _w.setting_up(site.id):
         return _w.say(409, S_BUSY)
@@ -51,28 +57,44 @@ def _db_port(site):
     return db[1] if db else 3306
 
 
-def _fields(data):
+def _fields(app, data):
     """(user, typed password or "", email or "", the refusal sentence or None) from the form."""
     user = data.get("user") if isinstance(data.get("user"), str) else ""
     typed = data.get("password") if isinstance(data.get("password"), str) else ""
     email = _w.field(data, "email")
-    if not _adm.LOGIN_RE.match(user):
+    if not _adm.name_ok(app, user):
         return user, typed, email, S_USER
-    why = _apps._typed_password_problem(typed)
+    why = _apps._typed_password_problem(typed) or (S_TOO_LONG if typed and _adm.too_long(app, user, typed) else None)
     if why:
         return user, typed, email, why
+    if email and app != "wordpress":
+        return user, typed, email, S_EMAIL_WP
     if email and (len(email) > 254 or not _apps._EMAIL_RE.fullmatch(email)):
         return user, typed, email, S_EMAIL
     return user, typed, email, None
 
 
+def _generated(app, user):
+    """A new password from the CSPRNG at the install's length, shorter only where the app's bcrypt would cut it."""
+    password = secrets.token_urlsafe(18)
+    while _adm.too_long(app, user, password) and len(password) > _MIN_GENERATED:
+        password = password[:-1]
+    return password
+
+
+_MIN_GENERATED = 16
+
+
 def _reset(site, data):
-    user, typed, email, why = _fields(data)
+    app = _adm.app_of(site)
+    user, typed, email, why = _fields(app, data)
     if why:
         return _w.say(400, why)
-    password = typed or secrets.token_urlsafe(18)
-    ok, said = _w.host_call(_sw.wp_admin_reset, site.remote, site, user, password, email, _db_port(site))
-    detail = "new password for WordPress administrator %s%s" % (user, " and a new email" if email else "")
+    password = typed or _generated(app, user)
+    if _adm.too_long(app, user, password):
+        return _w.say(400, S_TOO_LONG)
+    ok, said = _w.host_call(_sw.app_admin_reset, site.remote, site, app, user, password, email, _db_port(site))
+    detail = "new password for %s administrator %s%s" % (_adm.APP_NAMES[app], user, " and a new email" if email else "")
     _w.audit(site, "website_app_admin_password", detail if ok else "%s failed: %s" % (detail, i18n.tr(said)), ok)
     if not ok:
         return _w.done(False, said)
@@ -89,7 +111,7 @@ def register(app):
         refused = _refusal(site)
         if refused is not None:
             return refused
-        ok, got = _w.host_call(_sw.wp_admins, site.remote, site, _db_port(site))
+        ok, got = _w.host_call(_sw.app_admins, site.remote, site, _adm.app_of(site), _db_port(site))
         if not ok:
             return _w.done(False, got)
         return _no_store(jsonify({"success": True, "users": got}))

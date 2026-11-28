@@ -31,6 +31,11 @@
 13. A Minecraft kick or ban (ssh_manager.game.moderate) refuses a name that is a target selector (@a, @e, ...).
 14. The helper's database jobs: db-import fails on a dump cut short or damaged, and kills its client at its deadline;
     a dump into the archive kills its dumper when the copy fails or the dumper stalls.
+15. Reset admin password for phpBB, Drupal, MyBB and Simple Machines Forum (POST /websites/<id>/app-admin/users and
+    /reset; services/website_app_admin, website_app_admin_php): each app's administrators listed, the password set
+    in the app's own scheme with its sessions ended, by a one-off container of the site's image; the values on
+    stdin only, audited without the password; an email (WordPress only), a password past bcrypt's 72 bytes, or a
+    name that is not one refused before any host call.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -841,7 +846,7 @@ def _selector_checks334():
     from panel.ops.ssh_manager import game as _game334
     got = {t: _mc_moderate334("ban", t) for t in ("@a", "@e[type=player]", "@r")}
     got["kick @p"] = _mc_moderate334("kick", "@p")
-    no = (False, _game334.R40_MC_SELECTOR)
+    no = (False, getattr(_game334, "R40_MC_SELECTOR", "(no selector refusal)"))
     check("minecraft: a kick or ban whose player name is a target selector (@a, @e[...], @r, @p) is refused and "
           "nothing is sent (`ban @a` banned every player on)", all(v == (no, []) for v in got.values()), repr(got))
     plain = _mc_moderate334("ban", "Steve_99")
@@ -927,6 +932,190 @@ def _db_job_checks334():
 
 
 _SECTIONS334 += [_db_job_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 15. Reset admin password for phpBB, Drupal, MyBB and Simple Machines Forum
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+class _AppHost334:
+    """ssh_manager.websites._as_site answered here: each call's (account, shell, stdin) kept, `out` answered."""
+
+    def __init__(self, out):
+        self.out, self.calls = out, []
+
+    def __call__(self, remote, account, sh, timeout=120, stdin_text=None):
+        self.calls.append((account, sh, stdin_text or ""))
+        return "SITE_STEP_FAILED" not in self.out, self.out
+
+
+def _app_sites334():
+    """A superadmin, a host and one running PHP site per app (and a plain PHP site): (su id, {app: site id}, row ids)."""
+    from panel.db.models import RemoteServer as _R334, User as _U334, Website as _W334
+    from panel.core.config import encrypt_secret as _enc334
+    with _p9.app_context():
+        r = _R334(name="p334-host", host="127.0.0.1", port=22, username="u", auth_method="key", auth_credential="",
+                  is_local=True, public_ip="198.51.100.134")
+        su = _U334(username="p334-super", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+        _db334.session.add_all([r, su])
+        _db334.session.commit()
+        sites = {}
+        for app in ("phpbb", "drupal", "mybb", "smf", ""):
+            w = _W334(remote_id=r.id, name="p334-" + (app or "plain"), kind="php", state="running", php_version="8.4",
+                      proxy_secret=_enc334("p" * 40), **({"app_recipe": app} if app else {}))
+            _db334.session.add(w)
+            _db334.session.flush()
+            w.account, w.port = "ws%d" % w.id, 20900 + w.id % 90
+            sites[app] = w.id
+        _db334.session.commit()
+        return su.id, sites, r.id
+
+
+def _app_drop334(su, sites, rid):
+    from panel.db.models import AuditLog as _A334, RemoteServer as _R334, User as _U334, Website as _W334
+    with _p9.app_context():
+        _A334.query.filter(_A334.website_id.in_(list(sites.values()))).delete(synchronize_session=False)
+        for model, ids in ((_W334, sites.values()), (_U334, [su]), (_R334, [rid])):
+            for i in ids:
+                row = _db334.session.get(model, i)
+                if row is not None:
+                    _db334.session.delete(row)
+        _db334.session.commit()
+
+
+def _app_post334(su, sid, path, body, out):
+    """POST /websites/<sid>/app-admin/<path> with the host answering `out`: (status, json, host calls)."""
+    from panel.ops.ssh_manager import websites as _sw334
+    from panel.security import action_throttle as _at334
+    host = _AppHost334(out)
+    _p9_patch(_sw334, "_as_site", host)
+    _p9_patch(_sw334, "_ids", lambda remote, site: ((1000, 1000), {}))
+    _p9_patch(_at334, "refusal", lambda *a, **k: None)
+    try:
+        r = _p9_client(su).post("/websites/%d/app-admin/%s" % (sid, path), json=body,
+                                headers={"X-Requested-With": "XMLHttpRequest"})
+        return r.status_code, (r.get_json(silent=True) or {}), host.calls
+    finally:
+        _p9_restore_all()
+
+
+def _app_audit334(sid):
+    from panel.db.models import AuditLog as _A334
+    with _p9.app_context():
+        return [(a.detail or "", bool(a.success)) for a in _A334.query.filter_by(
+            website_id=sid, action="website_app_admin_password").order_by(_A334.id)]
+
+
+def _b64_334(text):
+    import base64 as _b334
+    return _b334.b64encode(text.encode()).decode()
+
+
+def _app_list_checks334(su, sites):
+    name = "Ädmin One"
+    out = "PHP Notice: something\nAPPADMIN=%s\nAPPADMIN=%s\nAPPADMIN=zz\nAPPADMIN=%s\n" % (
+        name.encode().hex(), "bob".encode().hex(), name.encode().hex())
+    got = {app: _app_post334(su, sid, "users", {}, out) for app, sid in sites.items() if app}
+    check("app admin (list): phpBB, Drupal, MyBB and Simple Machines Forum each list their administrators, every name "
+          "whole (hex-coded by the step: any character the app allows), once each, nothing else the container printed",
+          all(v[0] == 200 and v[1].get("users") == [name, "bob"] for v in got.values()), repr(got)[:600])
+    shells = {app: v[2][0][1] if v[2] else "" for app, v in got.items()}
+    check("app admin (list's shell): one call each, a one-off container of the site's own image running `php -r`, its "
+          "log driver off, no wp-cli",
+          all(len(v[2]) == 1 for v in got.values()) and all("--entrypoint php " in sh and " -r " in sh and "--log-driver=none" in sh
+                                                              and "wpcli" not in sh for sh in shells.values()),
+          repr({k: v[:200] for k, v in shells.items()}))
+    plain = _app_post334(su, sites[""], "users", {}, out)
+    check("app admin (list, control): a PHP site with no app the panel knows is refused 409 and no host is asked",
+          (plain[0], len(plain[2])) == (409, 0), repr(plain[:2]))
+
+
+def _app_reset_checks334(su, sites):
+    typed = "Typed-Pass-word-334-xyz"
+    rows, stdin_ok = {}, {}
+    for app, sid in sites.items():
+        if not app:
+            continue
+        code, body, calls = _app_post334(su, sid, "reset", {"user": "Ädmin One", "password": typed}, "APPADMIN_DONE\n")
+        sh, stdin = (calls[0][1], calls[0][2]) if calls else ("", "")
+        rows[app] = (code, body.get("success"), body.get("password"), typed in sh, "Ädmin" in sh)
+        stdin_ok[app] = ("val ADMIN_PASSWORD %s" % _b64_334(typed) in stdin and "val ADMIN_USER %s" % _b64_334("Ädmin One")
+                         in stdin)
+    check("app admin (reset): each of the four apps sets the typed password, which is not sent back and is nowhere in "
+          "the shell text (the name neither); both reach the step on stdin only",
+          all(v == (200, True, "", False, False) for v in rows.values()) and all(stdin_ok.values()),
+          repr((rows, stdin_ok)))
+    audits = {app: _app_audit334(sid)[-1:] for app, sid in sites.items() if app}
+    check("app admin (audit): one row per reset naming the app and the administrator, never the password",
+          all(len(v) == 1 and v[0][1] and "Ädmin One" in v[0][0] and typed not in v[0][0] for v in audits.values())
+          and "phpBB administrator" in audits["phpbb"][0][0] and "Simple Machines Forum" in audits["smf"][0][0],
+          repr(audits))
+    gen = _app_post334(su, sites["mybb"], "reset", {"user": "bob"}, "APPADMIN_DONE\n")
+    check("app admin (reset, none typed): a generated 24-character password, shown once", (gen[0], gen[1].get("generated"),
+          len(gen[1].get("password") or "")) == (200, True, 24), repr(gen[:2]))
+
+
+def _app_refusal_checks334(su, sites):
+    long_name = "n" * 60
+    cases = {"email": ("phpbb", {"user": "bob", "email": "a@example.com"}),
+             "drupal 73 bytes": ("drupal", {"user": "bob", "password": "é" * 36 + "x"}),
+             "smf name and password over 72": ("smf", {"user": long_name, "password": "p" * 15}),
+             "control character": ("mybb", {"user": "bo\nb"})}
+    got = {k: _app_post334(su, sites[app], "reset", body, "APPADMIN_DONE\n") for k, (app, body) in cases.items()}
+    check("app admin (refused before any host call): an email for an app that is not WordPress, a password past what "
+          "the app's bcrypt reads (Drupal's 72 bytes; SMF's with the lower-cased name before it), a name with a control "
+          "character", all((v[0], v[1].get("success"), len(v[2])) == (400, False, 0) for v in got.values()),
+          repr({k: (v[0], v[1].get("message"), len(v[2])) for k, v in got.items()}))
+    short = _app_post334(su, sites["smf"], "reset", {"user": "m" * 50}, "APPADMIN_DONE\n")
+    made = short[1].get("password") or ""
+    check("app admin (SMF, none typed, a long name): the generated password is cut to fit bcrypt's 72 bytes with the "
+          "name, never below 16 characters", short[0] == 200 and 16 <= len(made) <= 22, repr((short[0], len(made))))
+    no = _app_post334(su, sites["drupal"], "reset", {"user": "mallory"}, "APPADMIN_NO_SUCH\nSITE_STEP_FAILED\n")
+    check("app admin (not an administrator): refused with that reason, no password sent back",
+          (no[1].get("success"), "password" in no[1], "not an administrator" in (no[1].get("message") or "")) ==
+          (False, False, True), repr(no[:2]))
+    quiet = _app_post334(su, sites["phpbb"], "reset", {"user": "bob"}, "PHP Warning: nothing\n")
+    check("app admin (no done mark): not reported as done", quiet[1].get("success") is False, repr(quiet[:2]))
+
+
+def _app_step_checks334():
+    from panel.services import website_app_admin as _adm334
+    from panel.services import website_app_admin_php as _php334
+    steps = {app: _adm334.app_reset_step(app) for app in ("phpbb", "drupal", "mybb", "smf")}
+    code = {app: st["argv"][-1] for app, st in steps.items()}
+    want = {
+        "phpbb": ("PASSWORD_ARGON2ID", "'memory_cost' => 65536", "{$p}sessions WHERE session_user_id", "{$p}sessions_keys",
+                  "g.group_name = 'ADMINISTRATORS'", "user_type = 3"),
+        "drupal": ("setPassword(", "->save()", "delete('sessions')", "'is_admin' => TRUE", "(int) $u->id() === 1"),
+        "mybb": ("md5(md5($salt) . md5(", "loginkey = ?", "{$p}sessions WHERE uid", "cancp = 1", "random_int("),
+        "smf": ("PASSWORD_BCRYPT", "$low . $v('ADMIN_PASSWORD')", "password_salt = ?", "{$p}log_online",
+                "id_group = 1", "bcrypt_hash_cost"),
+    }
+    missing = {app: [w for w in words if w not in code[app]] for app, words in want.items()}
+    check("app admin (the steps): each app's own password scheme and session end, for an administrator only (phpBB "
+          "founders and ADMINISTRATORS, Drupal user 1 and is_admin roles, MyBB Admin CP groups, SMF group 1)",
+          not any(missing.values()), repr(missing))
+    bound = all(st["values"] == {"ADMIN_USER": "admin_user", "ADMIN_PASSWORD": "admin_password"} and st["image"] == "site"
+                and "/run/panel-values/" in code[app] for app, st in steps.items())
+    check("app admin (the steps): the name and the password are read from the read-only values folder, in the site's "
+          "own image, and every SQL value is bound (no value in a query's text)",
+          bound and all("prepare(" in _php334.STEPS[a][1] for a in ("phpbb", "mybb", "smf")), repr(steps)[:300])
+
+
+def _app_admin_checks334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    su, sites, rid = _app_sites334()
+    try:
+        _app_list_checks334(su, sites)
+        _app_reset_checks334(su, sites)
+        _app_refusal_checks334(su, sites)
+    finally:
+        _app_drop334(su, sites, rid)
+    _app_step_checks334()
+    check("app admin: nothing reached a host", len(_P9_TRIPPED) == trips, repr(_P9_TRIPPED[trips:]))
+
+
+_SECTIONS334 += [_app_admin_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

@@ -1,5 +1,5 @@
-// The site's app administrator (templates/_website_app_admin.html): Reset admin password lists the WordPress
-// site's administrators after the password check, then sets the chosen one's new password and, if typed, email.
+// The site's app administrator (templates/_website_app_admin.html): Reset admin password lists the app's
+// administrators after the password check, then sets the chosen one's new password and, for WordPress, a typed email.
 // A generated password is shown once, masked until Show is pressed (secret_field.js); a typed one is not sent back.
 (function () {
   'use strict';
@@ -19,7 +19,7 @@
 
   window.wsAdminOpen = function () {
     WS.stepUp(function () {
-      WS.say('wadm-msg', WS.T('Asking WordPress for its administrators…'));
+      WS.say('wadm-msg', WS.T('Asking the app for its administrators…'));
       WS.post('/websites/' + ID + '/app-admin/users', {}).then(function (d) {
         var users = d && d.success && Array.isArray(d.users) ? d.users : [];
         if (!users.length) { WS.done(d && d.success === false ? d : {success: false, message: WS.T('No administrator was found.')}, 'wadm-msg'); return; }
@@ -45,14 +45,14 @@
   window.wsAdminReset = function (e) {
     if (e && e.preventDefault) e.preventDefault();
     var pw = WS.el('wadm-pw'), email = WS.el('wadm-email');
-    var body = {user: WS.el('wadm-user').value, password: pw.value, email: email.value.trim()};
+    var body = {user: WS.el('wadm-user').value, password: pw.value, email: email ? email.value.trim() : ''};
     WS.show('wadm-result', false);
     WS.stepUp(function () {
       WS.say('wadm-msg', WS.T('Working…'));
       WS.post('/websites/' + ID + '/app-admin/reset', body).then(function (d) {
         pw.value = '';
         if (!WS.done(d, 'wadm-msg')) return;
-        email.value = '';
+        if (email) email.value = '';
         if (d.generated && d.password) showResult(d);
       });
     });

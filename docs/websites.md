@@ -93,20 +93,37 @@ signed catalog, like add-on updates: see [New app versions](#new-app-versions).
 
 ### Forgot the admin password
 
-A WordPress site's Overview has **Reset admin password** for whoever runs the site. After your panel password
-check it lists the site's WordPress administrators; pick one, and press **Set the new password**. Leave the
+The Overview of a WordPress, phpBB, Drupal, MyBB or Simple Machines Forum site has **Reset admin password** for
+whoever runs the site. After your panel password check it lists the app's administrators; pick one, and press
+**Set the new password**. Leave the
 password empty and the panel makes a 24-character one, shown once, as dots until you press Show (Copy copies it
 without showing it; a shown password hides again after 30 seconds, or when you leave the tab). A password you
-type needs 15 to 128 characters and is not shown back. You can set the administrator's email in the same step:
-an address that receives mail lets WordPress's own "Lost your password?" work later.
+type needs 15 to 128 characters and is not shown back. On WordPress you can set the administrator's email in the
+same step: an address that receives mail lets WordPress's own "Lost your password?" work later.
 
 The panel runs WordPress's own command-line tool (wp-cli) in a one-off locked-down container as the site's
 account, with plugins and themes not loaded: the administrator's name, the password and the email reach it as
 files only the site's account can read, never on a command line or in a log. Only an account with the
 administrator role can be changed, and it is signed out of WordPress everywhere. The panel never stores the
 password; the audit log records who reset which administrator of which site, and whether the email changed,
-never the password or the address. For phpBB, Drupal, MyBB and SMF the card says to use the app's own "Forgot
-password" link, which needs the site to send mail.
+never the password or the address.
+
+For the other four apps the panel runs PHP in a one-off container of the site's own image, reads the app's own
+settings file for its database, and stores the password the way the app does, so its own sign-in reads it:
+
+- **phpBB**: phpBB's default hash (Argon2id with phpBB's settings; bcrypt when PHP lacks Argon2). phpBB's
+  command-line tool has no command that sets a password. The administrator's sessions and "remember me" keys
+  are deleted. An administrator is a founder or a member of the Administrators group.
+- **Drupal**: Drupal's own user API, as `drush user:password` does (drush is not part of the site's files);
+  Drupal ends the account's sessions itself. An administrator is user 1 or has a role marked administrator.
+- **MyBB**: MyBB's own salted MD5 scheme, which is the only one its sign-in reads (the card says so); a new
+  login key ends every "remember me" cookie. An administrator is in a group with Admin CP access.
+- **Simple Machines Forum**: SMF's own bcrypt of the lower-cased name and the password; a new salt ends every
+  login cookie. An administrator is in the Administrator group.
+
+Drupal and SMF use bcrypt, which reads only the first 72 bytes: the panel refuses a longer typed password (for
+SMF the name counts too) and makes a generated one fit. The email field is offered on WordPress only. Other apps'
+cards say to use the app's own "Forgot password" link, which needs the site to send mail.
 
 ## New app versions
 

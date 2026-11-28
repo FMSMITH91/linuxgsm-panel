@@ -1035,21 +1035,31 @@ def _wp_cli(remote, site, step, values, db_port):
 
 def wp_admins(remote, site, db_port=3306):
     """A WordPress site's administrators: (True, [logins]) or (False, sentence)."""
+    return app_admins(remote, site, "wordpress", db_port)
+
+
+def app_admins(remote, site, app, db_port=3306):
+    """The administrators of `site`'s app (services.website_app_admin.APP_NAMES): (True, [names]) or (False, why)."""
     from panel.services import website_app_admin as _wa
-    ok, out = _wp_cli(remote, site, _wa.list_step(), {}, db_port)
+    ok, out = _wp_cli(remote, site, _wa.app_list_step(app), {}, db_port)
     if "SITE_BUILD_FAILED" in (out or ""):
         return False, _mark(out)
-    got = _wa.logins(out)
-    return (True, got) if ok and got else (False, _wa.S_NOT_SET_UP)
+    got = _wa.app_logins(app, out)
+    return (True, got) if ok and got else (False, _wa.S_NOT_SET_UP if app == "wordpress" else _wa.S_APP_NOT_SET_UP)
 
 
 def wp_admin_reset(remote, site, user, password, email="", db_port=3306):
     """Give WordPress administrator `user` `password` (and `email` when not ""): (ok, sentence)."""
+    return app_admin_reset(remote, site, "wordpress", user, password, email, db_port)
+
+
+def app_admin_reset(remote, site, app, user, password, email="", db_port=3306):
+    """Give administrator `user` of `site`'s app `password` (and, WordPress only, `email`): (ok, sentence)."""
     from panel.services import website_app_admin as _wa
-    _ok, out = _wp_cli(remote, site, _wa.reset_step(), _wa.reset_values(user, password, email), db_port)
+    _ok, out = _wp_cli(remote, site, _wa.app_reset_step(app), _wa.reset_values(user, password, email), db_port)
     if "SITE_BUILD_FAILED" in (out or ""):
         return False, _mark(out)
-    return _wa.reset_answer(out)
+    return _wa.app_reset_answer(app, out)
 
 
 def app_db_password(remote, site, files, before, old, new):
