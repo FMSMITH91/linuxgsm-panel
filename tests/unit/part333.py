@@ -351,6 +351,83 @@ def _s3_claims(st):
 _SECTIONS333.append(_s3_claims)
 
 
+# ── 4. one action per website database ────────────────────────────────────────────────────────
+def _s4_routes(st, site, row):
+    h = _db_holder(row.id, "dump")
+    try:
+        reset = st.su.post("/websites/%d/databases/%d/reset-password" % (site.id, row.id), json={})
+        delete = st.su.post("/websites/%d/databases/%d/delete" % (site.id, row.id), json={"confirm": row.name})
+    finally:
+        h.done()
+    pw = _db_holder(row.id, "password")
+    try:
+        reveal = st.su.post("/websites/%d/databases/credentials" % site.id, json={"id": row.id})
+    finally:
+        pw.done()
+    _db333.session.expire_all()
+    eq("one action per website database (a dump holds it): reset and delete answer 409 saying so; a reveal during a "
+       "reset answers 409 (the stored password is being replaced)",
+       [(x.status_code, "password" not in _p9_json(x)) for x in (reset, delete, reveal)], [(409, True)] * 3)
+    eq("one action per website database (refused): each refusal is audited, and the database is still there",
+       ([ok for _d, ok in _audits333(site, "website_db_password")][-1:], [ok for _d, ok in
+        _audits333(site, "website_db_delete")][-1:], _db333.session.get(_GDB333, row.id) is not None),
+       ([False], [False], True))
+    shown = st.su.post("/websites/%d/databases/credentials" % site.id, json={"id": row.id})
+    eq("one action per website database control: with nothing holding it, the password is shown",
+       (shown.status_code, bool(_p9_json(shown).get("password"))), (200, True))
+
+
+def _s4_backup(st, site, row, calls):
+    dumped, loaded = [], []
+    _p9_patch(_d333, "_dump_rows", lambda *a: dumped.append(a[-1]) or "")
+    _p9_patch(_d333, "_host_row", lambda rid: None)
+    _p9_patch(_dbs333, "restore", lambda *a: loaded.append(a[3]) or (True, ""))
+    _p9_patch(_wf333, "room_bytes", lambda remote, s: (10 ** 9, ""))
+    _p9_patch(_wb333, "create", lambda *a: (True, "Backed up.", _BACKUP333))
+    _p9_patch(_wb333, "check_archive", lambda *a: "")
+    h = _db_holder(row.id, "password")
+    try:
+        made = st.su.post("/websites/%d/backups/create" % site.id, json={})
+    finally:
+        h.done()
+    eq("one action per website database: Back up now while a reset holds a database is refused naming it, before "
+       "anything is dumped",
+       (made.status_code, row.name in (_p9_json(made).get("message") or ""), dumped), (502, True, []))
+    later = {}
+
+    def files_back(*a):
+        later["h"] = _db_holder(row.id, "password")      # a reset starts between the files and the databases
+        return True, ""
+    _p9_patch(_wb333, "restore", files_back)
+    try:
+        rs = st.su.post("/websites/%d/backups/restore" % site.id, json={"name": _BACKUP333})
+    finally:
+        if later.get("h"):
+            later["h"].done()
+    eq("one action per website database: a restore whose database a reset holds does not load it, and says which",
+       (rs.status_code, row.name in (_p9_json(rs).get("message") or ""), loaded), (502, True, []))
+    _p9_patch(_wb333, "restore", lambda *a: (True, ""))
+    ok = st.su.post("/websites/%d/backups/restore" % site.id, json={"name": _BACKUP333})
+    eq("one action per website database control: with nothing holding it, a restore dumps first and loads the database",
+       (ok.status_code, len(dumped) >= 1, loaded), (200, True, [row.name]))
+
+
+def _s4_db_claims(st):
+    calls = _host333()
+    site = _site333(st.remote, "p333db")
+    row = _sitedb333(site)
+    _s4_routes(st, site, row)
+    _s4_backup(st, site, row, calls)
+    dropped = []
+    _p9_patch(_d333, "drop_row", lambda *a: dropped.append(a[2].name) or (True, "Dropped."))
+    gone = st.su.post("/websites/%d/databases/%d/delete" % (site.id, row.id), json={"confirm": row.name})
+    eq("one action per website database control: with nothing holding it, Delete drops it once and lets it go",
+       (gone.status_code, dropped, _d333._BUSY.get(row.id)), (200, [row.name], None))
+
+
+_SECTIONS333.append(_s4_db_claims)
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()

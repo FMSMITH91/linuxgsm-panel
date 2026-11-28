@@ -10,6 +10,8 @@ password to the site). The password leaves the panel only through the reveal rou
 audited, never in a list, an audit row or a log line (OWASP Logging Cheat Sheet, "Data to exclude").
 The name prefix ws<id>_ is what the host helper's database allow-list accepts for a site.
 """
+import contextlib
+
 from flask import jsonify
 from flask_login import current_user, login_required
 
@@ -74,7 +76,19 @@ def create_for(site, slug):
 
 
 def drop(site, r):
-    """Delete database `r` of `site` on its host (an archive copy kept first) and its row: (ok, sentence)."""
+    """Delete database `r` of `site` on its host (an archive copy kept first) and its row: (ok, sentence).
+
+    Held as "delete" (databases.database_claim, shared with the game databases): refused while a reset, dump,
+    restore or other delete of it runs.
+    """
+    with _d.database_claim(r.id, "delete") as other:
+        if other is not None:
+            return False, _d._BUSY_SAID[other]
+        return _drop(site, r)
+
+
+def _drop(site, r):
+    """Delete database `r` of `site` and its row (drop's work, the database already held)."""
     hd = _d._host_row(site.remote_id)
     ok, said = _d.drop_row(site.remote, hd, r, site.account)
     if ok:
@@ -83,23 +97,57 @@ def drop(site, r):
     return ok, said
 
 
+S_HELD = ("{name} is being dumped, restored, deleted or given a new password right now. Try again when that has "
+          "finished.")
+
+
+def _hold_all(stack, rows, what):
+    """Hold every database in `rows` for `what` on `stack`: None, or the sentence naming the first one already held.
+
+    A site's backup dumps all of its databases and a restore loads them all, so one held by a reset, a delete or
+    another dump or restore stops the whole run before anything is written: a dump written while the password
+    changed, or a restore beside a delete, leaves the stored password and the server's apart (OWASP Transaction
+    Authorization Cheat Sheet, 1.5 and 2.8).
+    """
+    for r in rows:
+        if stack.enter_context(_d.database_claim(r.id, what)) is not None:
+            return i18n.Sentence(S_HELD, name=r.name)
+    return None
+
+
 def dump_for_backup(site):
-    """Dump the site's databases into its ~/panel-db-dumps before a backup: (ok, sentence)."""
+    """Dump the site's databases into its ~/panel-db-dumps before a backup, each held as "dump": (ok, sentence)."""
     rows = site_rows(site)
     if not rows:
         return True, ""
-    why = _d._dump_rows(site.remote, site.account, _d._host_row(site.remote_id), rows)
+    with contextlib.ExitStack() as stack:
+        held = _hold_all(stack, rows, "dump")
+        if held is not None:
+            return False, held
+        why = _d._dump_rows(site.remote, site.account, _d._host_row(site.remote_id), rows)
     return (False, why) if why else (True, "")
 
 
 def restore_after_backup(site):
-    """Load each of the site's databases from its dump in ~/panel-db-dumps: (ok, sentence)."""
+    """Load each of the site's databases from its dump in ~/panel-db-dumps, each held as "restore": (ok, sentence)."""
     hd = _d._host_row(site.remote_id)
-    for r in site_rows(site):
-        ok, said = _dbs.restore(site.remote, hd, site.account, r.name, decrypt_secret(r.secret))
-        if ok is False:
-            return False, said
+    rows = site_rows(site)
+    with contextlib.ExitStack() as stack:
+        held = _hold_all(stack, rows, "restore")
+        if held is not None:
+            return False, held
+        for r in rows:
+            ok, said = _dbs.restore(site.remote, hd, site.account, r.name, decrypt_secret(r.secret))
+            if ok is False:
+                return False, said
     return True, "Backup restored."
+
+
+def _busy_refusal(site, r, other, action):
+    """The 409 answering a change of database `r` while `other` (a databases._BUSY_SAID key) runs; audited."""
+    said = _d._BUSY_SAID[other]
+    _w.audit(site, action, "%s (refused: %s)" % (r.name, i18n.tr(said)), False)
+    return _w.say(409, said)
 
 
 S_ADDED_RESTARTED = "Database added. The website was restarted so it can reach it."
@@ -129,6 +177,9 @@ def _reach(site):
 
 
 def _reveal(site, r):
+    if _d._BUSY.get(r.id) == "password":
+        # A reset is running: the stored password is the one it is replacing, about to stop working.
+        return _w.say(409, _d._BUSY_SAID["password"])
     secret = decrypt_secret(r.secret)
     if not secret:
         return _w.say(500, "The stored password can't be read on this panel.")
@@ -187,7 +238,12 @@ def register(app):
         if r is None:
             return _w.say(404, S_NO_SUCH)
         from panel.routes import databases_sites_reset
-        return step_up_refusal() if step_up_needed() else databases_sites_reset.reset(site, r)
+        if step_up_needed():
+            return step_up_refusal()
+        with _d.database_claim(r.id, "password") as other:
+            if other is not None:
+                return _busy_refusal(site, r, other, "website_db_password")
+            return databases_sites_reset.reset(site, r)
 
     @app.route("/websites/<int:site_id>/databases/<int:db_id>/delete", methods=["POST"])
     @login_required
@@ -201,5 +257,8 @@ def register(app):
         if step_up_needed():
             return step_up_refusal()
         name = r.name
-        ok, said = drop(site, r)
+        with _d.database_claim(r.id, "delete") as other:
+            if other is not None:
+                return _busy_refusal(site, r, other, "website_db_delete")
+            ok, said = _drop(site, r)
         return _w.acted(site, "website_db_delete", ok, said, "deleted database %s" % name)

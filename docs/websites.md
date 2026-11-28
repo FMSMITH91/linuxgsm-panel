@@ -579,6 +579,9 @@ One thing at a time: while a site is being set up, updated, restored from a back
 on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
 pressed twice removes the site once.
 
+A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
+database's password is refused while its password is being changed.
+
 ## Updates and settings
 
 When the signed catalog has a newer image for a site (a security rebuild), or the panel changed the files it

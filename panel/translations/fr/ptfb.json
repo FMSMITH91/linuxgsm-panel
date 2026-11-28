@@ -4,5 +4,6 @@
   "This website is being restored from a backup right now. Try again when that has finished.": "Ce site web est en cours de restauration depuis une sauvegarde. Réessayez quand ce sera terminé.",
   "This website is being removed.": "Ce site web est en cours de suppression.",
   "This website was removed.": "Ce site web a été supprimé.",
-  "This website is being removed, or its removal stopped part-way. Delete it again.": "Ce site web est en cours de suppression, ou sa suppression s'est arrêtée en cours de route. Supprimez-le à nouveau."
+  "This website is being removed, or its removal stopped part-way. Delete it again.": "Ce site web est en cours de suppression, ou sa suppression s'est arrêtée en cours de route. Supprimez-le à nouveau.",
+  "{name} is being dumped, restored, deleted or given a new password right now. Try again when that has finished.": "{name} est en cours d'export, de restauration, de suppression ou de changement de mot de passe. Réessayez quand ce sera terminé."
 }
