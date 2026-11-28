@@ -234,6 +234,12 @@ def run_once(app, spawn, argv=None):
         return False
     theirs.close()
     _STATE.update(proc=proc, spawn=spawn)
+    if _WAKE.is_set():
+        # Settings changed while this start was being prepared (spawn_config can take seconds):
+        # restart() found no process to stop then, so this one, started with the settings as they
+        # were, is stopped now and the loop starts again with the settings as saved. Otherwise a
+        # port change, or password sign-in or the whole service turned off, waited for a crash.
+        _stop_child()
     listening = False
     ended = threading.Event()
     if spawn.get("choice") == sc.BIND_ADDRESS:

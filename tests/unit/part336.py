@@ -490,3 +490,4 @@ def _with_server336(fn):
 _sign_ins336()
 _env336()
 _not_dumpable336()
+_restart_race336()
