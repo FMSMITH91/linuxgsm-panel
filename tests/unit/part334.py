@@ -29,6 +29,8 @@
 12. create-swapfile (the helper's verb and its remote rendering): a step that fails removes the file it made and the
     verb fails; a swap file there but not in use is not reported made.
 13. A Minecraft kick or ban (ssh_manager.game.moderate) refuses a name that is a target selector (@a, @e, ...).
+14. The helper's database jobs: db-import fails on a dump cut short or damaged, and kills its client at its deadline;
+    a dump into the archive kills its dumper when the copy fails or the dumper stalls.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -848,6 +850,83 @@ def _selector_checks334():
 
 
 _SECTIONS334 += [_selector_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 14. A database import fails on a cut-short dump and ends its client at its deadline; a dump ends its dumper
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _db_prog334(d, name, body):
+    path = os.path.join(d, name)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("#!/bin/sh\n" + body + "\n")
+    os.chmod(path, 0o755)  # nosec B103 - this part's own stand-in program
+    return path
+
+
+def _db_feed334(cut, client_body, seconds=None):
+    """The helper's _db_feed over a dump (gzip'd, `cut` to half when asked) and a stand-in client: (rc, said, s)."""
+    import contextlib as _ctx334
+    import gzip as _gz334
+    import io as _io334
+    h = _helper334()
+    if seconds is not None:
+        h.DB_JOB_SECONDS = seconds
+    d = _tempfile334.mkdtemp(prefix="p334-dbimp-", dir=_TMP334)
+    blob = _gz334.compress(b"".join(b"INSERT INTO t VALUES (%d, 'row');\n" % i for i in range(20000)))
+    dump = os.path.join(d, "dump.sql.gz")
+    with open(dump, "wb") as fh:
+        fh.write(blob[:len(blob) // 2] if cut else blob)
+    client = _db_prog334(d, "client", client_body.replace("{d}", d))
+    out = _io334.StringIO()
+    t0 = _time334.monotonic()
+    with _ctx334.redirect_stdout(out):
+        rc = h._db_feed({"secrets": []}, [client], os.open(dump, os.O_RDONLY), _NS334(pw_dir=d))
+    return rc, out.getvalue(), round(_time334.monotonic() - t0)
+
+
+def _db_dump334(fail_copy):
+    """The helper's _db_dump_one_archive with a stand-in dumper that writes a little, then waits: (ok, dumper left)."""
+    from unit.part01 import _R20dOver
+    h = _helper334()
+    h.DB_JOB_SECONDS = 1
+    d = _tempfile334.mkdtemp(prefix="p334-dbdump-", dir=_TMP334)
+    dumper = _db_prog334(d, "dumper", 'echo "-- dump"; exec sleep 30')
+    h._db_dump_argv = lambda sess, name: [dumper]
+    made = []
+    real_popen = h.subprocess.Popen
+    h.subprocess = _R20dOver(h.subprocess, Popen=lambda *a, **k: (made.append(real_popen(*a, **k)), made[-1])[1])
+    if fail_copy:
+        def _full(src, dst, *a):
+            raise OSError(28, "No space left on device")
+        h.shutil = _R20dOver(h.shutil, copyfileobj=_full)
+    try:
+        ok = h._db_dump_one_archive({"secrets": []}, d, "gs1_lp", "20261128T000000Z")
+    except OSError:
+        ok = "raised"
+    _time334.sleep(0.2)
+    alive = bool(made) and made[0].poll() is None
+    if alive:
+        made[0].kill()
+        made[0].wait()
+    return ok, alive
+
+
+def _db_job_checks334():
+    reader = 'cat > "{d}/got"; exit 0'
+    cut, whole = _db_feed334(True, reader), _db_feed334(False, reader)
+    check("db import: a dump cut short (gzip ends early) fails the import even though the client ran what it got and "
+          "exited 0 (it printed \"restored\" for a partial restore)",
+          cut[0] == 5 and "restored" not in cut[1].splitlines() and "cut short" in cut[1], repr(cut))
+    check("db import: ...while a whole dump is restored (control)", whole[0] == 0 and "restored" in whole[1], repr(whole))
+    slow = _db_feed334(False, 'cat > /dev/null; exec sleep 20', seconds=1)
+    check("db import: a client still running at the job's deadline is killed and the import fails, without waiting it "
+          "out", slow[0] == 124 and "restored" not in slow[1].splitlines() and slow[2] < 10, repr(slow))
+    dumps = {k: _db_dump334(k) for k in (True, False)}
+    check("db dump: a dump whose copy fails (the disk full), or whose dumper stalls past the deadline, ends its "
+          "dumper and counts as failed", dumps == {True: ("raised", False), False: (False, False)}, repr(dumps))
+
+
+_SECTIONS334 += [_db_job_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
