@@ -657,7 +657,12 @@ def serve(app, host, port, ssl_args=None, idle_seconds=IDLE_SECONDS, io_timeout=
     addresses = eventlet.green.socket.getaddrinfo(host, port)
     if not addresses:
         raise RuntimeError("Could not resolve host to a valid address")
-    sock = eventlet.listen(addresses[0][4], addresses[0][0])
+    # reuse_port=False: eventlet.listen sets SO_REUSEPORT unless told not to, and with it a second panel started on
+    # the same port joined the first one's socket silently, the kernel splitting connections between two processes
+    # with different keys and databases (sign-ins, CSRF tokens and reads failing at random). Without it the second
+    # start fails at once with "address in use". Nothing here needs it: one process serves the port, and
+    # SO_REUSEADDR (still set) is what lets a restart bind past connections left in TIME_WAIT.
+    sock = eventlet.listen(addresses[0][4], addresses[0][0], reuse_port=False)
     if ssl_args:
         ctx = tls_context(ssl_args["certfile"], ssl_args["keyfile"], eventlet.green.ssl)
         sock = ctx.wrap_socket(sock, server_side=True)

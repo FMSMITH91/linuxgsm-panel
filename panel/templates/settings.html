@@ -133,6 +133,18 @@
               <div class="small text-warning{% if not settings.step_up_past_nist %} d-none{% endif %}" id="s-stepup-note">Longer than NIST recommends.</div>
               <div class="small text-warning{% if not settings.step_up_off %} d-none{% endif %}" id="s-stepup-off">Off: these actions will not ask for the password again.</div>
             </div>
+            {# Sensitive website actions a minute, per user and per site (security/action_throttle.py). OWASP asks for a
+               limit (Authentication Cheat Sheet, "Login Throttling"; Multi Tenant Security Cheat Sheet, "API Security &
+               Rate Limiting") and names no number: 10 is the panel's recommended value. #}
+            <div class="col-12">
+              <label class="form-label small mb-1" for="s-actions">Sensitive website actions per minute</label>
+              <input type="number" id="s-actions" name="site_action_limit" min="0" max="600"
+                     class="form-control form-control-sm" value="{{ settings.site_action_limit }}"
+                     data-owasp-max="10" data-off-note="s-actions-off">
+              <div class="small text-secondary mt-1">Recommended: 10. OWASP recommends a limit but gives no number. Per user and per website, for revealing or resetting a database password, resetting an app administrator's password and unblocking a visitor. 0 = off.</div>
+              <div class="small text-warning{% if not settings.site_action_past %} d-none{% endif %}" id="s-actions-note">Higher than recommended.</div>
+              <div class="small text-warning{% if not settings.site_action_off %} d-none{% endif %}" id="s-actions-off">Off: outside OWASP's recommendation. Nothing limits how often these run.</div>
+            </div>
           </div>
           <div class="small text-secondary mt-1">A normal sign-in ends after the idle timeout without use, or at the absolute limit. Background refreshes are not use.</div>
           <div class="small text-secondary" id="s-remember-rule">{{ remember_rule() }}</div>

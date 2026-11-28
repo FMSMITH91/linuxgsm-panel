@@ -11,6 +11,7 @@ and its second code are shown once and only their hashes are stored. One audit r
 """
 from flask import jsonify, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.exc import IntegrityError
 
 from panel.core import i18n
 from panel.core.clock import utcnow
@@ -66,12 +67,27 @@ def _max_sites(data, held, perms):
 
 
 def _make(name, perms, sites, max_sites):
-    group = _wa.make_customer_group(name, sites, perms, max_sites)
-    db.session.flush()
-    inv, token = Invite.mint(current_user, group_ids=[group.id], note="customer %s" % name)
-    code, inv.code_hash = Invite.new_code()
-    db.session.add(inv)
-    db.session.commit()
+    """Make the customer group and its invite: (group, invite token, code), or None when the name was just taken.
+
+    The invite code's Argon2id hash runs first, before anything is written. The flush opens SQLite's write
+    transaction, and the hash (run_off_hub) yields the hub: hashed after it, the write lock was held for the whole
+    hash, and any other greenlet that wrote meanwhile sat in SQLite's busy handler, which blocks the hub, so the
+    whole panel stalled for the busy timeout and that write failed (the password change in tags.py hashes first
+    for the same reason; OWASP Denial of Service Cheat Sheet, "Software Design Concepts"). From the flush to the
+    commit nothing yields. Two adds of one name at once: the second meets the name's unique index and is answered
+    as taken, not with a 500.
+    """
+    code, code_hash = Invite.new_code()
+    try:
+        group = _wa.make_customer_group(name, sites, perms, max_sites)
+        db.session.flush()
+        inv, token = Invite.mint(current_user, group_ids=[group.id], note="customer %s" % name)
+        inv.code_hash = code_hash
+        db.session.add(inv)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return None
     return group, token, code
 
 
@@ -123,7 +139,10 @@ def register(app):
         if live >= Invite.MAX_LIVE:
             return _w.say(409, i18n.Sentence(S_TOO_MANY_INVITES, n=live))
         perms = _perms(data)
-        group, token, code = _make(name, perms, sites, _max_sites(data, len(sites), perms))
+        made = _make(name, perms, sites, _max_sites(data, len(sites), perms))
+        if made is None:
+            return _w.say(409, S_TAKEN)
+        group, token, code = made
         for site in sites:
             _w.audit(site, "website_customer_add", "customer group %s (%s), invite made" % (group.name, ", ".join(perms)))
         link, where = invite_link(token)

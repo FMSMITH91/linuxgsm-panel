@@ -54,40 +54,66 @@ def _warns_itself(gs):
 
 
 def update_now(app, gs, user):
-    """Update `gs`'s game now for `user`. -> (ok, sentence). Players on are warned first where the panel can."""
+    """Update `gs`'s game now for `user`. -> (ok, sentence). Players on are warned first where the panel can.
+
+    One update of a server at a time (routes/_shared.update_claim): one already running or warned about refuses
+    this one. An accepted Update now takes the server off Update when empty, so the queue does not run a second
+    update once players leave.
+    """
     from panel.db.models import row_birth
+    from panel.routes._shared import update_busy_sentence, update_claim, update_running
     from panel.services import schedule_chains as _sch
     from panel.services.monitoring import _cached_player_count
     why = _account_refusal(gs)
     if why:
         return False, why
+    if update_running(gs.id):
+        return False, update_busy_sentence(gs.name, "update")
     verb = _sch.say_verb(gs.game_type)
     players = _cached_player_count(gs.id)
     if verb and isinstance(players, int) and players > 0 and not _warns_itself(gs):
+        if not update_claim(gs.id):      # held through the warning; _warn_then_update lets go before it runs
+            return False, update_busy_sentence(gs.name, "update")
+        _unqueue(gs)
         threading.Thread(target=_warn_then_update, args=(app, gs.id, row_birth(gs), user.id, verb),
                          daemon=True).start()
         return True, i18n.Sentence(S_WARNED)
-    return _sd()._run_action(app, gs, gs.remote, "update", user)
+    ok, said = _sd()._run_action(app, gs, gs.remote, "update", user)
+    if ok:
+        _unqueue(gs)
+    return ok, said
+
+
+def _unqueue(gs):
+    """Take `gs` off Update when empty: an update was just accepted for it."""
+    from panel.db.models import db
+    if gs.update_pending:
+        gs.update_pending = False
+        db.session.commit()
 
 
 def _warn_then_update(app, gs_id, born, user_id, verb):
     """Say WARN_TEXT in the server's console, wait WARN_SECS, then run the update (still the same server)."""
     from panel.db.models import GameServer, User, claim_row, db
     from panel.ops.ssh_manager import send_console_command
+    from panel.routes._shared import update_release
     from panel.security.auth import log_action
-    with app.app_context():
-        gs, user = claim_row(GameServer, gs_id, born), db.session.get(User, user_id)
-        if gs is None or user is None:
-            return
-        try:
-            send_console_command(gs.remote, gs.short_name, "%s %s" % (verb, WARN_TEXT), timeout=10,
-                                 selfname=gs.lgsm_name)
-        except Exception:  # noqa: BLE001 - a warning that did not go out does not stop the update asked for
-            app.logger.debug("update warning not sent", exc_info=True)
-        log_action(user, "update_warned", target=gs.name, server=gs, detail="%s; the update starts in %d s"
-                   % (WARN_TEXT, WARN_SECS))
-        name = gs.name
-    time.sleep(WARN_SECS)
+    try:
+        with app.app_context():
+            gs, user = claim_row(GameServer, gs_id, born), db.session.get(User, user_id)
+            if gs is None or user is None:
+                return
+            try:
+                send_console_command(gs.remote, gs.short_name, "%s %s" % (verb, WARN_TEXT), timeout=10,
+                                     selfname=gs.lgsm_name)
+            except Exception:  # noqa: BLE001 - a warning that did not go out does not stop the update asked for
+                app.logger.debug("update warning not sent", exc_info=True)
+            log_action(user, "update_warned", target=gs.name, server=gs, detail="%s; the update starts in %d s"
+                       % (WARN_TEXT, WARN_SECS))
+            name = gs.name
+        time.sleep(WARN_SECS)
+    finally:
+        update_release(gs_id)       # update_now's hold through the warning; _run_action takes its own
     with app.app_context():
         gs, user = claim_row(GameServer, gs_id, born), db.session.get(User, user_id)
         if gs is None or user is None:
@@ -99,11 +125,14 @@ def _warn_then_update(app, gs_id, born, user_id, verb):
 def queue_when_empty(gs, user, on):
     """Queue (or un-queue) `gs`'s update for once no players are on. -> (ok, sentence)."""
     from panel.db.models import db
+    from panel.routes._shared import update_busy_sentence, update_running
     from panel.security.auth import log_action
     if on:
         why = _account_refusal(gs)
         if why:
             return False, why
+        if update_running(gs.id):       # the update running now is the one this would queue
+            return False, update_busy_sentence(gs.name, "update")
     gs.update_pending = bool(on)
     db.session.commit()
     log_action(user, "update_when_empty", target=gs.name, server=gs, detail="queued" if on else "no longer queued")
@@ -124,9 +153,14 @@ def settle_queued(app, gs, decision):
     """
     from panel.core.panel_state import r36j_route_jobs
     from panel.db.models import db
-    from panel.routes._shared import _backup_in_progress, _r39a_wipe_running, uninstall_running
+    from panel.routes._shared import _backup_in_progress, _r39a_wipe_running, uninstall_running, update_running
     from panel.security.auth import log_action
     if decision == "pending":
+        return False
+    if update_running(gs.id):
+        # An update started since it was queued (Update now, the server page's Update): it is the one queued.
+        gs.update_pending = False
+        db.session.commit()
         return False
     if (_r39a_wipe_running(gs.id) or _backup_in_progress(gs.id) or uninstall_running(gs.id)
             or r36j_route_jobs(gs.id)):

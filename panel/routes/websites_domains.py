@@ -62,6 +62,7 @@ from panel.db.models import Website, WebsiteDomain, db
 from panel.ops.ssh_manager import websites as _sw
 from panel.security.account_guard import step_up_required
 from panel.routes import websites as _w
+from panel.security.account_guard import step_up_required
 from panel.services import tls_own
 from panel.services import website_certs as _wcert
 from panel.services import website_dns as _dns
@@ -699,7 +700,7 @@ def _move_into(site, moving):
     """
     if not moving:
         return ""
-    ok, said = _w.host_call(_sw.install, site.remote, site, _w.site_db(site), site.state == "running")
+    ok, said = _w.host_install(site, _w.site_db(site), site.state == "running")
     return "" if ok else i18n.tr(S_MOVED_FAILED, why=i18n.tr(said))
 
 
@@ -788,6 +789,7 @@ def register(app):
 
     @app.route("/websites/<int:site_id>/domains/cert", methods=["POST"])
     @login_required
+    @step_up_required
     def website_domain_cert(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         form = _w.body()
@@ -798,6 +800,7 @@ def register(app):
 
     @app.route("/websites/<int:site_id>/cert", methods=["POST"])
     @login_required
+    @step_up_required
     def website_site_cert(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         return set_site_cert(site, _w.body())

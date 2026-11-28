@@ -1,0 +1,77 @@
+"""One action at a time per website: its install, Update, Retry, restore and Delete each hold the site while they run.
+
+Without it an Update and a Delete of one site ran side by side: the Delete removed the account and the row, then
+the Update's install made the account again and started its container, a site the panel no longer listed or
+managed. Two Deletes at once removed the account twice and wrote two audit rows, and two Updates restarted the
+site twice. So each of these holds the site (claim) for its whole run, and a second one meanwhile is refused with
+what is running (OWASP Transaction Authorization Cheat Sheet, 1.5: the check and the mark are one atomic step, so
+one authorised operation runs once; 2.8: the final check sits at the execution step itself).
+
+A hold belongs to the thread (greenlet) that took it, and that thread may take it again (an Update that installs
+holds "update", and its install then passes): every install goes through install_site's own claim, so any path
+that installs the site (Settings, PHP version, an app's step) meets a Delete that is running. A hold is in this
+process only, as the database claims are (routes/databases.database_claim): the panel is one process.
+"""
+import contextlib
+import threading
+
+from panel.core import i18n
+
+SAID = {
+    "install": "This website is being set up right now. Try again when that has finished.",
+    "update": "This website is being updated right now. Try again when that has finished.",
+    "restore": "This website is being restored from a backup right now. Try again when that has finished.",
+    "delete": "This website is being removed.",
+}
+_BUSY = {}                        # site id -> (what, the holding thread's ident, how many holds it took)
+_LOCK = threading.Lock()
+
+
+def claim(site_id, what):
+    """Hold site `site_id` for `what` (a SAID key). -> None when held now, else what another thread is doing."""
+    me = threading.get_ident()
+    with _LOCK:
+        held = _BUSY.get(site_id)
+        if held is None:
+            _BUSY[site_id] = (what, me, 1)
+            return None
+        if held[1] == me:
+            _BUSY[site_id] = (held[0], me, held[2] + 1)
+            return None
+        return held[0]
+
+
+def release(site_id):
+    """Let go of one hold this thread took on `site_id` (the last one frees the site)."""
+    me = threading.get_ident()
+    with _LOCK:
+        held = _BUSY.get(site_id)
+        if held is None or held[1] != me:
+            return
+        if held[2] > 1:
+            _BUSY[site_id] = (held[0], me, held[2] - 1)
+        else:
+            _BUSY.pop(site_id, None)
+
+
+def running(site_id):
+    """What holds `site_id` now (a SAID key), or None."""
+    with _LOCK:
+        held = _BUSY.get(site_id)
+    return held[0] if held else None
+
+
+def busy_sentence(what):
+    """The sentence refusing a second action while `what` runs."""
+    return i18n.Sentence(SAID.get(what, SAID["update"]))
+
+
+@contextlib.contextmanager
+def site_claim(site_id, what):
+    """Hold `site_id` for `what` while the block runs; yields None when held, else what is running (nothing held)."""
+    got = claim(site_id, what)
+    try:
+        yield got
+    finally:
+        if got is None:
+            release(site_id)

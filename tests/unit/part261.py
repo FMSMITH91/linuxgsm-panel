@@ -535,7 +535,8 @@ _NO_PAGE261 = {
                "/api/remote/<int:remote_id>/game-port/<int:port>/open": "Sync ports opens a server's ports",
                "/api/remote/<int:remote_id>/run-updates": "the host page runs os-update/start and polls it",
                "/api/server-management/os-update-run": "the panel host's updates run as a host's os-update",
-               "/api/server-management/reboot": "the Power card reboots through /api/remote/<id>/reboot"}
+               "/api/server-management/reboot": "the Power card reboots through /api/remote/<id>/reboot",
+               "/websites/<int:site_id>/domains/cert": "the Domains tab sets one certificate for the site (/cert)"}
 
 
 def _gate261():

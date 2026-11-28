@@ -613,6 +613,43 @@ def button_backup_claim(sid, action):
                 _button_backups.discard(sid)
 
 
+# Servers with a LinuxGSM update, force-update or validate running now, from the moment one is accepted
+# (server_detail._run_action, or Update now's warning before it) to the end of its run. Ten clicks of
+# Update now started ten LinuxGSM updates of one server at once: each stopped, downloaded into and
+# started the same files. The check and the mark are one step under the lock, so of two that start
+# together one is refused (OWASP Transaction Authorization Cheat Sheet, 1.5).
+UPDATE_ACTIONS = frozenset(("update", "force-update", "validate"))
+_updates_running = set()
+_updates_lock = threading.Lock()
+
+
+def update_claim(sid):
+    """Mark server `sid` as updating. -> True when marked now, False when an update of it already runs."""
+    with _updates_lock:
+        if sid in _updates_running:
+            return False
+        _updates_running.add(sid)
+        return True
+
+
+def update_release(sid):
+    """The update of server `sid` ended (or never started): it may be updated again."""
+    with _updates_lock:
+        _updates_running.discard(sid)
+
+
+def update_running(sid):
+    """Whether an update, force-update or validate of server `sid` runs now."""
+    with _updates_lock:
+        return sid in _updates_running
+
+
+def update_busy_sentence(name, action):
+    """The refusal of a second update-like action of server `name` while one runs."""
+    return i18n.Sentence("'{name}' is already updating. '{action}' was not run; wait for that update to finish.",
+                         name=name, action=action)
+
+
 # What a backup and a queued stop/restart do not run beside: LinuxGSM's scheduled wipe (routes/
 # wipe_schedule registers "wipe" for its whole try), a restore from a backup (routes/game_restore
 # registers "restore" for its whole run: it stops the server, takes its own backup and replaces the

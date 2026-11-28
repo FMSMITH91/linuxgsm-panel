@@ -1,0 +1,15 @@
+{
+  "This website is being set up right now. Try again when that has finished.": "Este sitio web se está configurando ahora mismo. Inténtelo de nuevo cuando haya terminado.",
+  "This website is being updated right now. Try again when that has finished.": "Este sitio web se está actualizando ahora mismo. Inténtelo de nuevo cuando haya terminado.",
+  "This website is being restored from a backup right now. Try again when that has finished.": "Este sitio web se está restaurando desde una copia de seguridad ahora mismo. Inténtelo de nuevo cuando haya terminado.",
+  "This website is being removed.": "Este sitio web se está eliminando.",
+  "This website was removed.": "Este sitio web se eliminó.",
+  "This website is being removed, or its removal stopped part-way. Delete it again.": "Este sitio web se está eliminando, o su eliminación se detuvo a medias. Elimínelo de nuevo.",
+  "{name} is being dumped, restored, deleted or given a new password right now. Try again when that has finished.": "{name} se está exportando, restaurando, eliminando o recibiendo una contraseña nueva ahora mismo. Inténtelo de nuevo cuando haya terminado.",
+  "'{name}' is already updating. '{action}' was not run; wait for that update to finish.": "«{name}» ya se está actualizando. «{action}» no se ejecutó; espere a que termine esa actualización.",
+  "Too many of these in a minute. Try again in {n} seconds.": "Demasiadas acciones de este tipo en un minuto. Inténtelo de nuevo en {n} segundos.",
+  "Sensitive website actions per minute": "Acciones sensibles de sitios web por minuto",
+  "Recommended: 10. OWASP recommends a limit but gives no number. Per user and per website, for revealing or resetting a database password, resetting an app administrator's password and unblocking a visitor. 0 = off.": "Recomendado: 10. OWASP recomienda un límite pero no da ninguna cifra. Por usuario y por sitio web, para mostrar o restablecer la contraseña de una base de datos, restablecer la contraseña de un administrador de la aplicación y desbloquear a un visitante. 0 = desactivado.",
+  "Higher than recommended.": "Más alto de lo recomendado.",
+  "Off: outside OWASP's recommendation. Nothing limits how often these run.": "Desactivado: fuera de la recomendación de OWASP. Nada limita la frecuencia de estas acciones."
+}

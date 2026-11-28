@@ -10,8 +10,9 @@
   var WS = {};
   // The routes the pages call (panel/routes/websites*.py). One place, so a renamed route is one edit —
   // except a step-up route (the proxy's install, settings and options, a customer, a database's
-  // credentials, password and delete): its address is written where it is sent, inside the WS.stepUp
-  // callback, so the step-up gate (unit part261) sees that it is only sent after the password check.
+  // credentials, password and delete, a site's online, delete, backup restore and certificate): its
+  // address is written where it is sent, inside the WS.stepUp callback, so the step-up gate (unit
+  // part261) sees that it is only sent after the password check.
   WS.R = {
     list: '/api/websites',
     site: function (id) { return '/api/websites/' + id; },

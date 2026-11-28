@@ -33,6 +33,7 @@ from panel.core import i18n
 from panel.db.models import RemoteServer, Website, WebsiteDomain, db
 from panel.ops.ssh_manager import websites as _sw
 from panel.routes import websites as _w
+from panel.security import action_throttle
 from panel.security.auth import log_action, log_website_action
 from panel.services import websites_access as _wa
 from panel.services import websites_guard as _wg
@@ -169,6 +170,11 @@ def _entry_json(e, names=(), mine=None):
             "site": ", ".join(folders), "others_too": mine is not None and not set(_hosts(e)) <= mine}
 
 
+def _shown(ip):
+    """`ip` as an audit row names it: an address as typed, anything else (never one) cut short and made printable."""
+    return ip if _wg.is_address(ip) else repr(ip[:64])
+
+
 def _listed(entries, ip):
     """Whether the host's deny list `entries` holds address `ip` (for any site)."""
     return any(e["ip"] == ip for e in entries)
@@ -254,14 +260,21 @@ def register(app):
     def website_blocked_unban(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         ip = _w.field(_w.body(), "ip").lower()
+        throttled = action_throttle.refusal(site, "unblock")      # audited once per minute when refused
+        if throttled is not None:
+            return throttled
         ok, got = read(site.remote)
         if not ok:
+            _w.audit(site, "website_unban", "%s not unblocked: %s" % (_shown(ip), i18n.tr(got)), False)
             return _w.say(502, got)
         entry = next((e for e in site_entries(site, got) if e["ip"] == ip), None)
         if entry is None:
             # Lifted already (its ban ended, or fail2ban's unbanip on the host): the host lists it nowhere, so the
             # row the page still shows goes. An address another site's attackers list holds is not this site's to lift.
+            # Audited either way: every Unblock leaves a row, so a run of them is never invisible.
             if _wg.is_address(ip) and not _listed(got, ip):
+                _w.audit(site, "website_unban", "%s was already unblocked" % ip)
                 return jsonify({"success": True, "message": i18n.tr(S_ALREADY), "already": True})
+            _w.audit(site, "website_unban", "%s not unblocked: not blocked for this website" % _shown(ip), False)
             return _w.say(404, S_NOT_BLOCKED)
         return _lift(site, entry)

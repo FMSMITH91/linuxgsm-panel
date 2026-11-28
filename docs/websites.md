@@ -274,7 +274,8 @@ that it was already unblocked. A superadmin can unblock any address. Anyone else
 every site is one they manage: a ban other websites were counted on too is greyed with the reason (only the
 administrator can lift it), so one customer can never cancel the protection of another's sites. If a new ban
 lands while they press it, nothing is lifted and the page says to look again; a customer's Unblock lifts only
-the jails that ban was in. An Unblock is audited on every site the ban named. Every ban, every ban's end and every Unblock is in the audit
+the jails that ban was in. An Unblock is audited on every site the ban named. Every ban, every ban's end and every Unblock (one that found
+the address already lifted, or not blocked for this site, included) is in the audit
 log, each end in its own words: the ban ran its time, it was lifted on the host (fail2ban's `unbanip`), or
 the jail stopped or restarted (a restart blocks the addresses whose ban is still running again). A ban is
 recorded within 30 minutes even when nobody opens the list, with the time it happened. Switching the
@@ -599,6 +600,21 @@ must be given the new password, which is then shown under the row (as dots until
 running site (a stopped one from its next start), so its code reaches the database server at once. Deleting a site (on its Settings
 tab) removes its databases and their database user too; if one cannot be removed, nothing else is, and the
 site stays offline for another try. A site still being set up cannot be deleted until that finishes or fails.
+
+Putting a site online, deleting it, restoring a backup, setting or removing its own certificate and switching its
+full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
+password again after**), as the firewall and a game server's delete do.
+
+One thing at a time: while a site is being set up, updated, restored from a backup or deleted, another of those
+on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
+pressed twice removes the site once.
+
+A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
+database's password is refused while its password is being changed.
+
+Showing or resetting a database password, resetting an app administrator's password and **Unblock** are limited
+per user and per website (Settings, **Sensitive website actions per minute**, 10 by default, 0 turns it off); past
+it the panel says how many seconds to wait, and records the refusal once.
 
 ## Updates and settings
 

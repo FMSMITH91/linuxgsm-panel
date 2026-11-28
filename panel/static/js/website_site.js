@@ -422,12 +422,15 @@
     var key = WS.el('wd-cert-key');
     if (own) { body.cert = WS.el('wd-cert-pem').value; body.key = key.value; }
     key.value = '';                         // the key never stays in the page after it is sent
-    WS.say('wd-cert-msg', WS.T('Saving…'));
-    WS.post(WS.R.act(ID, 'cert'), body).then(function (d) {
-      var ok = WS.done(d, 'wd-cert-msg');
-      var notes = WS.clear(WS.el('wd-cert-notes'));
-      ((d && d.notes) || []).forEach(function (n) { notes.appendChild(WS.raw('li', 'text-warning-emphasis', n)); });
-      if (ok) { WS.el('wd-cert-pem').value = ''; WS.reload(); }
+    // A stale sign-in confirms the password in place first (the route asks for it: step_up_required).
+    WS.stepUp(function () {
+      WS.say('wd-cert-msg', WS.T('Saving…'));
+      WS.post('/websites/' + ID + '/cert', body).then(function (d) {
+        var ok = WS.done(d, 'wd-cert-msg');
+        var notes = WS.clear(WS.el('wd-cert-notes'));
+        ((d && d.notes) || []).forEach(function (n) { notes.appendChild(WS.raw('li', 'text-warning-emphasis', n)); });
+        if (ok) { WS.el('wd-cert-pem').value = ''; WS.reload(); }
+      });
     });
   };
   window.wsDomain = function (verb, domainId) {
@@ -610,7 +613,9 @@
       bodyText: WS.T(ask.body), onConfirm: function () {
         WS.stepUp(function () {
           WS.say('wb-msg', WS.T('Working…'));
-          WS.post(WS.R.act(ID, 'backups/' + verb), {name: name}).then(function (d) { if (WS.done(d, 'wb-msg')) loadBackups(); });
+          // Each address written out (not built from `verb`), so the step-up gate reads the restore's.
+          var to = verb === 'restore' ? '/websites/' + ID + '/backups/restore' : '/websites/' + ID + '/backups/delete';
+          WS.post(to, {name: name}).then(function (d) { if (WS.done(d, 'wb-msg')) loadBackups(); });
         });
       }});
   };
@@ -662,7 +667,7 @@
       bodyText: deleteText(),
       requireText: F.name, requireLabel: WS.T('Website name'), onConfirm: function () {
         WS.stepUp(function () {
-          WS.post(WS.R.act(ID, 'delete'), {confirm: F.name}).then(function (d) {
+          WS.post('/websites/' + ID + '/delete', {confirm: F.name}).then(function (d) {
             if (WS.done(d, 'wset-msg')) location.href = WS.safePath(F.listUrl) || WS.url('/');
           });
         });
