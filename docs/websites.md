@@ -414,8 +414,17 @@ How it works:
   address the visitor was refused on. **Purge cache** on a site in a folder empties the whole domain's cache
   (the other sites refill theirs on the next visit).
 - A static, PHP or Node.js site with no address yet moves into a folder when you add the folder: its own
-  server is written again (a running site restarts). A one-click app keeps the address it was installed with
-  in its own settings, so its folder is chosen when it is installed.
+  server is written again (a running site restarts).
+- A WordPress site with no address left moves to the first one you add: into a folder, out of one, or to
+  another domain. The panel backs the site up first (Backups tab), reads WordPress's current address, tries
+  wp-cli's `search-replace` of it with the new one as a dry run, then runs it for real (every link and setting,
+  serialized values included; post GUIDs are left as they are, as WordPress advises) and sets WordPress Address
+  and Site Address, then writes the site's own server for the folder. WordPress sets its cookie paths from its
+  address, so they follow. If a step fails before the rewrite nothing changes and the address is not added; if
+  the rewrite or the server fails, the backup is put back. Links to other sites on the same domain that start
+  with the old address are rewritten too, so check them after a move from a domain's root into its folder.
+- phpBB, Drupal, MyBB and Simple Machines Forum keep the address they were installed with in their own
+  settings, so their folder is chosen when they are installed.
 
 ### Your own certificate
 

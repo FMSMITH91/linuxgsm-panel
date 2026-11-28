@@ -1062,6 +1062,25 @@ def app_admin_reset(remote, site, app, user, password, email="", db_port=3306):
     return _wa.app_reset_answer(app, out)
 
 
+def wp_home(remote, site, db_port=3306):
+    """WordPress's current address (home): (True, url) or (False, sentence)."""
+    from panel.services import website_wp_move as _mv
+    ok, out = _wp_cli(remote, site, _mv.home_step(), {}, db_port)
+    if "SITE_BUILD_FAILED" in (out or ""):
+        return False, _mark(out)
+    url = _mv.home_of(out)
+    return (True, url) if ok and url else (False, FAILED)
+
+
+def wp_replace(remote, site, old, new, dry, db_port=3306):
+    """Rewrite WordPress's address `old` to `new` in its database (a dry run when `dry`): (ok, sentence)."""
+    from panel.services import website_wp_move as _mv
+    ok, out = _wp_cli(remote, site, _mv.replace_step(dry), {"old_url": old, "new_url": new}, db_port)
+    if "SITE_BUILD_FAILED" in (out or ""):
+        return False, _mark(out)
+    return (True, OK_STEP) if ok and _mv.done(out) else (False, FAILED)
+
+
 def app_db_password(remote, site, files, before, old, new):
     """Put database password `new` where `old` is in the app's settings `files` (services.website_db_password).
 

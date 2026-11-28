@@ -32,8 +32,10 @@ TWO TENANTS ON ONE DOMAIN (a confirmation, never a block)
 
 MOVING A SITE INTO OR OUT OF A FOLDER
     A static, PHP or runtime site moves when its first address goes on: its own server is written again with the
-    folder (refusal's `moves`), as its files are the operator's and need nothing else. A one-click app keeps the
-    address it was installed with in its own database and settings, so its folder is chosen at install only.
+    folder (refusal's `moves`), as its files are the operator's and need nothing else. WordPress moves the same
+    way, into a folder, out of one or to another domain, with its own address rewritten in its database after the
+    site's backup (`wp_moves`, services.website_wp_move). The other one-click apps keep the address they were
+    installed with in their own settings, so their folder is chosen at install only.
 """
 from panel.core import i18n
 from panel.core.validation import folders_overlap
@@ -120,7 +122,7 @@ def _site_refusal(site, path):
     own = {d.path or "" for d in site.domains or []}
     if own and own != {path}:
         return 409, i18n.Sentence(S_ONE_FOLDER, where=_where(sorted(own)[0]))
-    if not own and path and site.app_recipe and site.state != "creating":
+    if not own and path and site.app_recipe and site.app_recipe != "wordpress" and site.state != "creating":
         return 409, S_APP_FOLDER
     return None
 
@@ -175,6 +177,15 @@ def _held_refusal(user, site, domain, path, held, confirmed):
 def moves(site, path):
     """Whether adding an address in `path` moves an existing site into a folder: its own server is written again."""
     return bool(path) and not site.domains and site.state != "creating" and not site.app_recipe
+
+
+def wp_moves(site):
+    """Whether a site's first address moves its WordPress (into a folder, out of one, or to another address).
+
+    WordPress keeps its address in its database, so the move rewrites it there (services.website_wp_move), after
+    the site's own backup. Only an installed WordPress with no address left: a site's addresses share one folder.
+    """
+    return site.app_recipe == "wordpress" and not site.domains and site.state not in ("creating", "failed")
 
 
 def host_domains(user, site):

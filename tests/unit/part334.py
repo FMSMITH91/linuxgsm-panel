@@ -39,6 +39,10 @@
 16. "Jump to" (templates/_jump_to.html) on Settings and the Websites page: every section (and Settings' Save button)
     in page order, each link naming an element of the page; js/fold_memory.js opens the closed folds a link
     leads into (run in node).
+17. Moving a WordPress site (POST /websites/<id>/domains/add, routes/websites_wp_move, services/website_wp_move): its
+    first address moves it into a folder, out of one or to another domain: the site's backup, its address, a dry
+    run of wp-cli's search-replace, the rewrite, its server; a failure before the rewrite changes nothing, one at
+    or after it puts the backup back; the address is added only when the move succeeds.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -1206,6 +1210,137 @@ def _jump_opens_fold334():
 
 
 _SECTIONS334 += [_jump_pages334, _jump_opens_fold334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 17. Moving a WordPress site into a folder, out of one, or to another domain
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _wp_rows334():
+    """A superadmin, a host, a WordPress site with no address, a phpBB one with none, and a site holding p334.example."""
+    from panel.core.config import encrypt_secret as _enc334
+    from panel.db.models import RemoteServer as _R334, User as _U334, Website as _W334, WebsiteDomain as _D334
+    with _p9.app_context():
+        r = _R334(name="p334-wphost", host="127.0.0.1", port=22, username="u", auth_method="key", auth_credential="",
+                  is_local=True, public_ip="198.51.100.135")
+        su = _U334(username="p334-wpsuper", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+        _db334.session.add_all([r, su])
+        _db334.session.commit()
+        ids = {}
+        for name, kind, app in (("wp", "wordpress", "wordpress"), ("bb", "php", "phpbb"), ("holder", "static", "")):
+            w = _W334(remote_id=r.id, name="p334-move-" + name, kind=kind, state="running",
+                      php_version="" if kind == "static" else "8.4", proxy_secret=_enc334("p" * 40),
+                      **({"app_recipe": app} if app else {}))
+            _db334.session.add(w)
+            _db334.session.flush()
+            w.account, w.port = "ws%d" % w.id, 20950 + w.id % 40
+            ids[name] = w.id
+        _db334.session.add(_D334(website_id=ids["holder"], domain="p334move.example.org", path="", is_primary=True))
+        _db334.session.commit()
+        return su.id, ids, r.id
+
+
+def _wp_drop334(su, ids, rid):
+    from panel.db.models import AuditLog as _A334, RemoteServer as _R334, User as _U334, Website as _W334
+    from panel.db.models import WebsiteDomain as _D334
+    with _p9.app_context():
+        _A334.query.filter(_A334.website_id.in_(list(ids.values()))).delete(synchronize_session=False)
+        _D334.query.filter(_D334.website_id.in_(list(ids.values()))).delete(synchronize_session=False)
+        for model, keys in ((_W334, ids.values()), (_U334, [su]), (_R334, [rid])):
+            for i in keys:
+                row = _db334.session.get(model, i)
+                if row is not None:
+                    _db334.session.delete(row)
+        _db334.session.commit()
+
+
+def _wp_stubs334(calls, fail):
+    """The move's host side recorded in `calls`; `fail` names the step that fails ("backup", "dry", "real", "server")."""
+    from panel.ops.ssh_manager import websites as _sw334
+    from panel.routes import _shared as _shd334, databases_sites as _ds334, websites as _w334
+    from panel.routes import websites_backups as _wbk334, websites_domains as _wd334
+    from panel.services import website_backup as _wb334
+    _p9_patch(_wd334._dns, "check", lambda domain, remote: ("matching", ["198.51.100.135"], []))
+    _p9_patch(_wd334._wa, "domain_quota_refusal", lambda site: None)     # six adds on one site within the hour
+    _p9_patch(_shd334, "game_account_write_refusal", lambda *a, **k: None)
+    _p9_patch(_wbk334, "make_backup", lambda site: (calls.append("backup"), (fail != "backup", "disk full", "bk-1.tar.gz"))[1])
+    _p9_patch(_sw334, "wp_home", lambda remote, site, port=3306: (calls.append("home"), (True, "https://old.example"))[1])
+    _p9_patch(_sw334, "wp_replace", lambda remote, site, old, new, dry, port=3306: (
+        calls.append("%s %s>%s" % ("dry" if dry else "real", old, new)), (fail != ("dry" if dry else "real"), "x"))[1])
+
+    def _install(site, *a):
+        calls.append("install")
+        return (fail != "server" or calls.count("install") > 1), "x"
+    _p9_patch(_w334, "host_install", _install)
+    _p9_patch(_wb334, "restore", lambda remote, account, name: (calls.append("restore " + name), (True, ""))[1])
+    _p9_patch(_ds334, "restore_after_backup", lambda site: (calls.append("restore-db"), (True, ""))[1])
+
+
+def _wp_add334(su, sid, form, fail=None):
+    """POST .../domains/add for site `sid` with the move stood in for: (status, answer, calls, its addresses after)."""
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
+    from panel.db.models import WebsiteDomain as _D334
+    calls = []
+    _wp_stubs334(calls, fail)
+    try:
+        r = _p9_client(su).post("/websites/%d/domains/add" % sid, json=form, headers={"X-Requested-With": "XMLHttpRequest"})
+    finally:
+        _p9_restore_all()
+    with _p9.app_context():
+        rows = [d.address for d in _D334.query.filter_by(website_id=sid)]
+        _D334.query.filter_by(website_id=sid).delete()
+        _db334.session.commit()
+    return r.status_code, (r.get_json(silent=True) or {}), calls, rows
+
+
+def _wp_move_checks334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    su, ids, rid = _wp_rows334()
+    try:
+        out = _wp_add334(su, ids["wp"], {"domain": "p334wp.example.org"})
+        into = _wp_add334(su, ids["wp"], {"domain": "p334move.example.org", "folder": "blog"})
+        cases = {k: _wp_add334(su, ids["wp"], {"domain": "p334wp.example.org"}, fail=k) for k in ("backup", "dry", "real", "server")}
+        other = _wp_add334(su, ids["bb"], {"domain": "p334move.example.org", "folder": "forum"})
+    finally:
+        _wp_drop334(su, ids, rid)
+    moved = ["backup", "home", "dry https://old.example>https://p334wp.example.org", "real https://old.example>https://p334wp.example.org",
+             "install"]
+    check("wordpress move: its first address moves it (out of a folder, to another domain): the site's backup, its "
+          "current address, a dry run of the rewrite, the rewrite, then its own server; the address is kept",
+          (out[0], out[2], out[3], "now lives at https://p334wp.example.org" in (out[1].get("moved_note") or "")) ==
+          (200, moved, ["p334wp.example.org"], True), repr(out)[:600])
+    check("wordpress move: ...and into a folder of a domain another of the user's sites holds",
+          (into[0], into[2][2:4], into[3]) == (200, ["dry https://old.example>https://p334move.example.org/blog",
+                                                     "real https://old.example>https://p334move.example.org/blog"],
+                                               ["p334move.example.org/blog"]), repr(into)[:500])
+    early = {k: (cases[k][0], cases[k][2], cases[k][3]) for k in ("backup", "dry")}
+    check("wordpress move: a backup that fails, or a dry run that fails, changes nothing and the address is not added",
+          early == {"backup": (502, ["backup"], []), "dry": (502, moved[:3], [])}, repr(early))
+    late = {k: (cases[k][0], cases[k][2][-3:], cases[k][3]) for k in ("real", "server")}
+    check("wordpress move: a rewrite that fails, or a server that cannot be set up after it, puts the backup back (its "
+          "files, its databases, its server) and the address is not added",
+          late == {k: (502, ["restore bk-1.tar.gz", "restore-db", "install"], []) for k in ("real", "server")}, repr(late))
+    check("wordpress move: ...while another one-click app is still refused a folder after install (control), and "
+          "nothing reached a host", (other[0], other[2], other[3]) == (409, [], []) and len(_P9_TRIPPED) == trips,
+          repr((other[:3], _P9_TRIPPED[trips:])))
+
+
+def _wp_step_checks334():
+    from panel.services import website_wp_move as _mv334
+    dry, real = (_mv334.replace_step(d)["argv"][-1] for d in (True, False))
+    words = ("search-replace", "--all-tables-with-prefix", "--precise", "--skip-columns=guid", "/run/panel-values/OLD_URL")
+    check("wordpress move (the steps): the rewrite reads both addresses from the values folder, rewrites every table of "
+          "the site's prefix in PHP (serialized values kept whole), never a post's GUID; the dry run changes nothing and "
+          "sets no address, the real one sets home and siteurl",
+          all(w in dry and w in real for w in words) and "--dry-run" in dry and "--dry-run" not in real
+          and "option update home" in real and "option update" not in dry, repr((dry, real)))
+    reads = [_mv334.home_of(t) for t in ("x\nWPMOVE_FROM=https://a.example/blog/\n", "WPMOVE_FROM=javascript:x\n",
+                                         "WPMOVE_FROM=https://a b\n", "")]
+    check("wordpress move (the steps): WordPress's address is read from its mark only, as an http(s) address",
+          reads == ["https://a.example/blog", "", "", ""], repr(reads))
+
+
+_SECTIONS334 += [_wp_move_checks334, _wp_step_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
