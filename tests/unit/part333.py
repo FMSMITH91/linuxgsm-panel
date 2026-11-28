@@ -215,6 +215,55 @@ def _s1_step_up(st):
 _SECTIONS333.append(_s1_step_up)
 
 
+# ── 2. add a customer ─────────────────────────────────────────────────────────────────────────────
+def _locked333():
+    """Whether the panel's database write lock is held now (a second connection cannot take it at once)."""
+    con = _sql333.connect(_db333.engine.url.database, timeout=0)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        con.rollback()
+        return False
+    except _sql333.OperationalError:
+        return True
+    finally:
+        con.close()
+
+
+def _s2_customer(st):
+    site = _site333(st.remote, "p333cust")
+    real = _Inv333.__dict__["new_code"]
+    seen = {}
+
+    def probing():
+        seen.setdefault("locked", []).append(_locked333())
+        if seen.get("race"):
+            con = _sql333.connect(_db333.engine.url.database, timeout=2)
+            try:
+                con.execute('INSERT INTO "group" (name, is_customer, max_sites) VALUES (?, 0, 3)', (seen["race"],))
+                con.commit()
+            finally:
+                con.close()
+        return real.__func__()
+    try:
+        _Inv333.new_code = staticmethod(probing)
+        r = st.su.post("/websites/customers/add", json={"name": "p333a", "sites": [site.id]})
+        seen["race"] = _wa333.CUSTOMER_GROUP_PREFIX + "p333b"
+        race = st.su.post("/websites/customers/add", json={"name": "p333b", "sites": [site.id]})
+    finally:
+        _Inv333.new_code = real
+    eq("add a customer (POST /websites/customers/add): the invite code is hashed while the database's write lock is "
+       "free, and the customer is added", (seen.get("locked"), r.status_code, _p9_json(r).get("success")),
+       ([False, False], 200, True))
+    _db333.session.expire_all()
+    left = _Inv333.query.filter_by(note="customer p333b").count()
+    eq("add a customer (a name taken between the check and the write): 409 'already exists', no invite left behind, "
+       "never a 500", (race.status_code, "already exists" in (_p9_json(race).get("message") or ""), left),
+       (409, True, 0))
+
+
+_SECTIONS333.append(_s2_customer)
+
+
 # ── running ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup333():
     _db333.session.rollback()
