@@ -141,6 +141,31 @@ def _api_domains332(client, site):
     return {d.get("address") or d.get("domain"): d for d in doms}
 
 
+# ── 3. One tenant never bans another's visitors ──────────────────────────────────────────────────────
+def _s3_render(st):
+    import json
+    site = _site332(st, "p332g", enabled=True, custom_rules=json.dumps([{"type": "deny", "path": "/*"}]))
+    row = _w332.proxy_row(st.host.id)
+    row.exposure_mode, row.guard = "public", json.dumps({})
+    _db332.session.commit()
+    text = _wp332.render([site], row, {}, secret_of=lambda s: _TOKEN332)
+    block = text.split("# site %d (" % site.id)[1].split("\n}\n")[0]
+    scan = block.split("\t@lgsmscan {\n")[1].split("\t}\n")[0] if "\t@lgsmscan {\n" in block else ""
+    quiet = block.split("\t@lgsmquiet {\n")[1].split("\tlog_")[0] if "\t@lgsmquiet {\n" in block else ""
+    eq("guard (render, a site whose rule denies /*): its own rule is refused by that site alone (404) and never "
+       "tagged for the host-wide scan jail, so one tenant's rule cannot ban its visitors from every other site",
+       ("\t@deny0 path /*" in block and "\trespond @deny0 404" in block, "/*" in scan.split("\n")[0].split(),
+        "/*" in quiet.split()),
+       (True, False, False))
+    eq("guard (render): a scan path is counted only when no other site sent the browser there (Sec-Fetch-Site "
+       "cross-site or same-site are not counted); the fixed scanner paths still are",
+       ("\t\tnot header Sec-Fetch-Site cross-site" in scan, "\t\tnot header Sec-Fetch-Site same-site" in scan,
+        "/.env" in scan and "/.git/*" in scan, "\tlog_append @lgsmscan lgsm scan" in block),
+       (True, True, True, True))
+    site.enabled = False
+    _db332.session.commit()
+
+
 # ── 5. Internal markers, and only a superadmin gives a site to a customer ───────────────────────────
 def _said332(resp):
     return _p9_json(resp).get("message") or ""
@@ -232,7 +257,7 @@ with _p9.app_context():
         _seams332()
         _st332 = _rows332()
 
-        for _sec332 in (_s5_markers, _s5_customer_group,):
+        for _sec332 in (_s3_render, _s5_markers, _s5_customer_group,):
             check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332, _st332), _ran332.last)
         eq("part332: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips332:], [])
     finally:

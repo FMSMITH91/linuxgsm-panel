@@ -527,11 +527,12 @@ def _s6_render(st):
        ("\torder error first" in text, first, "client_ip_headers CF-Connecting-IP" in text),
        (True, ["\t@lgsmdeny file {", "\t\troot /etc/lgsm-web-proxy/deny", "\t\ttry_files {client_ip}", "\t}",
                "\terror @lgsmdeny 403"], True))
-    eq("guard (render): sign-in POSTs (WordPress, Drupal, MyBB, phpBB, SMF), scanner paths and the site's own denied "
-       "paths go to the security log tagged login or scan; with no access log of its own every other request is "
-       "skipped by every logger, and the security log keeps no path, query or header",
+    eq("guard (render): sign-in POSTs (WordPress, Drupal, MyBB, phpBB, SMF) and scanner paths go to the security log "
+       "tagged login or scan (the site's own denied paths are refused by that site alone, never tagged: part332); with "
+       "no access log of its own every other request is skipped by every logger, and the security log keeps no path, "
+       "query or header",
        ("\tlog_append @lgsmlogin lgsm login" in block, "\tlog_append @lgsmscan lgsm scan" in block,
-        "/private*" in block.split("@lgsmscan path ")[1].split("\n")[0], "\tlog_skip @lgsmquiet" in block,
+        "/private*" not in block.split("\t@lgsmscan {\n")[1].split("\t}")[0], "\tlog_skip @lgsmquiet" in block,
         "\t\toutput file /var/log/lgsm-web-proxy/security.log {" in block,
         all("\t\t\t%s delete" % f in block for f in ("request>uri", "request>headers", "request>remote_ip"))),
        (True, True, True, True, True, True))

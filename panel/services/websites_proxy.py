@@ -481,10 +481,6 @@ def _snippet_lines(site):
         "\t" + ln for ln in site.raw_proxy_snippet.strip("\n").split("\n")]
 
 
-def _deny_paths(site):
-    return [r["path"] for r in _rules(site) if r["type"] == "deny"]
-
-
 def _log_routing(site, guard, block, folder):
     """The lines that log a request of a site in a folder block, or define its logger in a block of its own.
 
@@ -505,8 +501,7 @@ def _site_body(site, opts, mode, token, guard, block, prefix="", folder=False):
     With the guard on (`guard`), its lines first. `prefix` is the site's folder: its rules', the guard's and the
     page cache's paths are under it.
     """
-    body = _wg.guard_lines(site.id, block, _deny_paths(site), bool(site.access_log), prefix=prefix,
-                           logger=not folder) if guard else []
+    body = _wg.guard_lines(site.id, block, bool(site.access_log), prefix=prefix, logger=not folder) if guard else []
     body += ["\tencode zstd gzip", "\trequest_body {", "\t\tmax_size %dMB" % max(1, int(site.max_body_mb or 1)), "\t}"]
     body += (_header_lines(site, opts, mode) + _rule_lines(site, prefix) + _cache_lines(site, opts, prefix)
              + _log_routing(site, guard, block, folder) + _snippet_lines(site))

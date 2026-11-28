@@ -14,8 +14,25 @@ WHAT IS WATCHED (guard_lines, in every site block while the guard is on)
               Drupal's /user/login, phpBB's ucp.php?mode=login, MyBB's member.php, SMF's index.php?action=login2).
               WordPress answers 200 to a wrong password, so attempts are counted, not failures.
       scan    a path only a scanner asks for (SCAN_PATHS: .env, .git, backups of wp-config.php, server-status,
-              phpMyAdmin...) and the site's own denied paths (its rules): the proxy refuses those anyway.
+              phpMyAdmin...), asked for by anything but a browser sent there by another site (FETCH METADATA).
     Every other request is logged only where the site's own access log is on, as before (masked).
+
+ONE TENANT NEVER BANS ANOTHER'S VISITORS (OWASP Multi-Tenant Security Cheat Sheet, "Key Risks": a noisy neighbour;
+Credential Stuffing Prevention Cheat Sheet, "IP Mitigation and Intelligence": a block must weigh its impact on
+legitimate users)
+    A ban holds for every site on the host, so nothing one site decides may feed it. A site's own denied paths (its
+    rules, which a customer writes: "/*" denies everything) are refused by that site alone (404) and never tagged:
+    they once fed the scan jail, so one customer's rule banned its visitors from every other site.
+    FETCH METADATA. A browser can be made to ask any site for any path without its user knowing: a page elsewhere
+    with three <img> tags for /.env banned its readers from the whole host. Browsers say so on every request
+    (Sec-Fetch-Site: cross-site, or same-site from a sibling subdomain; OWASP Cross-Site Request Forgery Prevention
+    Cheat Sheet, "Fetch Metadata headers": sent by every major browser since 2023); a scanner sends no such header,
+    and a request without it is still counted (the safe side for the jail). A scan path
+    asked for with either is refused as before but not counted (written untagged, as a banned visitor's refused
+    request is, so no jail counts it). A scanner that adds the header to escape the ban gains nothing: the path is
+    refused all the same. The sign-in jail keeps counting every attempt whatever its headers say: a header an
+    attacker can set must never let a password guesser past the throttle (OWASP Authentication Cheat Sheet,
+    "Login Throttling").
 
 THE BAN
     fail2ban (two jails, lgsm-web-login and lgsm-web-scan, written by the root helper from guard_doc) counts the
@@ -244,16 +261,21 @@ def _under(prefix, paths):
     return " ".join(prefix + p if p.startswith("/") else p for p in paths)
 
 
-def _watch_matchers(deny_paths, prefix=""):
+# The values of Sec-Fetch-Site a browser sends for a request another site made it send (FETCH METADATA).
+CROSS_SITE = ("cross-site", "same-site")
+
+
+def _watch_matchers(prefix=""):
     lines = ["\t@lgsmlogin {", "\t\tmethod POST", "\t\tpath %s" % _under(prefix, LOGIN_PATHS), "\t}"]
     for i, (path, query) in enumerate(LOGIN_QUERIES):
         lines += ["\t@lgsmlogin%d {" % i, "\t\tmethod POST", "\t\tpath %s" % _under(prefix, [path]),
                   "\t\tquery %s" % query, "\t}"]
-    lines.append("\t@lgsmscan path %s" % _under(prefix, list(SCAN_PATHS) + list(deny_paths)))
-    return lines
+    lines += ["\t@lgsmscan {", "\t\tpath %s" % _under(prefix, SCAN_PATHS)]
+    lines += ["\t\tnot header Sec-Fetch-Site %s" % value for value in CROSS_SITE]
+    return lines + ["\t}"]
 
 
-def _quiet_matcher(deny_paths, access, prefix=""):
+def _quiet_matcher(access, prefix=""):
     """Every request the guard does not watch: kept out of the security log the block's names map to.
 
     With the site's access log off it is skipped by every logger; on (`access`, its logger's name), it is written by
@@ -263,11 +285,11 @@ def _quiet_matcher(deny_paths, access, prefix=""):
     for path, query in LOGIN_QUERIES:
         lines += ["\t\tnot {", "\t\t\tmethod POST", "\t\t\tpath %s" % _under(prefix, [path]), "\t\t\tquery %s" % query,
                   "\t\t}"]
-    return lines + ["\t\tnot path %s" % _under(prefix, list(SCAN_PATHS) + list(deny_paths)), "\t}",
+    return lines + ["\t\tnot path %s" % _under(prefix, SCAN_PATHS), "\t}",
                     "\tlog_name @lgsmquiet %s" % access if access else "\tlog_skip @lgsmquiet"]
 
 
-def guard_lines(site_id, block, deny_paths, access_log, prefix="", logger=True):
+def guard_lines(site_id, block, access_log, prefix="", logger=True):
     """A site block's guard: the deny list's 403, the watched requests to the security log, tagged.
 
     `block` numbers the site's blocks (one per certificate source, and one per domain it has a folder of), so each
@@ -281,12 +303,12 @@ def guard_lines(site_id, block, deny_paths, access_log, prefix="", logger=True):
     sec = "lgsmsec%d_%d" % (site_id, block)
     names = sec + (" " + access_name(site_id, block) if access_log else "")
     lines = ["\t@lgsmdeny file {", "\t\troot %s" % DENY_DIR, "\t\ttry_files {client_ip}", "\t}", "\terror @lgsmdeny 403"]
-    lines += _watch_matchers(deny_paths, prefix)
+    lines += _watch_matchers(prefix)
     for matcher, tag in (("lgsmlogin", "login"), ("lgsmlogin0", "login"), ("lgsmlogin1", "login"), ("lgsmscan", "scan")):
         lines += ["\tlog_name @%s %s" % (matcher, names), "\tlog_append @%s lgsm %s" % (matcher, tag)]
         if prefix:
             lines.append("\tlog_append @%s lgsm_folder %s" % (matcher, prefix))
-    lines += _quiet_matcher(deny_paths, access_name(site_id, block) if access_log else None, prefix)
+    lines += _quiet_matcher(access_name(site_id, block) if access_log else None, prefix)
     return lines + (security_log(sec) if logger else [])
 
 

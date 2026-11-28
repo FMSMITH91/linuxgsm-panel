@@ -236,8 +236,13 @@ What is counted, per address:
   `member.php`, SMF's `index.php?action=login2`). WordPress answers 200 to a wrong password, so attempts
   are counted, not failures: 10 in 10 minutes by default.
 - **Scanner requests**: paths nobody but a scanner asks for (`.env`, `.git`, backups of `wp-config.php`,
-  `server-status`, phpMyAdmin and the like) and the site's own **Block a path** rules: 3 in 10 minutes by
-  default.
+  `server-status`, phpMyAdmin and the like): 3 in 10 minutes by default. A request a browser was sent by
+  another website (it says so in its `Sec-Fetch-Site` header) is refused as before but not counted, so a page
+  elsewhere with a few hidden images cannot get its readers blocked from every site on the host.
+
+A site's own **Block a path** rules are refused by that site alone and never counted: a ban holds for every
+site on the host, so one customer's rule (blocking `/*`, say) must not block visitors from everyone else's
+sites.
 
 Only those requests are written to the web proxy's security log (`/var/log/lgsm-web-proxy/security.log`,
 readable by root alone, kept two days), and only the time, the visitor's address, the method, the site's
