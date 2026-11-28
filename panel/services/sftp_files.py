@@ -660,10 +660,7 @@ class WriteHandle(_Handle):
             return why
         try:
             if why is None:
-                if self.info["existed"] and "mode" in self.info.get("old", {}):
-                    self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
-                # An exclusive create never replaces: RENAME fails when the name exists by now.
-                (self.backend.rename if self.info.get("exclusive") else self.backend.replace)(staged, self.info["real"])
+                self._place(staged)
                 return None
         except bk.BackendError as exc:
             # An exclusive create is always a new name (_open_flags_check), so its rename fails when
@@ -674,6 +671,15 @@ class WriteHandle(_Handle):
         except bk.BackendError:
             bk._log.debug("could not remove a staged upload", exc_info=True)
         return why
+
+    def _place(self, staged):
+        """Give the staged copy the old file's mode and rename it to the file's name. Raises BackendError.
+
+        An exclusive create never replaces: RENAME fails when the name exists by now.
+        """
+        if self.info["existed"] and "mode" in self.info.get("old", {}):
+            self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
+        (self.backend.rename if self.info.get("exclusive") else self.backend.replace)(staged, self.info["real"])
 
     def _write_stage(self):
         """Write a staged LinuxGSM config whole, unless it switches logtimestamp on. -> why not, or None.
