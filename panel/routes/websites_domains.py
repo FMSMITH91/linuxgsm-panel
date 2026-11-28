@@ -313,6 +313,7 @@ def _confirmed(form):
 
 def _added_detail(row, confirmed):
     """The audit row of an added address; one shared with another tenant says it was confirmed."""
+    # nosemgrep: python.flask.security.audit.directly-returned-format-string.directly-returned-format-string -- audit-log text for a helper, not a view
     return "added domain %s%s" % (row.address, " (confirmed: shared with another tenant's website)" if confirmed else "")
 
 
