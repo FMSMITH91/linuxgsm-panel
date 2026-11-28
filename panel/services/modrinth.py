@@ -26,12 +26,15 @@ import urllib.parse
 import urllib.request
 
 from panel.core import outside_services as _outside
+from panel.core.http_read import read_capped
 
 API = "https://api.modrinth.com/v2"
 _MDR_API_HOST = "api.modrinth.com"
 _MDR_CDN_HOSTS = frozenset({"cdn.modrinth.com"})
 _MDR_TIMEOUT = 15
 _MDR_FILE_TIMEOUT = 60
+# A whole download's deadline, in read timeouts: 150 s for an API answer (2 MB at most), 600 s for a file (50 MB).
+_MDR_DEADLINE_READS = 10
 _MDR_API_CAP = 2 * 1024 * 1024
 # The file browser's upload limit: a plugin is put on the server as an uploaded jar would be.
 FILE_CAP = 50 * 1024 * 1024
@@ -100,7 +103,7 @@ def _mdr_http_get(url, cap, hosts, timeout=_MDR_TIMEOUT):
         with opener.open(req, timeout=timeout) as resp:  # nosec B310 - https Modrinth hosts only, checked above
             if getattr(resp, "status", 200) != 200:
                 return None, "HTTP %s" % resp.status
-            body = resp.read(cap + 1)
+            body = read_capped(resp, cap, timeout * _MDR_DEADLINE_READS)
     except Exception as e:  # noqa: BLE001 - every failure is "Modrinth could not be reached"
         return None, e.__class__.__name__
     if len(body) > cap:

@@ -5,6 +5,8 @@
    cut-short copy saved; a command that exited without reading its stdin still answers with its own status. The
    file write itself (files._write_one_shot, run by bash over this part's own tree) renames its staged copy only
    when it holds every byte sent: a stdin cut short at a 4-character boundary leaves the file as it was.
+2. The outside downloads (services/geoip._get, services/modrinth._mdr_http_get) end at an overall deadline: a
+   server trickling a byte inside every read timeout no longer holds the worker for as long as it likes.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -147,6 +149,81 @@ def _bytes_checks334():
 
 
 _SECTIONS334 += [_stdin_checks334, _bytes_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 2. the outside downloads end at a deadline (geoip._get, modrinth._mdr_http_get)
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+class _Clock334:
+    """time for core/http_read: each read the slow server answers moves it on 100 s."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+class _Resp334:
+    """A 200 answer: `body` whole, or one byte per read for ever (`slow`), the clock moved on each read."""
+
+    status = 200
+
+    def __init__(self, body, slow, clock):
+        self.body, self.slow, self.clock = body, slow, clock
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+    def read(self, n=-1):
+        if self.slow:
+            self.clock.now += 100
+            return b"x"
+        out, self.body = (self.body, b"") if n is None or n < 0 else (self.body[:n], self.body[n:])
+        return out
+
+
+def _opener334(resp):
+    return _NS334(open=lambda req, timeout=None: resp)
+
+
+def _download334(module, get, slow):
+    """`get`'s answer over a stand-in opener and clock: (body or None, why)."""
+    import urllib.error as _ue334
+    import urllib.parse as _up334
+    import urllib.request as _ur334
+    from panel.core import http_read as _hr334, outside_services as _out334
+    clock = _Clock334()
+    resp = _Resp334(b"the whole body", slow, clock)
+    req = _NS334(Request=_ur334.Request, HTTPRedirectHandler=_ur334.HTTPRedirectHandler,
+                 build_opener=lambda *a: _opener334(resp))
+    _p9_patch(module, "urllib", _NS334(request=req, parse=_up334, error=_ue334))
+    _p9_patch(_hr334, "time", clock)
+    _p9_patch(_out334, "enabled", lambda *_a: True)
+    try:
+        return get()
+    finally:
+        _p9_restore_all()
+
+
+def _deadline_checks334():
+    from panel.services import geoip as _geo334, modrinth as _mr334
+    gets = {"geoip": (_geo334, lambda: _geo334._get("https://db-ip.com/db/download/ip-to-country-lite", 1 << 20)),
+            "modrinth": (_mr334, lambda: _mr334._mdr_http_get(_mr334.API + "/search", 1 << 20,
+                                                               frozenset({"api.modrinth.com"})))}
+    slow = {k: _download334(m, g, True) for k, (m, g) in gets.items()}
+    check("downloads: a server that trickles a byte per read (each inside the read timeout) is cut off at the "
+          "download's deadline — the country database and Modrinth both",
+          slow == {"geoip": (None, "DownloadTooSlow"), "modrinth": (None, "DownloadTooSlow")}, repr(slow))
+    whole = {k: _download334(m, g, False) for k, (m, g) in gets.items()}
+    check("downloads: ...while an answer that arrives whole is read as before (control)",
+          whole == {"geoip": (b"the whole body", None), "modrinth": (b"the whole body", None)}, repr(whole))
+
+
+_SECTIONS334 += [_deadline_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

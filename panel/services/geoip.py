@@ -43,6 +43,7 @@ import urllib.request
 
 from panel import REPO_ROOT as _ROOT
 from panel.core import outside_services as _outside
+from panel.core.http_read import read_capped
 from panel.services import public_https as _https
 
 PAGE = "https://db-ip.com/db/download/ip-to-country-lite"
@@ -56,6 +57,8 @@ PAGE_CAP = 2 * 1024 * 1024
 GZ_CAP = 64 * 1024 * 1024
 UNPACKED_CAP = 256 * 1024 * 1024
 TIMEOUT = 60
+# The whole download's deadline (the page, or the 64 MB file at most), past each read's TIMEOUT.
+DEADLINE = 900
 _UA = "linuxgsm-panel (B3 country database)"
 # Every MaxMind DB file ends its data section with this marker before the metadata (MaxMind DB spec 2.0).
 MMDB_MARKER = b"\xab\xcd\xefMaxMind.com"
@@ -103,7 +106,7 @@ def _get(url, cap):
         with opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310 - https on HOSTS only, checked above
             if getattr(resp, "status", 200) != 200:
                 return None, "HTTP %s" % resp.status
-            body = resp.read(cap + 1)
+            body = read_capped(resp, cap, DEADLINE)
     except Exception as e:  # noqa: BLE001 - every failure is "could not be downloaded"
         return None, e.__class__.__name__
     if len(body) > cap:
