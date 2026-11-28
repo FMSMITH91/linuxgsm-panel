@@ -717,8 +717,10 @@ PORTS_MOVED = ("The host's firewall changed while the websites' rules were being
                "there. Try again.")
 # A port item of a ufw rule's port column: one port, or a lo:hi range (several are comma-separated).
 _PORT_ITEM_RE = re.compile(r"^\s*(\d{1,5})(?::(\d{1,5}))?\s*\Z")
-# How many times a delete may meet a rule that moved (a `ufw` typed on the host) before ports_apply gives up.
+# How many times a delete may meet a rule that moved (a `ufw` typed on the host) before ports_apply gives up, and
+# how many deletes one apply makes at most (an allow list's networks, each for two ports in up to two families).
 _MOVED_TRIES = 3
+_DELETE_BOUND = 1024
 
 
 def _src_key(text):
@@ -836,19 +838,22 @@ def ports_apply(remote, proxy, enabled):
         from panel.core import i18n
         return False, i18n.Sentence(PORT_HELD, port=clash[0])
     with _core.ufw_lock(remote):
-        out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
-        if rc != 0:
-            return False, FAILED
-        from panel.ops.ssh_manager import firewall as _fw
-        if not _fw._ufw_is_active(out):
-            # An inactive ufw lists none of its stored rules: nothing here can be seen, so nothing is added (blind,
-            # an add could replace a stored rule) or said to be closed (the stored allows apply again when it is on).
-            return True, UFW_OFF
-        notes = _ports_add(remote, out, want, held)
-        if notes is None:
-            return False, FAILED
-        notes += _ports_delete(remote, want, held)
-    return _ports_said(notes, proxied)
+        notes = _ports_locked(remote, want, held)
+    return notes if isinstance(notes, tuple) else _ports_said(notes, proxied)
+
+
+def _ports_locked(remote, want, held):
+    """ports_apply's read and writes, the host's ufw lock held: the notes to say, or (ok, sentence) when it stopped."""
+    out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
+    if rc != 0:
+        return False, FAILED
+    from panel.ops.ssh_manager import firewall as _fw
+    if not _fw._ufw_is_active(out):
+        # An inactive ufw lists none of its stored rules: nothing here can be seen, so nothing is added (blind,
+        # an add could replace a stored rule) or said to be closed (the stored allows apply again when it is on).
+        return True, UFW_OFF
+    notes = _ports_add(remote, out, want, held)
+    return (False, FAILED) if notes is None else notes + _ports_delete(remote, want, held)
 
 
 def _ports_add(remote, out, want, held):
@@ -858,19 +863,27 @@ def _ports_add(remote, out, want, held):
     have = {_own_key(g) for g in groups if _is_own(g)}
     notes, refused = [], set()
     for key in sorted(want, key=lambda k: (int(k[1]), k[0])):
-        if key in have:
-            continue
-        if key[1] in held:
-            refused.add(key[1])
-            continue
-        deciders = [g for g in groups if _decides(g, key)]
-        if deciders:
-            notes.append(i18n.Sentence(PORT_LEFT, port=key[1], rules="; ".join(_rule_text(g) for g in deciders)))
-            continue
-        verb, args = _add_verb(want[key], key[1])
-        if _core.run_privileged(remote, verb, args, timeout=60)[2] != 0:
+        got = None if key in have else _port_add_one(remote, groups, key, want[key], held)
+        if got is False:
             return None
+        if got == "held":
+            refused.add(key[1])
+        elif got:
+            notes.append(got)
     return [i18n.Sentence(PORT_HELD, port=p) for p in sorted(refused, key=int)] + notes
+
+
+def _port_add_one(remote, groups, key, src, held):
+    """One wanted (source, port) the websites have no rule for: "held", the note naming the rules deciding it,
+    None once added, or False when the add failed."""
+    from panel.core import i18n
+    if key[1] in held:
+        return "held"
+    deciders = [g for g in groups if _decides(g, key)]
+    if deciders:
+        return i18n.Sentence(PORT_LEFT, port=key[1], rules="; ".join(_rule_text(g) for g in deciders))
+    verb, args = _add_verb(src, key[1])
+    return None if _core.run_privileged(remote, verb, args, timeout=60)[2] == 0 else False
 
 
 def _ports_delete(remote, want, held):
@@ -881,24 +894,40 @@ def _ports_delete(remote, want, held):
     """
     from panel.core import i18n
     kept, moved = set(), 0
-    while moved < _MOVED_TRIES:
-        out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
-        if rc != 0:
-            return [FAILED]
-        rules, groups = _ufw_groups(out)
-        gone = [(n, g) for g in groups if _is_own(g) and _own_key(g) not in want for n in g["nums"]]
-        kept |= {g["port_num"] for _n, g in gone if g["port_num"] in held}
-        gone = [(n, g) for n, g in gone if g["port_num"] not in held]
-        if not gone:
+    for _ in range(_DELETE_BOUND):
+        step, ports = _delete_next(remote, want, held)
+        kept |= ports
+        if step in ("done", "failed"):
+            return [FAILED] if step == "failed" else [i18n.Sentence(PORT_HELD_KEPT, port=p)
+                                                      for p in sorted(kept, key=int)]
+        moved += step == "moved"
+        if moved >= _MOVED_TRIES:
             break
-        n, _g = max(gone, key=lambda ng: ng[0])
-        text = next(" ".join(r["detail"].split()) for r in rules if r["num"] == str(n))
-        rc = _delete_num_if(remote, n, text)
-        if rc != 0:
-            moved += 1
-    else:
-        return [PORTS_MOVED]
-    return [i18n.Sentence(PORT_HELD_KEPT, port=p) for p in sorted(kept, key=int)]
+    return [PORTS_MOVED]
+
+
+def _delete_next(remote, want, held):
+    """Read the rules and delete the highest-numbered labelled one the mode no longer wants -> (step, held ports kept).
+
+    The step: "done" (none left), "failed" (the read failed), "deleted", or "moved" (it changed on the host).
+    """
+    out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
+    if rc != 0:
+        return "failed", set()
+    rules, groups = _ufw_groups(out)
+    nums, kept = _unwanted(groups, want, held)
+    if not nums:
+        return "done", kept
+    n = max(nums)
+    text = next(" ".join(r["detail"].split()) for r in rules if r["num"] == str(n))
+    return ("deleted" if _delete_num_if(remote, n, text) == 0 else "moved"), kept
+
+
+def _unwanted(groups, want, held):
+    """(rule numbers of the websites' own rules the mode no longer wants, off a held port; the held ports kept)."""
+    gone = [g for g in groups if _is_own(g) and _own_key(g) not in want]
+    kept = {g["port_num"] for g in gone if g["port_num"] in held}
+    return [n for g in gone if g["port_num"] not in held for n in g["nums"]], kept
 
 
 def _delete_num_if(remote, n, text):
@@ -913,12 +942,17 @@ def _delete_num_if(remote, n, text):
 def _ports_said(notes, proxied):
     """ports_apply's answer once its writes are done: OK_PORTS, or that with what was left and why."""
     from panel.core import i18n
-    if FAILED in notes or PORTS_MOVED in notes:
-        return False, next(n for n in notes if n in (FAILED, PORTS_MOVED))
-    held = [n for n in notes if getattr(n, "template", None) in (PORT_HELD, PORT_HELD_KEPT)]
-    if proxied and held:
-        notes = [PORTS_PROXIED] + [n for n in notes if n not in held]
+    stopped = next((n for n in notes if n in (FAILED, PORTS_MOVED)), None)
+    if stopped is not None:
+        return False, stopped
+    notes = _proxied_notes(notes) if proxied else notes
     return True, (i18n.Sentences(OK_PORTS, *notes) if notes else OK_PORTS)
+
+
+def _proxied_notes(notes):
+    """Behind a reverse proxy, one PORTS_PROXIED in place of the per-port notes of the ports left alone."""
+    held = [n for n in notes if getattr(n, "template", None) in (PORT_HELD, PORT_HELD_KEPT)]
+    return [PORTS_PROXIED] + [n for n in notes if n not in held] if held else notes
 
 
 def _tunnel_ids(remote):

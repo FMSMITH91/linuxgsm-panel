@@ -40,6 +40,7 @@ from panel.ops.ssh_manager import firewall as _fw337
 from panel.ops.ssh_manager import ufweval as _ue337
 from panel.ops.ssh_manager import hosts as _hosts337
 from panel.ops.ssh_manager import websites as _sw337
+from panel.routes import remote_bootstrap as _rb337
 from panel.routes import remote_security as _rs337
 from panel.routes import websites as _w337
 from panel.routes import websites_domains as _wd337
@@ -130,7 +131,7 @@ class _Ufw337:
         return (str(net.network_address) if net.num_addresses == 1 else str(net)), net.version == 6
 
     def _set(self, to, action, src, comment, fams):
-        """ufw's set_rule: skip an identical rule, REPLACE one differing only in action or comment, else append."""
+        """Model ufw's set_rule: skip an identical rule, REPLACE one differing only in action or comment, else append."""
         for v6 in fams:
             same = [r for r in self.rules if (r["to"], r["src"], r["v6"]) == (to, src, v6)]
             if same:
@@ -254,7 +255,7 @@ def _route337(st, ufw, busy):
     _p9_patch(_wd337, "check_all", lambda site: None)
     _p9_patch(_sw337, "proxy_stop", lambda *a, **k: (True, _sw337.OK_PROXY_STOPPED))
     _p9_patch(_sw337, "proxy_status", lambda *a, **k: (True, ""))
-    said = _sw337.PORT_BUSY.format(port=443, address="0.0.0.0", program="caddy")
+    said = _sw337.PORT_BUSY.format(port=443, address="203.0.113.37", program="caddy")
     _p9_patch(_sw337, "proxy_apply", lambda *a, **k: (False, said) if busy else (True, _sw337.OK_APPLIED))
     r = _Client337(st.su.id).post("/websites/%d/enable" % st.site.id)
     _db337.session.expire_all()
@@ -470,8 +471,8 @@ def _bootstrap337(ufw, public_ssh=False, refusal=None, session=True):
     _p9_patch(_fw337, "_fwa_rule_groups", lambda s, st=None: _groups337(ufw))
     _p9_patch(_fw337, "_fwa_policy_refusal", lambda *a, **k: refusal)
     return _hosts337.remote_bootstrap_vps(_NS337(id=9337, host="203.0.113.37", auth_method="key", port=22),
-                                          set_timezone="", install_lgsm_deps=False, install_fail2ban=False,
-                                          do_reboot=False, public_ssh=public_ssh)
+                                          set_timezone="", enable_ufw="public" if public_ssh else True,
+                                          install_lgsm_deps=False, install_fail2ban=False, do_reboot=False)
 
 
 def _public337(ufw, port="22/tcp"):
@@ -494,6 +495,20 @@ def _s4_bootstrap(_st):
     _bootstrap337(ufw, public_ssh=True)
     eq("bootstrap G2: ...and public SSH (rate limited) is added only where the operator chose it",
        _public337(ufw), [(False, "LIMIT"), (True, "LIMIT")])
+
+
+def _s4_route(st):
+    seen = []
+    _p9_patch(_rb337, "_begin_bootstrap", lambda app, rid, opts, uid: (seen.append(dict(opts)), (True, ""))[1])
+    _p9_patch(_rb337, "log_action", lambda *a, **k: None)
+    url = "/api/remote/%d/bootstrap" % st.host.id
+    replies = [_Client337(st.su.id).post(url, json=body).status_code for body in (
+        {"enable_ufw": True}, {"enable_ufw": True, "public_ssh": True}, {"enable_ufw": False, "public_ssh": True},
+        {"public_ssh": "yes"})]
+    eq("bootstrap G2 (route): public SSH is off unless asked; asked, the job gets enable_ufw 'public' (UFW off stays "
+       "off), and a public_ssh that is not a JSON boolean is a 400",
+       (replies, [o.get("enable_ufw") for o in seen], ["public_ssh" in o for o in seen]),
+       ([200, 200, 200, 400], [True, "public", False], [False, False, False]))
 
 
 def _s4_guard(_st):
@@ -543,7 +558,7 @@ with _p9.app_context():
         _p9_arm(who="part337")
         _st337 = _state337()
         for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off,
-                         _s2_limit, _s3_move, _s4_bootstrap, _s4_guard):
+                         _s2_limit, _s3_move, _s4_bootstrap, _s4_route, _s4_guard):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])

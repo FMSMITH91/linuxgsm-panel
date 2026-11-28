@@ -356,14 +356,9 @@ def _r6g_open_like(server, port, like, tailnet, cmt):
     The caller holds the host's ufw lock.
     """
     st = _r6g_rule_read(server)
-    if st.get("unreachable"):
-        return False, i18n.Sentence("Couldn't read the firewall, so port {port} was not opened.", port=port), False
-    if not st.get("installed") or not st.get("enabled"):
-        return True, i18n.Sentence("Firewall: UFW is not on, so no rule was added for {port}. Add one before turning "
-                                   "UFW on.", port=port), False
-    if tailnet:
-        return True, i18n.Sentence("Firewall: port {port} kept tailnet-only, as the panel is served over Tailscale: no "
-                                   "public rule was added.", port=port), False
+    stop = _r6g_open_stop(st, port, tailnet)
+    if stop is not None:
+        return stop
     groups = st.get("groups") or []
     fams = ["IPv4"] + (["IPv6"] if any("IPv6" in (g.get("families") or ()) for g in groups) else [])
     public = [f for f in fams if _r6g_open_to_all(groups, like, [f])]
@@ -375,6 +370,19 @@ def _r6g_open_like(server, port, like, tailnet, cmt):
                                     "{port} needs. Add the same rule for port {port}/tcp first.",
                                     cur=like, port=port), False
     return _r6g_open_families(server, groups, port, public, cmt)
+
+
+def _r6g_open_stop(st, port, tailnet):
+    """_r6g_open_like's answer before any rule is read for it (`st`: _r6g_rule_read's), or None to go on."""
+    if st.get("unreachable"):
+        return False, i18n.Sentence("Couldn't read the firewall, so port {port} was not opened.", port=port), False
+    if not st.get("installed") or not st.get("enabled"):
+        return True, i18n.Sentence("Firewall: UFW is not on, so no rule was added for {port}. Add one before turning "
+                                   "UFW on.", port=port), False
+    if tailnet:
+        return True, i18n.Sentence("Firewall: port {port} kept tailnet-only, as the panel is served over Tailscale: no "
+                                   "public rule was added.", port=port), False
+    return None
 
 
 def _r6g_rule_read(server):
@@ -2697,7 +2705,7 @@ def _r11a_step_failed(note, not_done, res, what):
 
 def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lgsm_deps=True,
                            username="", install_fail2ban=True, do_reboot=True,
-                           progress=None, public_ssh=False):
+                           progress=None):
     """One-shot bootstrap of a fresh Ubuntu VPS.
 
     Runs: system updates → essential packages → timezone → UFW firewall →
@@ -2709,8 +2717,8 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     A caller that knows a game server it manages here was last seen online passes do_reboot=False:
     the reboot step then only reports a pending reboot, whatever the process probe says.
 
-    `public_ssh`: the operator chose to let SSH in from anywhere (rate limited). Without it no public SSH
-    rule is added where SSH is not open to everyone already (_r6g_bootstrap_ufw).
+    `enable_ufw` "public": as True, and the operator chose to let SSH in from anywhere (rate limited). Without
+    it no public SSH rule is added where SSH is not open to everyone already (_r6g_bootstrap_ufw).
 
     Returns (success, message, log).
     """
@@ -2843,6 +2851,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     # closed port — and its fail2ban jail banned on a port nothing listened on.
     ssh_ports = _bootstrap_ssh_ports(server) if (enable_ufw or install_fail2ban) else []
     if enable_ufw:
+        public_ssh = enable_ufw == "public"
         emit(i18n.Sentence("Configuring UFW firewall (deny incoming, rate-limit SSH on port {ports})",
                            ports=", ".join(ssh_ports)) if public_ssh else
              i18n.Sentence("Configuring UFW firewall (deny incoming; SSH on port {ports} kept to the way it is "
@@ -6104,8 +6113,27 @@ def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
         why = why or firewall._FWA_UNREAD
         note(i18n.Sentence("NOT DONE: {why} UFW was left as it was.", why=why))
         return why, ""
+    limit = ssh_ports if public_ssh else _r6g_public_ssh_ports(groups, ssh_ports, st)
+    why = _r6g_bootstrap_limits(server, limit, note)
+    if why:
+        return why, ""
+    kept = [p for p in ssh_ports if p not in limit]
+    if kept:
+        note(i18n.Sentence("SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached "
+                           "(the tailnet, one source or one interface): no public rule was added.",
+                           ports=", ".join(kept)))
+        _r6g_session_rule(server, groups, kept, note)
+    return _r6g_bootstrap_switch(server, note)
+
+
+def _r6g_public_ssh_ports(groups, ssh_ports, st):
+    """The SSH ports every family lets everyone into now (IPv6 counted unless ufw's settings say IPV6=no)."""
     fams = ["IPv4"] + (["IPv6"] if st.get("ipv6") is not False else [])
-    limit = [p for p in ssh_ports if public_ssh or _r6g_open_to_all(groups, p, fams)]
+    return [p for p in ssh_ports if _r6g_open_to_all(groups, p, fams)]
+
+
+def _r6g_bootstrap_limits(server, limit, note):
+    """Rate limit each SSH port of `limit`, then drop what shadows 22's limit: None, or why one limit failed."""
     for port in limit:
         out, err, rc = _core.run_privileged(server, "ufw-limit-port", ["%s/tcp" % port], timeout=15)
         if rc != 0:
@@ -6115,19 +6143,13 @@ def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
                                 why=(err or out or "exit %s" % rc).replace("\n", " ").strip()[:160])
             note(i18n.Sentence("NOT DONE: {why}. UFW was left as it was — turning it on without a rule "
                                "letting SSH in would lock this host out.", why=why))
-            return why, ""
+            return why
     # `ufw allow OpenSSH` / a bare `ufw allow 22` is not the `22/tcp` rule above to ufw, so the limit is
     # appended after it and never reached: removed now that the limit is in place, only when 22 was limited.
     if "22" in limit:
         for verb, args in _SSH22_SHADOWING:
             _core.run_privileged(server, verb, args, timeout=15)
-    kept = [p for p in ssh_ports if p not in limit]
-    if kept:
-        note(i18n.Sentence("SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached "
-                           "(the tailnet, one source or one interface): no public rule was added.",
-                           ports=", ".join(kept)))
-        _r6g_session_rule(server, groups, kept, note)
-    return _r6g_bootstrap_switch(server, note)
+    return None
 
 
 def _r6g_session_rule(server, groups, kept, note):

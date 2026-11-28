@@ -55,6 +55,9 @@ def register(app):
             return jsonify({"success": False,
                             "message": i18n.tr("These options must be true or false: {names}.",
                                                names=", ".join(_sent))}), 400
+        # Public SSH rides on enable_ufw ("public", recorded so in the audit row): the bootstrap takes no other key.
+        if opts.pop("public_ssh") and opts["enable_ufw"]:
+            opts["enable_ufw"] = "public"
         # Refused HERE as well as in the worker: the worker's refusal came after the kick-off
         # audit row below, which then recorded whatever timezone and account text was posted.
         bad = _sm._bsval_refusal(opts["set_timezone"], opts["username"])
