@@ -22,6 +22,8 @@
 8. A root file written where there is no helper (security/privileged.remote_write_command, and the content cron's)
    goes to a temp beside it and is renamed into place: a write cut off part-way leaves the file as it was.
 9. The panel's own host's CPU% (system_ops._local_cpu_percent) counts I/O wait as busy, as every remote sampler does.
+10. Root's crontab write (the helper's root-crontab-write, and the remote rendering) holds one flock on cron's spool
+    folder across its hash check and its install.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -651,6 +653,74 @@ def _cpu_checks334():
 
 
 _SECTIONS334 += [_cpu_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 10. Root's crontab: the hash check and the install hold one lock
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _helper_cron_order334():
+    """The helper's do_root_crontab_write with cron stood in for: the order of lock, read, install and unlock."""
+    from unit.part01 import _R20dOver
+    h = _helper334()
+    spool = _tempfile334.mkdtemp(prefix="p334-spool-", dir=_TMP334)
+    order, lockfds = [], set()
+    h.ROOT_CRON_SPOOL = spool
+    real_close = h.os.close
+
+    def _flock(fd, op):
+        lockfds.add(fd)
+        order.append("lock")
+
+    def _close(fd):
+        if fd in lockfds:
+            order.append("unlock")
+        return real_close(fd)
+
+    def _run(argv, **k):
+        order.append("install" if argv[-1] == "-" else "read")
+        return _NS334(returncode=0, stdout=b"" if argv[-1] == "-" else b"# old\n", stderr=b"")
+    h.fcntl = _R20dOver(h.fcntl, flock=_flock)
+    h.os = _R20dOver(h.os, close=_close)
+    h.subprocess = _R20dOver(h.subprocess, run=_run)
+    h.resolve = lambda prog: "/usr/bin/" + prog
+    import hashlib as _hl334
+    rc = h.do_root_crontab_write([_hl334.sha256(b"# old\n").hexdigest()], "# new\n")
+    return rc, order
+
+
+def _remote_cron_order334():
+    """The remote rendering run by bash, with crontab and flock stood in for: the order they ran in."""
+    import hashlib as _hl334
+    from panel.security import privileged as _priv334
+    d = _tempfile334.mkdtemp(prefix="p334-rcron-", dir=_TMP334)
+    spool, fake, log = os.path.join(d, "spool"), os.path.join(d, "bin"), os.path.join(d, "log")
+    os.makedirs(spool)
+    os.makedirs(fake)
+    progs = {"crontab": '[ "$3" = "-l" ] && { echo read >> "%s"; echo "# old"; exit 0; }; cat > /dev/null; '
+                        'echo install >> "%s"' % (log, log),
+             "flock": 'echo lock >> "%s"' % log}
+    for name, body in progs.items():
+        with open(os.path.join(fake, name), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(fake, name), 0o755)  # nosec B103 - this part's own stand-in programs
+    cmd = _priv334.remote_root_crontab_write_command("# new\n", _hl334.sha256(b"# old\n").hexdigest())
+    r = _sp334.run(["/bin/bash", "-c", cmd.replace("/var/spool/cron", spool)], capture_output=True,  # nosec B603
+                   timeout=30, env={"PATH": fake + ":/usr/bin:/bin", "LC_ALL": "C"})
+    with open(log, encoding="utf-8") as fh:
+        return r.returncode, fh.read().split()
+
+
+def _cron_lock_checks334():
+    helper = _helper_cron_order334()
+    check("root crontab (helper): the hash check and the install run under one exclusive lock (two writes at once "
+          "both passed the check, and the second dropped the first one's change)",
+          helper == (0, ["lock", "read", "install", "unlock"]), repr(helper))
+    remote = _remote_cron_order334()
+    check("root crontab (remote): ...and the remote rendering takes the same lock before its check",
+          remote == (0, ["lock", "read", "install"]), repr(remote))
+
+
+_SECTIONS334 += [_cron_lock_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

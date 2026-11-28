@@ -1204,7 +1204,10 @@ def remote_root_crontab_write_command(content, expected):
         raise VerbError(why)
     expected = _sha256_hex(expected)
     b64 = base64.b64encode(content.encode("utf-8", "surrogateescape")).decode()
-    return ("cur=$(crontab -u root -l 2>/dev/null | sha256sum | cut -d' ' -f1); "
+    # The hash check and the install under one exclusive flock on cron's spool folder, as the helper's
+    # (two writes at once both passed the check, and the second dropped the first one's change).
+    return ("{ exec 9</var/spool/cron && { ! command -v flock >/dev/null || flock 9; }; } 2>/dev/null; "
+            "cur=$(crontab -u root -l 2>/dev/null | sha256sum | cut -d' ' -f1); "
             "if [ \"$cur\" != %s ]; then echo \"root's crontab changed since it was read\"; exit 3; fi; "
             "echo %s | base64 -d | crontab -u root - 2>&1"
             % (shlex.quote(expected), shlex.quote(b64)))

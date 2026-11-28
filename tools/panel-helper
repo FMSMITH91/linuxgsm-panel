@@ -9897,6 +9897,10 @@ def do_write_file(args, content):
     return 0
 
 
+# cron's spool folder: root's own, never replaced. root-crontab-write's lock is held on it.
+ROOT_CRON_SPOOL = "/var/spool/cron"
+
+
 def _root_crontab_now():
     """(root's crontab as bytes, "ok" or "none", None), b"" for none, or (None, "", why) when unreadable."""
     try:
@@ -9967,6 +9971,33 @@ def do_root_crontab_write(args, content):
     if why:
         print("panel-helper: root-crontab-write refused: %s" % why, file=sys.stderr)
         return 2
+    with _root_crontab_locked():
+        return _root_crontab_write_locked(args, content)
+
+
+@contextlib.contextmanager
+def _root_crontab_locked():
+    """Hold an exclusive flock on cron's root-owned spool folder (never replaced) for the block.
+
+    The hash check and the install are one step under it: two writes at once both passed the check
+    against the same crontab, and the second install dropped the first one's change unseen. The
+    remote shell form takes the same lock (privileged.remote_root_crontab_write_command). A spool
+    folder that is not there runs the block unlocked.
+    """
+    try:
+        lock = os.open(ROOT_CRON_SPOOL, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        yield False
+        return
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield True
+    finally:
+        os.close(lock)              # closing the descriptor releases the lock
+
+
+def _root_crontab_write_locked(args, content):
+    """do_root_crontab_write's check and install, under its lock."""
     data, _state, why = _root_crontab_now()
     if why:
         print("panel-helper: %s" % why, file=sys.stderr)
