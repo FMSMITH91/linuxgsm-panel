@@ -720,9 +720,14 @@ _MOVED_TRIES = 3
 
 
 def _src_key(text):
-    """A rule source as compared here ("any" for anywhere)."""
-    s = str(text or "").strip()
-    return "any" if s.lower() == "anywhere" else s
+    """A rule source as ufw stores it ("any" for anywhere): hosts._r15a_src_key, ufw's own normalisation.
+
+    The allow list holds canonical networks ("203.0.113.7/32"), while ufw stores and lists a /32 or /128
+    source bare and a /0 as "Anywhere": compared as typed, every apply added a rule ufw skipped as existing
+    and then deleted it, so a single address on the list was cut off on every second apply.
+    """
+    from panel.ops.ssh_manager import hosts as _hosts
+    return _hosts._r15a_src_key(text)
 
 
 def _ufw_groups(out):

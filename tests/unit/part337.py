@@ -305,6 +305,24 @@ def _s1_lock(_st):
        (ufw.lk.taken, all(held for _v, _a, held in ufw.calls), len(ufw.calls) > 2), (1, True, True))
 
 
+def _s1_sources(_st):
+    _host_facts337()
+    listed = [_r337("80/tcp", src="203.0.113.7", comment=_LABEL337), _r337("443/tcp", src="203.0.113.7", comment=_LABEL337),
+              _r337("80/tcp", src="2001:db8::7", comment=_LABEL337, v6=True),
+              _r337("443/tcp", src="2001:db8::7", comment=_LABEL337, v6=True)]
+    ufw = _Ufw337(listed)
+    runs = [_apply337(ufw, _proxy337("restricted", ["203.0.113.7/32", "2001:db8::7/128"]), True)[0] for _ in range(3)]
+    eq("websites G5: a single address on the Restricted list (stored as /32 or /128, listed by ufw bare) is the same "
+       "rule: three applies in a row send no ufw write and the rules stay",
+       (runs, ufw.writes(), ufw.rules), ([True] * 3, [], listed))
+    ufw = _Ufw337()
+    _apply337(ufw, _proxy337("restricted", ["198.51.100.0/24"]), True)
+    _apply337(ufw, _proxy337("restricted", ["198.51.100.0/24"]), True)
+    eq("websites G5 (control): a network on the list is added once, labelled, and a second apply changes nothing",
+       ([w[0] for w in ufw.writes()], sorted(r["to"] for r in ufw.rules)),
+       (["ufw-allow-from-port", "ufw-allow-from-port"], ["443/tcp", "80/tcp"]))
+
+
 def _cleanup337():
     _db337.session.rollback()
     for model, ids in ((_User337, _ROWS337["users"]), (_Remote337, _ROWS337["remotes"])):
@@ -336,7 +354,7 @@ with _p9.app_context():
     try:
         _p9_arm(who="part337")
         _st337 = _state337()
-        for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock):
+        for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])
