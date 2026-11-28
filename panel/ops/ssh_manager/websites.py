@@ -8,9 +8,11 @@ refused); the helper's website-* verbs refuse any account it did not make itself
 token, the object cache's password, an app's variables, the tunnel token, an installer's passwords)
 travel on stdin only, never on a command line.
 
-THE PANEL'S OWN HOST ONLY, FOR NOW
-    The website verbs need the root helper (root-owned units, nftables, the proxy binary), which only
-    the panel's own host has; a managed host is refused with ONLY_LOCAL until it can run them.
+EVERY HOST THE PANEL MANAGES
+    The website verbs need the root helper (root-owned units, nftables, the proxy binary). The panel's own
+    host has it from install.sh; a managed host gets this panel's own copy, placed and kept current by
+    websites_host (ready_refusal), and a host that cannot run websites is refused in words with the fix
+    (host_refusal). Writes as a site's account are the same shells on every host, over SSH on a managed one.
 
 Not one of the package's _MODULES (its generic names must not shadow another submodule's through the
 package's __getattr__): import it by name, `from panel.ops.ssh_manager import websites`. Its names must
@@ -35,8 +37,12 @@ def _wp():
     return mod
 
 
-ONLY_LOCAL = ("Websites run on the panel's own host for now: a managed host cannot run the panel's root "
-              "helper, which websites need.")
+def _wh():
+    """ssh_manager.websites_host: a managed host's helper, placed and asked."""
+    from panel.ops.ssh_manager import websites_host as mod
+    return mod
+
+
 NO_HELPER = ("This host's panel helper is missing or out of date. Run install.sh again as root, then try "
              "again.")
 MISSING_GATE = "This website has no proxy token yet. Save its settings again, then try again."
@@ -106,10 +112,22 @@ def _mark(out):
     return FAILED
 
 
+def _host_said(out):
+    """Whether `out` is a host's refusal (no helper, or a managed host that cannot run websites), shown as it is."""
+    return out == NO_HELPER or _wh().is_refusal(out)
+
+
 def _helper(remote, verb, args=(), timeout=120, doc=None):
-    """(ok, out) of a helper verb on the panel's own host; (False, ONLY_LOCAL / NO_HELPER) elsewhere."""
+    """(ok, out) of a helper verb on the site's host; (False, the host's refusal) when it cannot run it.
+
+    The panel's own host runs its installed helper; a managed host runs this panel's own copy, placed and
+    checked first (websites_host.ready_refusal), the verb's document on stdin there too.
+    """
     if not _core.is_local_server(remote):
-        return False, ONLY_LOCAL
+        why = _wh().ready_refusal(remote)
+        if why:
+            return False, why
+        return _wh().helper_verb(remote, verb, args, timeout=timeout, doc=doc)
     if not _core.helper_present():
         return False, NO_HELPER
     if doc is None:
@@ -122,9 +140,7 @@ def _helper(remote, verb, args=(), timeout=120, doc=None):
 
 
 def _as_site(remote, account, sh, timeout=120, stdin_text=None):
-    """(ok, out) of shell `sh` run as the site's account, after the write refusal check."""
-    if not _core.is_local_server(remote):
-        return False, ONLY_LOCAL
+    """(ok, out) of shell `sh` run as the site's account, after the write refusal check (on any host)."""
     from panel.routes._shared import game_account_write_refusal   # imported here: routes sit above ops
     why = game_account_write_refusal(remote, account)
     if why:
@@ -133,9 +149,17 @@ def _as_site(remote, account, sh, timeout=120, stdin_text=None):
     return rc == 0, out or ""
 
 
+def host_refusal(remote):
+    """Why `remote` cannot run websites (a sentence with the fix), or None: the panel's own host always can.
+
+    A managed host is asked (websites_host.ready_refusal), and this panel's helper placed there when it can.
+    """
+    return None if _core.is_local_server(remote) else _wh().ready_refusal(remote)
+
+
 def runs_websites(remote):
-    """Whether `remote` can run websites: the panel's own host only, for now (ONLY_LOCAL for any other)."""
-    return _core.is_local_server(remote)
+    """Whether `remote` can run websites now (host_refusal says why not)."""
+    return host_refusal(remote) is None
 
 
 def _secret(value):
@@ -213,8 +237,9 @@ def runtime_ready(remote):
 
     Asked BEFORE anything is made for a site, so a host that cannot run one is refused with nothing left.
     """
-    if not _core.is_local_server(remote):
-        return ONLY_LOCAL
+    why = host_refusal(remote)
+    if why:
+        return why
     os_version, podman = _host_runtime(remote)
     why = _ws().runtime_refusal(os_version, podman)
     if why or podman:
@@ -250,7 +275,7 @@ def install(remote, site, db=None, start_it=True, restart=True, progress=None):
         return False, why
     ok, out = _helper(remote, "website-account-create", [site.account])
     if not ok:
-        return False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED
+        return False, out if _host_said(out) else FAILED
     ok, said = _install_made(remote, site, db, start_it, restart, progress)
     if not ok and "account=created" in out.splitlines():
         undone, _t = remove(remote, site)
@@ -323,7 +348,7 @@ def remove(remote, site):
     """Stop and remove the site's container, its unit and its account."""
     _as_site(remote, site.account, _ws().remove_sh(site.account, site), timeout=180)
     ok, out = _helper(remote, "website-account-remove", [site.account], timeout=180)
-    return (True, OK_REMOVED) if ok else (False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED)
+    return (True, OK_REMOVED) if ok else (False, out if _host_said(out) else FAILED)
 
 
 def site_probe(remote, site):
@@ -353,7 +378,7 @@ def wp_set_address(remote, site, domain):
     ok, out = _as_site(remote, site.account, _ws().wp_address_sh(site.account, domain), timeout=60)
     if ok and _ws().WP_URL_MARK in (out or ""):
         return True, ""
-    if out in (ONLY_LOCAL, NO_HELPER):
+    if _host_said(out):
         return False, out
     if "no such container" in (out or "").lower() or "is not running" in (out or "").lower():
         return False, WP_NOT_RUNNING
@@ -371,7 +396,7 @@ def proxy_install(remote):
     if not asset:
         return False, NO_IMAGE
     ok, out = _helper(remote, "website-proxy-install", [asset["version"], arch, asset["sha256"]], timeout=900)
-    return (True, OK_PROXY) if ok else (False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED)
+    return (True, OK_PROXY) if ok else (False, out if _host_said(out) else FAILED)
 
 
 def cpu_note(mode):
@@ -388,7 +413,7 @@ def proxy_install_cache(remote):
                       [pins["caddy"], pins["builder"], pins["base"], pins["version"]], timeout=1900)
     if ok:
         return True, OK_CACHE_BUILD
-    if out in (ONLY_LOCAL, NO_HELPER):
+    if _host_said(out):
         return False, out
     # The helper's reason and the build's last lines (public pins and Go's output) go to the panel's log only.
     _core._log.warning("web proxy page cache build failed: %s", " | ".join(out.splitlines()[-24:])[-3000:])
@@ -442,7 +467,7 @@ def proxy_apply(remote, text, sites=(), proxy=None, start_it=False):
         note_page_cache(remote, text, sites)
         note_guard(remote, out)
         return True, OK_APPLIED
-    if out in (ONLY_LOCAL, NO_HELPER):
+    if _host_said(out):
         return False, out
     _core._log.warning("web proxy apply refused: %s", " | ".join(out.splitlines())[-2400:])     # detail= is the whole line
     return False, apply_refusal(out)
@@ -558,7 +583,7 @@ def guard_list(remote, after=0):
     """(ok, (entries, events) or a sentence): the host's blocked visitors and the ban events after number `after`."""
     ok, out = _helper(remote, "website-guard-list", [str(int(after))], timeout=45)      # under the helper's read deadline
     if not ok:
-        return False, out if out in (ONLY_LOCAL, NO_HELPER) else GUARD_LIST_FAILED
+        return False, out if _host_said(out) else GUARD_LIST_FAILED
     return True, parse_guard_list(out)
 
 
@@ -568,7 +593,7 @@ def guard_release(remote, ip):
     ok, out = _helper(remote, "website-guard-release", [ip], timeout=60)
     if ok and "released=yes" in out:
         return True, i18n.Sentence(OK_RELEASED, ip=ip)
-    return False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED
+    return False, out if _host_said(out) else FAILED
 
 
 GUARD_CHANGED = "The ban on {ip} changed while you asked (another website's visitors were counted too). Look at the list again."
@@ -585,14 +610,14 @@ def guard_release_if(remote, entry):
         return False, i18n.Sentence(GUARD_CHANGED, ip=entry["ip"]), True
     if ok and "released=yes" in out:
         return True, i18n.Sentence(OK_RELEASED, ip=entry["ip"]), False
-    return False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED, False
+    return False, out if _host_said(out) else FAILED, False
 
 
 def proxy_stop(remote):
     """Stop the web proxy (the last enabled site went offline)."""
     ok, out = _helper(remote, "website-proxy-stop", timeout=120)
     note_guard(remote, out)
-    return (True, OK_PROXY_STOPPED) if ok else (False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED)
+    return (True, OK_PROXY_STOPPED) if ok else (False, out if _host_said(out) else FAILED)
 
 
 def proxy_status(remote, proxy=None):
@@ -736,8 +761,6 @@ def ports_apply(remote, proxy, enabled):
     caller's order), and the labelled rules the mode no longer wants are deleted here, so a list that
     changed converges in one call. Every rule is labelled PROXY_COMMENT.
     """
-    if not _core.is_local_server(remote):
-        return False, ONLY_LOCAL
     out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
     if rc != 0:
         return False, FAILED
@@ -775,7 +798,7 @@ def tunnel_apply(remote, proxy):
     ok, out = _helper(remote, "website-account-create", [acct])
     ids = _tunnel_ids(remote) if ok else None
     if ids is None:
-        return False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED
+        return False, out if _host_said(out) else FAILED
     # The connector's image is built on the host from its pinned program (websites.tunnel_build), as its account.
     b = _ws().tunnel_build(proxy.tunnel_provider)
     if b is None:
@@ -834,7 +857,7 @@ def _tunnel_failure(out):
 def egress_guard(remote):
     """Load the egress guard that keeps site containers off the host's other local addresses."""
     ok, out = _helper(remote, "website-egress-guard", ["on"], timeout=60)
-    return (True, OK_GUARD) if ok else (False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED)
+    return (True, OK_GUARD) if ok else (False, out if _host_said(out) else FAILED)
 
 
 def quota_set(remote, site):
@@ -842,7 +865,7 @@ def quota_set(remote, site):
     ok, out = _helper(remote, "website-quota-set", [site.account, str(int(site.disk_mb))], timeout=60)
     if ok and "quota=unavailable" in out:
         return True, NO_QUOTA
-    return (True, OK_QUOTA) if ok else (False, out if out in (ONLY_LOCAL, NO_HELPER) else FAILED)
+    return (True, OK_QUOTA) if ok else (False, out if _host_said(out) else FAILED)
 
 
 def _rewrite_and_restart(remote, site, files):
@@ -877,7 +900,7 @@ def cache_purge(remote, site):
     ok, out = _helper(remote, "website-proxy-apply", ["purge"], timeout=60, doc=json.dumps({"purge": domains}))
     if ok:
         return True, OK_PURGED
-    if out in (ONLY_LOCAL, NO_HELPER):
+    if _host_said(out):
         return False, out
     _core._log.warning("page cache purge refused: %s", " | ".join(out.splitlines())[-300:])
     return False, PURGE_FAILED

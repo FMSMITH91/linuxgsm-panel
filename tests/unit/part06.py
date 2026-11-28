@@ -1040,16 +1040,22 @@ def _is_dispatch(call):
     SECURITY.md, so it should mean what it says."""
     if getattr(call.func, "attr", getattr(call.func, "id", "")) in ("run_privileged", "_run_verb"):
         return True                       # a verb call, however it spells its sudo argument
-    for _arg in list(call.args) + [k.value for k in call.keywords]:
-        for _sub in _ast.walk(_arg):
-            if (isinstance(_sub, _ast.Call)
-                    and isinstance(_sub.func, _ast.Attribute)
-                    and getattr(_sub.func.value, "id", "") == "_priv"
-                    and _sub.func.attr in ("remote_command", "remote_write_command",
-                                           "remote_content_cron_command",
-                                           "remote_root_crontab_write_command")):
-                return True
-    return False
+    return any(_renders_verb(node) for arg in list(call.args) + [k.value for k in call.keywords]
+               for node in _ast.walk(arg))
+
+
+# The privileged table's renderers, by the module name callers import them as: privileged (`_priv`), and
+# privileged_websites (`_pws`), the website half of the same table that privileged.py merges in (a managed host's
+# website verb through its helper, the host check and the placing of that helper).
+_VERB_RENDERERS = {"_priv": ("remote_command", "remote_write_command", "remote_content_cron_command",
+                             "remote_root_crontab_write_command"),
+                   "_pws": ("remote_verb_command", "remote_probe_sh", "remote_place_sh")}
+
+
+def _renders_verb(node):
+    """Whether `node` is a call of one of the privileged table's renderers (_VERB_RENDERERS)."""
+    return (isinstance(node, _ast.Call) and isinstance(node.func, _ast.Attribute)
+            and node.func.attr in _VERB_RENDERERS.get(getattr(node.func.value, "id", ""), ()))
 
 
 _census = {"sudo=True": 0, "_sudo_sh": 0}
@@ -1078,8 +1084,10 @@ check("escalation census: it reads every panel module and root script",
 # write_root_file in ssh_manager, twice each for the helper-present and no-helper paths, plus
 # _run_verb in system_ops), plus two for write_content_cron, whose destination is per-user and so
 # cannot live in WRITE_TARGETS, and one for write_root_crontab (ssh_manager/cron.py), whose content is
-# checked line by line (privileged.root_crontab_problem) and installed by `crontab -u root -`. Raise this only when the
-# verb layer genuinely gains another one.
+# checked line by line (privileged.root_crontab_problem) and installed by `crontab -u root -`, plus three for a managed
+# host's websites (ssh_manager/websites_host.py): a website verb through the helper placed there
+# (privileged_websites.remote_verb_command, validated like helper_argv), the read-only host check and the
+# placing of that helper, both fixed texts built in privileged_websites. Raise this only when the verb layer genuinely gains another one.
 _excluded = 0
 for _f in _ESCALATION_PATHS:
     with open(_f, encoding="utf-8") as _esc_fh:
@@ -1091,8 +1099,8 @@ for _f in _ESCALATION_PATHS:
             if (_k.arg == "sudo" and isinstance(_k.value, _ast.Constant)
                     and _k.value.value is True and _is_dispatch(_n)):
                 _excluded += 1
-check("escalation census: the exclusion covers exactly the 7 known transports",
-      _excluded == 7, "excluded %d" % _excluded)
+check("escalation census: the exclusion covers exactly the 10 known transports",
+      _excluded == 10, "excluded %d" % _excluded)
 
 for _kind, _limit in _CEILING.items():
     check("escalation census: %s sites <= %d (currently %d) — ratchet, never raise"

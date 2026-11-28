@@ -3183,7 +3183,10 @@ _REMOTE_ACTIONS.update({
     "db-query": _db_query_remote,
 })
 DB_VERBS = frozenset(v for v in _ARGV if v.startswith("db-"))
-# The website verbs (privileged_websites): the helper's own, local-only.
+# The website verbs (privileged_websites): the helper's own. No shell form renders them, so they are local-only for
+# remote_command; a managed host runs them through its own copy of the helper (ssh_manager/websites_host.py), with
+# the three commands privileged_websites renders for it (remote_verb_command: a website verb through that helper,
+# validated by this table; remote_probe_sh: the host check; remote_place_sh: the placing of the helper).
 LOCAL_ONLY_VERBS = LOCAL_ONLY_VERBS | _pws.install(_ARGV, VerbError, _choice)
 
 

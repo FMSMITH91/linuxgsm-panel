@@ -1,0 +1,11 @@
+{
+  "The panel's sign-in on this host cannot become root, which websites need. Give that account sudo without a password (or sign in as root) on the host's page, then try again.": "El inicio de sesión del panel en este host no puede convertirse en root, y los sitios web lo necesitan. Da a esa cuenta sudo sin contraseña (o inicia sesión como root) en la página del host y vuelve a intentarlo.",
+  "Websites run on Ubuntu 22.04, 24.04 or 26.04, and this host runs {system}. Use a host with a supported Ubuntu.": "Los sitios web funcionan en Ubuntu 22.04, 24.04 o 26.04, y este host ejecuta {system}. Usa un host con un Ubuntu compatible.",
+  "Websites need a 64-bit Intel/AMD or ARM host, and this host is {machine}.": "Los sitios web necesitan un host Intel/AMD o ARM de 64 bits, y este host es {machine}.",
+  "This host has no /usr/bin/python3, which the panel's helper needs. Install it on the host (sudo apt install python3), then try again.": "Este host no tiene /usr/bin/python3, que necesita el asistente del panel. Instálalo en el host (sudo apt install python3) y vuelve a intentarlo.",
+  "This host does not run systemd, which websites need for their services.": "Este host no ejecuta systemd, que los sitios web necesitan para sus servicios.",
+  "This host runs its own panel, which owns its web proxy, ports 80 and 443 and its website accounts. Add websites to it from that panel.": "Este host ejecuta su propio panel, que es dueño de su proxy web, de los puertos 80 y 443 y de sus cuentas de sitios web. Añade sitios web desde ese panel.",
+  "Another panel already runs websites on this host. Only one panel may own a host's web proxy and website accounts: remove them from that panel first.": "Otro panel ya ejecuta sitios web en este host. Solo un panel puede ser dueño del proxy web y de las cuentas de sitios web de un host: quítalos primero de ese panel.",
+  "The panel could not put its helper on this host, so nothing was changed. Check the host's disk and that it answers, then try again.": "El panel no pudo poner su asistente en este host, así que no se cambió nada. Comprueba el disco del host y que responda, y vuelve a intentarlo.",
+  "The host did not answer the panel's check. Check that it is online, then try again.": "El host no respondió a la comprobación del panel. Comprueba que esté en línea y vuelve a intentarlo."
+}

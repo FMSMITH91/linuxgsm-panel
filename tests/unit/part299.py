@@ -867,11 +867,12 @@ def _s299_ports1b():
 
 
 def _s299_ports2():
-    core = _Core299(_UFW299, local=False)
-    eq("ssh layer: a managed host is refused in words before anything is sent",
-       (_with_core299(core, lambda: _smw299.ports_apply(None, _proxy299("public"), True)),
-        _with_core299(core, lambda: _smw299.egress_guard(None)), core.calls),
-       ((False, _smw299.ONLY_LOCAL), (False, _smw299.ONLY_LOCAL), []))
+    here, there = _Core299(_UFW299), _Core299(_UFW299, local=False)
+    restricted = _proxy299("restricted", ["203.0.113.0/24"])
+    eq("ssh layer: a managed host's ports 80/443 are set by the same labelled rules as the panel host's (its own ufw, "
+       "through run_privileged's rendering for that host)",
+       (_with_core299(there, lambda: _smw299.ports_apply(None, restricted, True)), there.calls),
+       (_with_core299(here, lambda: _smw299.ports_apply(None, restricted, True)), here.calls))
     groups = [{"comment": "lgsmpanel-websites", "port_num": "443", "proto_label": "TCP", "action": "ALLOW"},
               {"comment": "lgsmpanel-websites", "port_num": "22", "proto_label": "TCP", "action": "ALLOW"},
               {"comment": "something", "port_num": "80", "proto_label": "TCP", "action": "ALLOW"}]

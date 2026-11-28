@@ -474,6 +474,12 @@ def _p9_arm(patch=None, who="part12"):
     # part313 drives the reader with stand-in `ip -o addr` lines.
     from panel.services import website_dns as _p9_wdns
     patch(_p9_wdns, "_read_ip", lambda: "")
+    # ...and a managed host's own interface addresses (`ip -o addr` over SSH): not read. part335 drives that reader.
+    patch(_p9_wdns, "_read_remote_ip", lambda remote: "")
+    # ...and a managed host's websites check (websites_host.ready_refusal: a root probe, then the helper sent):
+    # answered as a host that did not answer, so a site on a managed host sends nothing. part335 drives it.
+    from panel.ops.ssh_manager import websites_host as _p9_wh
+    patch(_p9_wh, "ready_refusal", lambda remote, now=None: _p9_wh.S_UNREAD)
     # ...and its look-up of the host's public address (remote_public_ip runs commands on the host).
     patch(_p9_wdns, "_lookup_public_ip", lambda remote: "")
 

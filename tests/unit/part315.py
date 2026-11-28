@@ -28,12 +28,15 @@ C4  A host with no database server: an app install is refused BEFORE anything is
     up (a superadmin); the list's missing entries carry it once known, for app installs only; the Database tab's
     refusal offers the same button.
 
-C5  The add dialog lists only the hosts that run websites (the panel's own host, today), and an add naming any
-    other host is refused before its row is made (it failed at once and led to the failed-site dead end). The
+C5  The add dialog lists every host a superadmin may add on, the panel's own first, and an add naming a host that
+    cannot run websites is refused with its reason before its row is made (it failed at once and led to the
+    failed-site dead end). The
     web proxy card's Install acts on the card's host, the dialog's note on the dialog's host.
 
-B10 An administrator below a superadmin has no host that runs websites (the panel's own host is a superadmin's),
-    so Add a website is not offered to them (every Create failed for want of a host): the list says why instead.
+B10 An administrator below a superadmin whose group holds MANAGE_WEBSITES only on the panel's own host (a
+    superadmin's) has no host to add on, so Add a website is not offered to them (every Create failed for want
+    of a host): the list says why instead. Once their group holds a managed host, they add there, never on the
+    panel's own host.
 
 M2  Customers' site limits are true: Add a customer grants "add their own websites" (CREATE_WEBSITES) only when its
     switch is on, with the limit the card sends, else the superadmin's Sites per customer setting (read nowhere
@@ -803,14 +806,15 @@ def _c5_hosts(st):
     _p9_patch(_w315, "start_install", lambda site: None)
     su = _Client315(st.su.id)
     hosts = [h.get("id") for h in _p9_json(su.get("/api/websites")).get("hosts") or []]
-    eq("C5 (GET /api/websites, a superadmin with a managed host too): the add dialog lists only the hosts that run "
-       "websites, so the panel's own host, never the managed one", (st.host.id in hosts, managed.id in hosts),
-       (True, False))
+    eq("C5 (GET /api/websites, a superadmin with a managed host too): the add dialog lists both hosts",
+       (st.host.id in hosts, managed.id in hosts), (True, True))
+    from panel.ops.ssh_manager import websites_host as _wh315
+    _p9_patch(_sw315, "host_refusal", lambda remote: None if remote.id == st.host.id else _wh315.S_OWN_PANEL)
     r = su.post("/websites/add", json={"name": "p315-elsewhere", "kind": "static", "host_id": managed.id})
-    eq("C5 (POST /websites/add naming a managed host): refused with the reason before anything is made (it was made "
-       "and then failed at once)", (r.status_code, _p9_json(r).get("message"),
-                                    _Site315.query.filter_by(name="p315-elsewhere").count()),
-       (409, _sw315.ONLY_LOCAL, 0))
+    eq("C5 (POST /websites/add naming a managed host that cannot run websites): refused with the reason before "
+       "anything is made (it was made and then failed at once)",
+       (r.status_code, _p9_json(r).get("message"), _Site315.query.filter_by(name="p315-elsewhere").count()),
+       (409, _wh315.S_OWN_PANEL, 0))
     ok = su.post("/websites/add", json={"name": "p315-here", "kind": "static", "host_id": st.host.id})
     eq("C5 control (the panel's own host): added", (ok.status_code, _p9_json(ok).get("success")), (200, True))
     got = _node315(_list_page315(), ["websites_common.js", "websites.js"], r"""
@@ -835,7 +839,7 @@ def _b10_admin(st):
     user = _user315("p315-webadmin")
     group = Group(name="p315-webadmins", description="", is_default=False, is_customer=False)
     group.set_permissions([MANAGE_WEBSITES, VIEW_WEBSITES])
-    group.servers.append(managed)
+    group.servers.append(st.host)
     group.users.append(user)
     _db315.session.add(group)
     _db315.session.commit()
@@ -846,8 +850,13 @@ def _b10_admin(st):
     theirs.account, theirs.port = "ws%d" % theirs.id, 20899
     _db315.session.commit()
     _ROWS315["sites"].append(theirs.id)
+    group.websites.append(theirs)
+    _db315.session.commit()
     try:
         _b10_checks(st, user)
+        group.servers.append(managed)
+        _db315.session.commit()
+        _b10_managed(st, user, managed)
     finally:
         _db315.session.rollback()
         _db315.session.delete(_db315.session.get(Group, group.id))
@@ -867,6 +876,18 @@ def _b10_checks(st, user):
     su_page = _Client315(st.su.id).get("/websites").get_data(as_text=True)
     eq("B10 control (a superadmin): Add a website, and no such sentence",
        ('id="ws-add-open"' in su_page, 'id="ws-add-why"' in su_page), (True, False))
+
+
+def _b10_managed(st, user, managed):
+    me = _Client315(user.id)
+    page = me.get("/websites").get_data(as_text=True)
+    listed = _p9_json(me.get("/api/websites"))
+    add = me.post("/websites/add", json={"name": "p315-tryadd", "kind": "static", "host_id": st.host.id})
+    eq("B10 (their group holds a managed host too): Add a website is theirs, for that host only, and an add naming "
+       "the panel's own host is refused with no row made",
+       ('id="ws-add-open"' in page, listed.get("can_create"), [h.get("id") for h in listed.get("hosts") or []],
+        add.status_code, _Site315.query.filter_by(name="p315-tryadd").count()),
+       (True, True, [managed.id], 400, 0))
 
 
 # ── M2. Customers' site limits ────────────────────────────────────────────────────────────────────

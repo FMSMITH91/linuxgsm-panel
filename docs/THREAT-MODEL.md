@@ -80,6 +80,7 @@ Trust boundaries:
 | TB9 | SFTP client to the panel's SFTP service (off by default) | anyone who can reach its port; signed-in users with `edit_files` |
 | TB10 | Internet to the web proxy and the websites (only while a site is online) | anyone on the internet, or only the allow list's networks, or only the tunnel provider |
 | TB11 | A website's code to its host | a hostile or compromised site: its owner (a customer), or whoever exploits its PHP, WordPress, phpBB or app code |
+| TB12 | Panel to a managed host's websites (only on a host with websites) | the helper the panel placed there, the host's own root, and the other panel that may claim the host |
 
 ## Assets
 
@@ -287,6 +288,21 @@ hostile.
 | T | A tenant lifts a ban another tenant's site earned (one last failed sign-in on their own site filed the whole ban under it), or a ban for another site lands between their check and their Unblock | Mitigate: the helper credits a ban to every site its counted lines asked for in the jail's window and adds a second ban to the first; anyone below a superadmin lifts only a ban whose every site they manage, through `website-guard-release-if`, which compares and removes the entry under the deny list's lock and lifts only that ban's jails; a lift is audited on every site it named (`panel/routes/websites_guard.py`, `tools/panel-helper`; OWASP Multi-Tenant Security Cheat Sheet, "Preventing Cross-Tenant Data Access"; Transaction Authorization Cheat Sheet, 2.6 and 2.8). |
 | I | Two tenants on one domain: a site of one customer in a folder of another's domain reads the other's sign-ins (one origin) | Mitigate: adding such an address asks for a confirmation naming both tenants and the risk, and the audit row says it was confirmed (`panel/services/website_folders.py`; OWASP HTML5 Security Cheat Sheet, "Local Storage"; Session Management Cheat Sheet, "Domain and Path Attributes"). |
 | E | A group administrator gives a new site to another tenant's customer group | Mitigate: only a superadmin names a customer group for a new site; anyone else is refused (`panel/routes/websites.py` `_customer_group`; OWASP Authorization Cheat Sheet, "Enforce Least Privileges"). |
+
+### TB12: panel to a managed host's websites
+
+Exists on each managed host where a site was added. The panel places its own `tools/panel-helper` at the helper's
+path there (`panel/ops/ssh_manager/websites_host.py`) and asks it only for the website verbs. TB10 and TB11 then
+hold on that host exactly as on the panel's own: same accounts, containers, proxy token, egress guard and jails.
+
+| STRIDE | Threat | Response and controls |
+| --- | --- | --- |
+| E | Placing root code on another host widens what the panel can do there | Accept, no new power: remote management is already root over SSH (TB4, `sudo bash -c`), so the helper adds nothing the panel did not hold. It narrows what the website feature sends: fixed verbs with validated arguments (`privileged_websites.remote_verb_command`, the arguments checked by the same table as on the panel host), never shell text, and nothing but website verbs reaches it. The remote sudo grant is not narrowed (the panel holds full sudo there by design). |
+| T | The helper is changed in transit or half-written | Mitigate: sent over the pinned SSH channel (TB4) on stdin, written to a root-only temporary file in the root-owned 0755 folder, moved into place only when its SHA-256 matches the one sent, and refused when the folder is a link or not root's alone (`privileged_websites.remote_place_sh`). The copy is the running release's own file (signed releases; OWASP Software Supply Chain Security Cheat Sheet, "Enforce Code Signing"). |
+| T | An old helper runs on a host after a panel update | Mitigate: compared by SHA-256 before the first website action after each start and every 30 minutes for each host with a web proxy, and replaced when it differs (install/update parity without install.sh on the host). |
+| I | Proxy tokens, certificate keys or the tunnel token appear on a command line | Mitigate: every document goes on stdin over SSH, never argv (OWASP Secrets Management Cheat Sheet, 2.8 "Transport Layer Security (TLS) Everywhere" and 5.1 "Injection of Secrets"). |
+| T | Two panels, or a host's own panel, manage one host's websites and remove each other's sites (`ws<id>` names collide) | Mitigate: a host that runs its own panel is refused; the first panel to place the helper writes its random owner mark there, and a host marked by another panel, or with website accounts and no mark, is refused before anything is sent (`websites_host.facts_refusal`, checked again on the host by the placing script). |
+| E | An administrator adds sites on a host they can only see | Mitigate: a non-superadmin adds only on hosts their ordinary group holds `manage_websites` on, never the panel's own (`routes/websites._admin_host`, `websites_access.admin_website_hosts`; OWASP Authorization Cheat Sheet, "Deny by Default", "Validate the Permissions on Every Request"). Putting a site online needs the proxy a superadmin installed on that host. |
 
 ## Residual risks
 

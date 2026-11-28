@@ -3,13 +3,41 @@
 This page is for operators. It says where a website runs, what limits it, how the web proxy is set up,
 and where every pinned image and download comes from.
 
-## Where websites run (version 1)
+## Where websites run
 
-Websites run on the **panel's own host only** in this version. A website needs the panel's root helper
-(it creates the site's own Linux account, the web proxy's service and the egress guard), and only the
-panel's own host has it. If you pick a managed host, the panel refuses with this sentence:
-"Websites run on the panel's own host for now: a managed host cannot run the panel's root helper, which
-websites need." Websites on managed hosts will come in a later version.
+A website runs on the panel's own host or on any host the panel manages. You pick the host in the **Add a
+website** dialog (the picker shows when there is more than one); sites you already have stay where they are.
+Each host with sites runs its own web proxy, its own blocked-visitors jails and its own egress guard, and its
+exposure mode (Public, Restricted or Tunnel) is set on the web proxy card for that host.
+
+A website needs the panel's root helper: it creates the site's own Linux account, the web proxy's service, the
+jails and the egress guard. The panel's own host gets the helper from install.sh. On a managed host the panel
+puts **its own copy** there itself, over the host's existing SSH connection, at
+`/usr/local/lib/linuxgsm-panel/panel-helper` (root-owned, 0755):
+
+- The copy is sent on the connection's standard input, written to a root-only temporary file and checked against
+  its SHA-256 on the host before it is moved into place. Nothing is placed if the check fails.
+- The panel checks it before the first website action after each start (a panel update restarts the panel) and
+  every 30 minutes for each host with a web proxy, and replaces it when it is not the running panel's. A managed
+  host runs the same helper as the panel, with no install.sh to run there.
+- Only the website verbs are sent to it. Every other action on a managed host works as before.
+- The first panel to place the helper writes its mark beside it (`websites-owner`): a host carries the websites
+  of one panel only.
+
+A host that cannot run websites is refused when you add a site, before anything is made, with the reason and
+the fix:
+
+| The host | What the panel says to do |
+|------|------------|
+| The panel's sign-in cannot become root | Give that account sudo without a password, or sign in as root |
+| Not Ubuntu 22.04, 24.04 or 26.04, or not 64-bit Intel/AMD or ARM | Use a supported host |
+| No `/usr/bin/python3` or no systemd | Install python3 (`sudo apt install python3`); systemd is needed |
+| It runs its own panel | Add websites from that panel: it owns that host's web proxy, ports 80 and 443 and its website accounts |
+| Another panel already runs websites there | Remove them from that panel first |
+
+Podman is installed on the host when a first site needs it, as on the panel's own host. An administrator below
+a superadmin adds sites on the managed hosts their ordinary group holds `manage_websites` on, never on the
+panel's own host. A site goes online only once a superadmin has installed the web proxy on its host.
 
 ## One account and one container per site
 
