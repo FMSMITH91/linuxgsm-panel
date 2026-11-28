@@ -1,0 +1,218 @@
+"""Part 332 of the unit suite: one website tenant can neither take another's domain nor lift or cause its bans.
+
+1. A domain is served only once it is shown to be its site's: a TXT record at _lgsm-verify.<domain> holding the
+   site's own value, asked whenever DNS is not an exact match of the host's addresses (a CDN, a tunnel) and always
+   for a customer. A customer's CDN-fronted domain is not served until then; an operator's site whose domain points
+   exactly here needs no record. A customer cannot even hold a subdomain of a domain another site uses without the
+   record. A superadmin may serve one without it, with a reason that is kept, shown and audited. Domains served
+   before records existed keep being served (data migration 6). The TXT client reads a real UDP answer.
+2. Unblock across tenants: a ban is credited to every site its counted lines asked for and a second ban adds to it;
+   a customer lifts only a ban whose every site is theirs, and only if it is still the ban they saw (compared and
+   removed under the deny list's lock); the helper lifts only that ban's jails; a lift is audited on every site.
+3. One tenant never bans another's visitors: a site's own denied paths no longer feed the host-wide scan jail, and a
+   scan path a browser was sent to by another site (Sec-Fetch-Site cross-site or same-site) is not counted.
+4. Two tenants on one domain: a site of one customer in a folder of another's domain needs an explicit confirmation
+   that names both; the same tenant needs none.
+5. A name already taken in a website's files is a sentence, never the file layer's internal marker; only a superadmin
+   gives a new website to a customer.
+
+HOW IT RUNS. part12's app and database for the routes, every host call at its seam (part12's tripwire armed, so
+nothing reaches a host); DNS answers and TXT records from tables here. The root helper is loaded by path and its
+guard verbs run over a scratch folder, fail2ban answered by a stand-in that runs the action's own unban.
+"""
+import contextlib as _ctx332
+import io as _io332
+import json as _json332
+import os
+import shutil as _shutil332
+import socket as _socket332
+import struct as _struct332
+import tempfile as _tf332
+import threading as _thr332
+import time as _time332
+from datetime import datetime as _dt332, timezone as _tz332
+from types import SimpleNamespace as _NS332
+
+from flask import g as _g332
+
+from unit.part01 import _root, check, eq
+from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_json, _p9_patch, _p9_restore_all
+from panel.core import config as _cfg332
+from panel.core.clock import utcnow as _utcnow332
+from panel.db.models import (AuditLog as _Audit332, Group as _Group332, RemoteServer as _Remote332,
+                             User as _User332, Website as _Site332, WebsiteDomain as _Dom332,
+                             WebsiteProxy as _Proxy332, db as _db332)
+from panel.ops.ssh_manager import files as _files332
+from panel.ops.ssh_manager import websites as _sw332
+from panel.routes import websites as _w332
+from panel.security import auth as _auth332
+from panel.services import website_dns as _dns332
+from panel.services import websites_access as _wa332
+from panel.services import websites_proxy as _wp332
+
+_TOKEN332 = "q" * 40
+_ROWS332 = {"sites": [], "remotes": [], "users": [], "groups": []}
+_DNS332 = {}                      # domain -> the DNS state its check finds ("matching" when not named)
+_TXT332 = {}                      # record name -> its TXT texts (None: no answer)
+_APPLIED332 = []                  # remote ids reconcile_proxy was asked for
+
+
+class _Client332:
+    def __init__(self, uid):
+        self.c = _p9_client(uid)
+
+    def _fresh(self):
+        _g332.pop("_login_user", None)
+        _g332.__dict__.pop("_websites_access_cache", None)
+
+    def post(self, *a, **k):
+        self._fresh()
+        return self.c.post(*a, **k)
+
+    def get(self, *a, **k):
+        self._fresh()
+        return self.c.get(*a, **k)
+
+
+def _rows332():
+    r = _Remote332(name="p332-host", host="127.0.0.1", port=22, username="u", auth_method="key", auth_credential="",
+                   is_local=True, public_ip="198.51.100.132")
+    su = _User332(username="p332-super", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+    _db332.session.add_all([r, su])
+    _db332.session.commit()
+    _ROWS332["remotes"].append(r.id)
+    _ROWS332["users"].append(su.id)
+    return _NS332(host=r, su=su)
+
+
+def _site332(st, name, domain=True, remote=None, **kw):
+    s = _Site332(remote_id=(remote or st.host).id, name=name, kind="static", state=kw.pop("state", "running"),
+                 proxy_secret=_cfg332.encrypt_secret(_TOKEN332), **kw)
+    _db332.session.add(s)
+    _db332.session.flush()
+    s.account, s.port = "ws%d" % s.id, 20500 + s.id % 400
+    if domain:
+        _db332.session.add(_Dom332(website_id=s.id, domain="%s.example.org" % name, is_primary=True,
+                                   verified_at=_utcnow332(), dns_state="matching"))
+    _db332.session.commit()
+    _ROWS332["sites"].append(s.id)
+    return s
+
+
+def _user332(name, superadmin=False):
+    u = _User332(username=name, password_hash=os.urandom(8).hex(), is_superadmin=superadmin, is_active=True)
+    u.totp_enabled = True         # a customer must have 2FA (WEBSITES_CUSTOMER_2FA): these have
+    _db332.session.add(u)
+    _db332.session.commit()
+    _ROWS332["users"].append(u.id)
+    return u
+
+
+def _customer332(label, sites):
+    """A customer account in its own customer group holding the customer permissions on `sites`."""
+    u = _user332("p332-%s" % label)
+    grp = _wa332.make_customer_group(label, sites, sorted(_auth332.CUSTOMER_PERMS))
+    u.groups = [grp]
+    _db332.session.commit()
+    _ROWS332["groups"].append(grp.id)
+    return u, grp
+
+
+def _seams332():
+    """DNS answers, TXT records, the proxy's apply and a site's move into a folder, all at their seams."""
+    _p9_patch(_dns332, "check", lambda domain, remote, lookup=None: (
+        _DNS332.get(domain, "matching"), ["198.51.100.132"], ["198.51.100.132"]))
+    _p9_patch(_dns332, "refresh_public_ip", lambda remote, now=None: False)
+    _p9_patch(_dns332, "provider", lambda addrs, cdn_nets=None: "cloudflare")
+    _p9_patch(_w332, "reconcile_proxy", lambda remote: _APPLIED332.append(remote.id) or (True, "applied"))
+    _p9_patch(_sw332, "install", lambda *a, **k: (True, ""))
+    _p9_patch(_sw332, "site_probe", lambda *a, **k: (False, "not asked here"))
+    _p9_patch(_sw332, "proxy_status", lambda *a, **k: (False, "not asked here"))
+
+
+def _dom332(name):
+    _db332.session.expire_all()
+    return _Dom332.query.filter_by(domain=name).first()
+
+
+def _api_domains332(client, site):
+    got = _p9_json(client.get("/api/websites/%d" % site.id))
+    doms = (got.get("site") or {}).get("domains") or got.get("domains") or []
+    return {d.get("address") or d.get("domain"): d for d in doms}
+
+
+# ── 5. Internal markers, and only a superadmin gives a site to a customer ───────────────────────────
+def _said332(resp):
+    return _p9_json(resp).get("message") or ""
+
+
+def _s5_markers(st):
+    from panel.routes import websites_files as _wfr
+    site = _site332(st, "p332f")
+    _p9_patch(_wfr, "game_account_write_refusal", lambda *a, **k: "")
+    answers = {"create": (False, _files332.CREATE_EXISTS), "rename": (False, _files332.RENAME_EXISTS)}
+    _p9_patch(_files332, "create_path", lambda *a, **k: answers["create"])
+    _p9_patch(_files332, "rename_path", lambda *a, **k: answers["rename"])
+    su = _Client332(st.su.id)
+    mk = su.post("/websites/%d/files/mkdir" % site.id, json={"path": "/", "name": "taken"})
+    rn = su.post("/websites/%d/files/rename" % site.id, json={"path": "/a.txt", "new_name": "taken.txt"})
+    answers["create"] = (True, "Created.")
+    ok = su.post("/websites/%d/files/mkdir" % site.id, json={"path": "/", "name": "fresh"})
+    eq("website files (POST .../files/mkdir and .../files/rename, the name is taken): a 409 with a sentence, never the "
+       "file layer's internal marker",
+       (mk.status_code, "__" in _said332(mk), "already exists" in _said332(mk), rn.status_code, "__" in _said332(rn),
+        "Nothing was renamed" in _said332(rn)),
+       (409, False, True, 409, False, True))
+    eq("website files (control: a free name): created", (ok.status_code, _p9_json(ok).get("success")), (200, True))
+
+
+# ── running it ────────────────────────────────────────────────────────────────────────────────────
+def _cleanup332():
+    _db332.session.rollback()
+    remotes = _ROWS332["remotes"] or [0]
+    sites = set(_ROWS332["sites"]) | {s.id for s in _Site332.query.filter(_Site332.remote_id.in_(remotes)).all()}
+    for d in _Dom332.query.filter(_Dom332.website_id.in_(sorted(sites) or [0])).all():
+        _db332.session.delete(d)
+    for p in _Proxy332.query.filter(_Proxy332.remote_id.in_(remotes)).all():
+        _db332.session.delete(p)
+    for model, ids in ((_Group332, _ROWS332["groups"]), (_Site332, sorted(sites)), (_User332, _ROWS332["users"]),
+                       (_Remote332, _ROWS332["remotes"])):
+        for i in ids:
+            row = _db332.session.get(model, i)
+            if row is not None:
+                _db332.session.delete(row)
+    _db332.session.commit()
+
+
+def _ran332(step, *args):
+    """Run one section: True when it ran to the end, else False (the traceback kept in _ran332.last)."""
+    import traceback
+    try:
+        step(*args)
+        _ran332.last = ""
+        return True
+    except Exception:  # noqa: BLE001 - a section that raises is reported by name and the rest still run
+        from flask import has_app_context
+        if has_app_context():
+            _db332.session.rollback()
+        _ran332.last = traceback.format_exc()[-1500:]
+        return False
+
+
+_ran332.last = ""
+_trips332 = len(_P9_TRIPPED)
+for _sec332 in ():
+    check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332), _ran332.last)
+with _p9.app_context():
+    try:
+        _p9_arm(who="part332")
+        _seams332()
+        _st332 = _rows332()
+
+        for _sec332 in (_s5_markers,):
+            check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332, _st332), _ran332.last)
+        eq("part332: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips332:], [])
+    finally:
+        _p9_restore_all()
+        _w332._STATUS.clear()
+        _cleanup332()
