@@ -275,7 +275,8 @@ def _register_user_edits(app):
     @step_up_required
     def edit_user(user_id):
         user = User.query.get_or_404(user_id)
-        want_superadmin = request.form.get("is_superadmin") == "on"
+        form = _edit_form(user)
+        want_superadmin = form["is_superadmin"] == "on"
         # A user with only MANAGE_USERS must not be able to touch a superadmin account, nor
         # grant/revoke superadmin — either would be a privilege escalation (e.g. resetting a
         # superadmin's password and logging in as them, or promoting themselves).
@@ -284,7 +285,7 @@ def _register_user_edits(app):
             return _form_err(_refused, "manage_users")
         # The owner's account (panel/security/owner.py): nobody else may change it, and the owner
         # may not deactivate, demote or rename it. Every account is refused deactivating itself.
-        _refused = _owner.owner_edit_refusal(current_user, user, request.form)
+        _refused = _owner.owner_edit_refusal(current_user, user, form)
         if _refused:
             return _owner.refuse(current_user, user, _owner_edit_what(user), _refused, "manage_users")
 
@@ -297,7 +298,7 @@ def _register_user_edits(app):
         if _rename_err:
             return _form_err(_rename_err, "manage_users")
 
-        _apply_profile_fields(user)
+        _apply_profile_fields(user, form["is_active"] == "on")
         user.is_superadmin = want_superadmin
 
         # THE LOCKOUT GUARD RUNS HERE, before anything below can commit. It used to sit at the very
@@ -332,8 +333,9 @@ def _register_user_edits(app):
         # a reset password and revoked sessions that nobody ever saw. The isdecimal() that
         # replaced it was not "an id" either: 5,000 ASCII digits passed it and int() raised (the
         # same 500), 2**64 overflowed the SQLite driver, and '١٢' was read as group 12.
-        group_ids = _posted_ids("groups")
-        user.groups = grantable_groups(group_ids, existing=list(user.groups or []))
+        if form["groups"]:
+            group_ids = _posted_ids("groups")
+            user.groups = grantable_groups(group_ids, existing=list(user.groups or []))
 
         db.session.commit()
         _audit_user_edit(user, _old_username, _pending_audit)
@@ -704,13 +706,40 @@ def _apply_rename(user):
     return None
 
 
-def _apply_profile_fields(user):
-    """Set the display name, e-mail and active flag from the edit form; deactivating signs the account out."""
+# The edit form's switches and checkbox lists. An unticked checkbox posts nothing, so the form names each one it
+# carries in a hidden `fields` input; one it does not carry (a scripted POST, a form without it) keeps the value.
+_EDIT_SWITCHES = ("is_superadmin", "is_active")
+
+
+def _edit_form(user):
+    """The edit the form asks for: {"is_superadmin", "is_active": "on" or "", "username", "groups": carried}.
+
+    A switch the request neither names in `fields` nor sends keeps the account's value. Read whole from the
+    form, an edit that left out is_active deactivated the account (and signed it out everywhere), one that
+    left out is_superadmin demoted it, and one with no groups emptied them.
+    """
+    shown = set(request.form.getlist("fields"))
+    got = {"username": request.form.get("username", ""), "groups": "groups" in shown or "groups" in request.form}
+    for name in _EDIT_SWITCHES:
+        carried = name in shown or name in request.form
+        got[name] = "on" if (request.form.get(name) == "on" if carried else getattr(user, name)) else ""
+    return got
+
+
+def _apply_profile_fields(user, active=None):
+    """Set the display name, e-mail and active flag from the edit form; deactivating signs the account out.
+
+    `active` is _edit_form's answer (None: the form's is_active as sent). An e-mail field the request does
+    not send leaves the address as it is.
+    """
+    if active is None:
+        active = request.form.get("is_active") == "on"
     user.display_name = (request.form.get("display_name") or user.display_name or "").strip()
-    _new_email = request.form.get("email", "").strip()
-    user.email = encrypt_secret(_new_email) if _new_email else None
+    if "email" in request.form:
+        _new_email = request.form.get("email", "").strip()
+        user.email = encrypt_secret(_new_email) if _new_email else None
     _was_active = bool(user.is_active)
-    user.is_active = request.form.get("is_active") == "on"
+    user.is_active = bool(active)
     if _was_active and not user.is_active:
         # load_user() refuses an inactive account, so the sessions are already dead the moment
         # this commits. Clear the registry rows and bump the epoch anyway: an offboarded

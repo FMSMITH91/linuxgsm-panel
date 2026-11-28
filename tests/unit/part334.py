@@ -14,6 +14,8 @@
 5. Backup upload part files (services/upload_sweep, routes/backup_upload): a game upload's start records its
    server, and the sweep removes stale part files there (and in the panel's own backup dir) after a restart,
    not at the next upload; never beside a running upload or as an account the host has not confirmed.
+6. Editing a user (POST /users/<id>/edit) changes only the switches and lists the request carries: the form names
+   them in hidden `fields` inputs, and one a scripted POST leaves out keeps the account's value.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -409,6 +411,50 @@ def _sweep_checks334():
 
 
 _SECTIONS334 += [_sweep_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 6. Editing a user changes only what the request carries
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _edit_user334(data):
+    """POST /users/<id>/edit for a fresh active account in a group with an e-mail: (status, active, groups, e-mail)."""
+    from panel.core.config import decrypt_secret as _dec334, encrypt_secret as _enc334
+    from panel.db.models import Group as _Grp334, User as _U334
+    from panel.security import auth as _auth334
+    with _p9.app_context():
+        g = _Grp334(name="p334_edit", description="", is_default=False)
+        u = _U334(username="p334_edit", password_hash=_auth334.hash_password("Str0ng!passw0rd-p334"), display_name="p334",
+                  is_superadmin=False, is_active=True, email=_enc334("p334@example.com"))
+        u.groups.append(g)
+        _db334.session.add_all([g, u])
+        _db334.session.commit()
+        uid, gid = u.id, g.id
+    try:
+        body = dict(data, username="p334_edit")
+        code = _p9_client(P9_ADMIN).post("/users/%d/edit" % uid, data=body).status_code
+        with _p9.app_context():
+            u = _db334.session.get(_U334, uid)
+            return code, bool(u.is_active), [x.id == gid for x in u.groups], _dec334(u.email) if u.email else None
+    finally:
+        with _p9.app_context():
+            for row in (_db334.session.get(_U334, uid), _db334.session.get(_Grp334, gid)):
+                if row is not None:
+                    _db334.session.delete(row)
+            _db334.session.commit()
+
+
+def _edit_checks334():
+    scripted = _edit_user334({"display_name": "renamed"})
+    check("users: an edit that leaves out the switches, the groups and the e-mail (a scripted POST) keeps the "
+          "account active, in its groups and with its e-mail (it was deactivated, emptied and its address cleared)",
+          scripted[1:] == (True, [True], "p334@example.com") and scripted[0] in (200, 302), repr(scripted))
+    form = _edit_user334({"display_name": "renamed", "email": "", "fields": ["groups", "is_active"]})
+    check("users: ...while the edit form, which names the switches and lists it carries, still deactivates, empties "
+          "the groups and clears the e-mail when they are unticked or empty (control)",
+          form[1:] == (False, [], None) and form[0] in (200, 302), repr(form))
+
+
+_SECTIONS334 += [_edit_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

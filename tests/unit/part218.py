@@ -621,7 +621,8 @@ def _s218_deactivate_delete():
     _subscribe218(d, _browser218(82))
     with _p9.app_context():
         gid = _db218.session.get(_U218, a).groups[0].id
-    r = _p9_client(P9_ADMIN).post("/users/%d/edit" % a, data={"display_name": "p218_deact", "groups": [str(gid)]})
+    r = _p9_client(P9_ADMIN).post("/users/%d/edit" % a, data={"display_name": "p218_deact", "groups": [str(gid)],
+                                                                    "fields": ["groups", "is_active"]})
     gone = _rows218(a)
     rd = _p9_client(P9_ADMIN).post("/users/%d/delete" % d)
     with _p9.app_context():
