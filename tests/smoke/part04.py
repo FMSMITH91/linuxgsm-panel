@@ -2970,7 +2970,7 @@ with app.app_context():
     _bind_cfg0 = _am.load_config()
 _bind_port = _bind_cfg0.get("port", 5000)
 try:
-    _rs_bind.remote_ufw_open_port = lambda srv, port, proto=None, comment="": (
+    _rs_bind.remote_ufw_open_port = lambda srv, port, proto=None, comment="", **_k: (
         _bind_fw.append(("open", port)), (True, ""))[1]
     _rs_bind.remote_ufw_close_port = lambda srv, port, proto=None, force=False, **_k: (
         _bind_fw.append(("close", port)), (True, ""))[1]
