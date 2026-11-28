@@ -46,6 +46,9 @@
 18. Website routes the earlier parts left least covered: the PHP settings and app environment forms' refusals (POST
     /websites/<id>/php and /app: nothing stored, nothing written) and the backups routes' refusals, a failed
     safety backup before a restore (nothing restored, the site started again), and a host that does not answer.
+19. Ownership (POST /websites/<id>/domains/check, website_ownership.prove, websites_proxy._served): a domain an
+    operator showed by its exact A/AAAA answer stays shown, and served, after its site is given to a customer, while
+    that answer holds; a check that drops its proof stops serving it at once; no proof, never served.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -1492,6 +1495,92 @@ def _coverage_checks334():
 
 
 _SECTIONS334 += [_coverage_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 19. A domain an operator showed, on a site later given to a customer: still served, and the page agrees
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _owned_rows334():
+    """A superadmin, a host, an operator's site given to a customer group, its domain shown by "host" and verified."""
+    from panel.core.clock import utcnow as _now334
+    from panel.core.config import encrypt_secret as _enc334
+    from panel.db.models import Group as _G334, RemoteServer as _R334, User as _U334, Website as _W334
+    from panel.db.models import WebsiteDomain as _D334
+    with _p9.app_context():
+        r = _R334(name="p334-ownhost", host="127.0.0.1", port=22, username="u", auth_method="key", auth_credential="",
+                  is_local=True, public_ip="198.51.100.137")
+        su = _U334(username="p334-ownsuper", password_hash=os.urandom(8).hex(), is_superadmin=True, is_active=True)
+        g = _G334(name="customer-p334own", description="", is_default=False, is_customer=True)
+        _db334.session.add_all([r, su, g])
+        _db334.session.commit()
+        w = _W334(remote_id=r.id, name="p334-own", kind="static", state="running", enabled=True,
+                  proxy_secret=_enc334("p" * 40))
+        _db334.session.add(w)
+        _db334.session.flush()
+        w.account, w.port = "ws%d" % w.id, 20997
+        w.groups.append(g)
+        _db334.session.add(_D334(website_id=w.id, domain="p334own.example.org", path="", is_primary=True,
+                                 owner_proof="host", verified_at=_now334()))
+        _db334.session.commit()
+        return su.id, {"own": w.id}, r.id, g.id
+
+
+def _own_check334(su, sid, state):
+    """Check again the site's domain with DNS answering `state` and no TXT record: (proof, served, proxy applied)."""
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
+    from panel.db.models import Website as _W334
+    from panel.routes import websites as _w334, websites_domains as _wd334
+    from panel.services import website_txt as _txt334, websites_proxy as _wpx334
+    applied = []
+    _p9_patch(_wd334._dns, "check", lambda domain, remote: (state, ["198.51.100.137"], []))
+    _p9_patch(_wd334._dns, "refresh_public_ip", lambda *a, **k: None)
+    _p9_patch(_txt334, "lookup", lambda name: [])
+    _p9_patch(_w334, "reconcile_proxy", lambda remote: (applied.append(1), (True, ""))[1])
+    try:
+        r = _p9_client(su).post("/websites/%d/domains/check" % sid, json={"domain": "p334own.example.org"},
+                                headers={"X-Requested-With": "XMLHttpRequest"})
+    finally:
+        _p9_restore_all()
+    with _p9.app_context():
+        w = _db334.session.get(_W334, sid)
+        row = w.domains[0]
+        return r.status_code, row.owner_proof, row.verified_at is not None, [d.domain for d in _wpx334._served(w)], len(applied)
+
+
+def _owned_checks334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    su, ids, rid, gid = _owned_rows334()
+    try:
+        kept = _own_check334(su, ids["own"], "matching")
+        moved = _own_check334(su, ids["own"], "cdn")
+    finally:
+        from panel.db.models import Group as _G334
+        _wp_drop334(su, ids, rid)
+        with _p9.app_context():
+            g = _db334.session.get(_G334, gid)
+            if g is not None:
+                _db334.session.delete(g)
+                _db334.session.commit()
+    check("ownership: a domain an operator showed (host), on a site later given to a customer, keeps its proof and is "
+          "still served while it answers this host exactly (as domains verified before records do); the page no longer "
+          "asks for a record the proxy does not need", kept == (200, "host", True, ["p334own.example.org"], 0), repr(kept))
+    check("ownership: ...and when its DNS moves off this host with no record, the check drops its proof AND stops "
+          "serving it (verified_at cleared, the proxy applied at once): the page and the proxy agree",
+          moved == (200, "", False, [], 1) and len(_P9_TRIPPED) == trips, repr((moved, _P9_TRIPPED[trips:])))
+
+
+def _served_needs_proof334():
+    from types import SimpleNamespace as _SN334
+    from panel.services import websites_proxy as _wpx334
+    rows = [_SN334(domain="a.example.org", is_primary=True, id=1, verified_at=1, owner_proof=""),
+            _SN334(domain="b.example.org", is_primary=False, id=2, verified_at=1, owner_proof="txt")]
+    got = [d.domain for d in _wpx334._served(_SN334(domains=rows))]
+    check("ownership (the proxy): a domain with a check date but no proof is never served, in every mode",
+          got == ["b.example.org"], repr(got))
+
+
+_SECTIONS334 += [_owned_checks334, _served_needs_proof334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

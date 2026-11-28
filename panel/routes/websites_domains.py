@@ -357,8 +357,15 @@ def _check(site, row):
     newly = state in _dns.VERIFIED and row.verified_at is None and _own.proven(row)
     if newly:
         row.verified_at = utcnow()
+    # A domain a check no longer finds shown (its DNS moved off this host, and no record) stops being served: the
+    # proxy serves on verified_at, and the page said "Show this domain is yours" while the proxy still served it.
+    dropped = was and not _own.proven(row) and row.verified_at is not None
+    if dropped:
+        row.verified_at = None
     db.session.commit()
     said = _check_sentence(site, row, state)
+    if dropped and site.enabled:
+        _w.reconcile_proxy(site.remote)
     if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
