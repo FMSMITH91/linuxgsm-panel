@@ -6024,8 +6024,9 @@ check("register_routes: helper closures inside it <= %d (currently %d)"
 # server the viewer can reach), and Check games now (VIEW_CONSOLE, the viewer's own servers).
 # 394, was 392: panel/routes/websites_app_admin.py's WordPress administrators and their password reset (through
 # site_for with the site's manage permission, step-up).
-check("register_routes: every one of the 394 views is still accounted for",
-      len(_rr_views) + _MOVED_VIEWS == 394,
+# 395, was 394: panel/routes/websites_domains.py's override of a domain's ownership record (superadmin, with a reason).
+check("register_routes: every one of the 395 views is still accounted for",
+      len(_rr_views) + _MOVED_VIEWS == 395,
       "views inside=%d, moved out=%d" % (len(_rr_views), _MOVED_VIEWS))
 # These two use current_app, which only equals the closed-over `app` inside a request — every
 # caller is a view, so that holds. If they drift back inside a closure, the reasoning stops being

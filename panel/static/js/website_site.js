@@ -226,6 +226,8 @@
     li.appendChild(domainInfo(dm));
     // A site in a folder shares its domain's origin with the other sites on it (services/website_folders).
     if (dm.shared_note) li.appendChild(WS.raw('div', 'small text-warning text-break', dm.shared_note));
+    // Ownership (services/website_ownership): the TXT record to create before it is served, or how it was shown.
+    if (dm.owner_note) li.appendChild(WS.raw('div', 'small text-break ' + (dm.owner_proof ? 'text-secondary' : 'text-warning'), dm.owner_note));
     domainNotes(li, dm);
     if (WS.can.manage) li.appendChild(domainButtons(dm));
     return li;
@@ -281,6 +283,7 @@
     var row = WS.node('div', 'd-flex flex-wrap gap-2 mt-1');
     row.appendChild(WS.button(WS.T('Check again'), 'arrow-repeat', 'wsDomain', ['check', Number(dm.id)]));
     if (!dm.is_primary) row.appendChild(WS.button(WS.T('Make primary'), 'star', 'wsDomain', ['primary', Number(dm.id)]));
+    if (WS.can.sup && !dm.owner_proof) row.appendChild(WS.button(WS.T('Serve without the record'), 'shield-exclamation', 'wsDomainOverride', [Number(dm.id)]));
     row.appendChild(WS.button(WS.T('Remove'), 'x-lg', 'wsDomain', ['remove', Number(dm.id)], 'btn-outline-danger'));
     return row;
   }
@@ -353,25 +356,34 @@
     ['wd-folder-domain', 'wd-folder-path', 'wd-folder-add'].forEach(function (id) { var e = WS.el(id); if (e) e.disabled = none; });
     WS.show('wd-folder-none', none);
   }
+  // Add an address. One whose domain another tenant's website uses is added only once the viewer confirms the
+  // server's sentence, which names both tenants and the shared sign-ins.
+  function addAddress(body, onAdded) {
+    WS.say('wd-msg', WS.T('Adding…'));
+    WS.post(WS.R.act(ID, 'domains/add'), body).then(function (d) {
+      if (d && d.confirm_shared && !body.confirm_shared) {
+        WS.say('wd-msg', '');
+        window.confirmDialog({title: WS.T('Share this domain with another tenant?'), icon: 'exclamation-triangle',
+          confirmClass: 'btn-warning', confirmLabel: WS.T('Add it anyway'), bodyText: String(d.message || ''),
+          onConfirm: function () { addAddress(Object.assign({}, body, {confirm_shared: true}), onAdded); }});
+        return;
+      }
+      if (WS.done(d, 'wd-msg')) onAdded(d);
+    });
+  }
   window.wsFolderAdd = function (e) {
     if (e && e.preventDefault) e.preventDefault();
     var inp = WS.el('wd-folder-path'), sel = WS.el('wd-folder-domain');
-    WS.say('wd-msg', WS.T('Adding…'));
-    WS.post(WS.R.act(ID, 'domains/add'), {domain: sel.value, folder: inp.value.trim()}).then(function (d) {
-      if (WS.done(d, 'wd-msg')) {
-        inp.value = '';
-        if (d.moved_note) WS.say('wd-msg', d.moved_note, 'err');
-        WS.reload();
-      }
+    addAddress({domain: sel.value, folder: inp.value.trim()}, function (d) {
+      inp.value = '';
+      if (d.moved_note) WS.say('wd-msg', d.moved_note, 'err');
+      WS.reload();
     });
   };
   window.wsDomainAdd = function (e) {
     if (e && e.preventDefault) e.preventDefault();
     var inp = WS.el('wd-domain');
-    WS.say('wd-msg', WS.T('Adding…'));
-    WS.post(WS.R.act(ID, 'domains/add'), {domain: inp.value.trim()}).then(function (d) {
-      if (WS.done(d, 'wd-msg')) { inp.value = ''; WS.reload(); }
-    });
+    addAddress({domain: inp.value.trim()}, function () { inp.value = ''; WS.reload(); });
   };
   // The site's certificate line: its issuer, the domains on it and its expiry, or automatic.
   function renderSiteCert(sc) {
@@ -410,12 +422,15 @@
     var key = WS.el('wd-cert-key');
     if (own) { body.cert = WS.el('wd-cert-pem').value; body.key = key.value; }
     key.value = '';                         // the key never stays in the page after it is sent
-    WS.say('wd-cert-msg', WS.T('Saving…'));
-    WS.post(WS.R.act(ID, 'cert'), body).then(function (d) {
-      var ok = WS.done(d, 'wd-cert-msg');
-      var notes = WS.clear(WS.el('wd-cert-notes'));
-      ((d && d.notes) || []).forEach(function (n) { notes.appendChild(WS.raw('li', 'text-warning-emphasis', n)); });
-      if (ok) { WS.el('wd-cert-pem').value = ''; WS.reload(); }
+    // A stale sign-in confirms the password in place first (the route asks for it: step_up_required).
+    WS.stepUp(function () {
+      WS.say('wd-cert-msg', WS.T('Saving…'));
+      WS.post('/websites/' + ID + '/cert', body).then(function (d) {
+        var ok = WS.done(d, 'wd-cert-msg');
+        var notes = WS.clear(WS.el('wd-cert-notes'));
+        ((d && d.notes) || []).forEach(function (n) { notes.appendChild(WS.raw('li', 'text-warning-emphasis', n)); });
+        if (ok) { WS.el('wd-cert-pem').value = ''; WS.reload(); }
+      });
     });
   };
   window.wsDomain = function (verb, domainId) {
@@ -426,6 +441,32 @@
     if (verb !== 'remove') { go(); return; }
     window.confirmDialog({title: WS.T('Remove this domain?'), icon: 'x-circle', confirmClass: 'btn-danger', confirmLabel: WS.T('Remove'),
       bodyText: WS.T('The site stops answering on it and its certificate is no longer renewed.'), onConfirm: go});
+  };
+
+  // A superadmin serves a domain without its ownership record: the reason is asked, kept and shown beside it.
+  window.wsDomainOverride = function (domainId) {
+    var box = WS.node('div', 'mt-2');
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'form-control';
+    inp.maxLength = 200;
+    inp.id = 'wd-override-reason';
+    var label = WS.node('label', 'form-label small', WS.T('Why (kept, and shown beside the domain)'));
+    label.htmlFor = inp.id;
+    box.appendChild(label);
+    box.appendChild(inp);
+    window.confirmDialog({title: WS.T('Serve this domain without its ownership record?'), icon: 'shield-exclamation',
+      confirmClass: 'btn-warning', confirmLabel: WS.T('Serve it'), bodyNode: box,
+      bodyText: WS.T('Nothing then shows this site owns the name. Do it only for a domain you know is this site owner\'s.'),
+      onConfirm: function () {
+        var reason = inp.value.trim();
+        WS.stepUp(function () {
+          WS.say('wd-msg', WS.T('Working…'));
+          WS.post('/websites/' + ID + '/domains/override', {id: domainId, reason: reason}).then(function (d) {
+            if (WS.done(d, 'wd-msg')) WS.reload();
+          });
+        });
+      }});
   };
 
   // ── database ──
@@ -572,7 +613,9 @@
       bodyText: WS.T(ask.body), onConfirm: function () {
         WS.stepUp(function () {
           WS.say('wb-msg', WS.T('Working…'));
-          WS.post(WS.R.act(ID, 'backups/' + verb), {name: name}).then(function (d) { if (WS.done(d, 'wb-msg')) loadBackups(); });
+          // Each address written out (not built from `verb`), so the step-up gate reads the restore's.
+          var to = verb === 'restore' ? '/websites/' + ID + '/backups/restore' : '/websites/' + ID + '/backups/delete';
+          WS.post(to, {name: name}).then(function (d) { if (WS.done(d, 'wb-msg')) loadBackups(); });
         });
       }});
   };
@@ -624,7 +667,7 @@
       bodyText: deleteText(),
       requireText: F.name, requireLabel: WS.T('Website name'), onConfirm: function () {
         WS.stepUp(function () {
-          WS.post(WS.R.act(ID, 'delete'), {confirm: F.name}).then(function (d) {
+          WS.post('/websites/' + ID + '/delete', {confirm: F.name}).then(function (d) {
             if (WS.done(d, 'wset-msg')) location.href = WS.safePath(F.listUrl) || WS.url('/');
           });
         });

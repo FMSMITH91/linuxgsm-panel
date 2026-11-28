@@ -147,6 +147,10 @@ def _seams316():
         return True, "purged=yes"
     _p9_patch(_sw316, "install", install)
     _p9_patch(_sw316, "proxy_apply", apply)
+    # Every domain here is shown to be its site's (its ownership record holds the site's value): tunnel mode serves a
+    # domain only then (services/website_ownership; part332 checks the record is asked for).
+    from panel.services import website_txt as _txt316
+    _p9_patch(_txt316, "lookup", lambda name, servers=None, port=53: [s.domain_proof for s in _Site316.query.all()])
     _p9_patch(_sw316, "_helper", helper)
     _p9_patch(_sw316, "ports_apply", lambda *a, **k: (True, _sw316.OK_PORTS))
     _p9_patch(_sw316, "proxy_stop", lambda *a, **k: (True, "stopped"))
@@ -275,8 +279,9 @@ def _s3_tunnel(st):
         text = (_REC316["apply"] or [""])[-1]
         lines = text.split("\n")
         seen[mode] = ("http://p316-tun.example.org {" in lines, "p316-tun.example.org {" in lines)
-    eq("tunnel (POST /websites/<id>/enable): in tunnel mode the site's domain is served though its DNS points at "
-       "the tunnel's provider (no check can pass there); in public mode an unchecked domain is still left out",
+    eq("tunnel (POST /websites/<id>/enable): in tunnel mode the site's domain, shown to be its own by its ownership "
+       "record, is served though its DNS points at the tunnel's provider (no DNS check can pass there); in public mode "
+       "an unchecked domain is still left out",
        seen, {"public": (False, False), "tunnel": (True, False)})
     real = _w316.current_user
     _w316.current_user = _NS316(is_superadmin=False)

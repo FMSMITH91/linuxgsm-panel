@@ -1,0 +1,19 @@
+{
+  "Only a superadmin can give a new website to a customer.": "Solo un superadministrador puede asignar un sitio web nuevo a un cliente.",
+  "{domain} is used by {others}, and this website belongs to {mine}. On one domain both are one origin to browsers: each can read the other's sign-ins and act for its visitors. A subdomain keeps them apart. Confirm only if both are the same people.": "{domain} lo usa {others}, y este sitio web pertenece a {mine}. En un mismo dominio, ambos son un solo origen para los navegadores: cada uno puede leer los inicios de sesión del otro y actuar en nombre de sus visitantes. Un subdominio los mantiene separados. Confirma solo si ambos son las mismas personas.",
+  "the panel's own websites (no customer)": "los sitios web propios del panel (sin cliente)",
+  "This address is blocked for other websites too, so only the administrator can unblock it. Ask them.": "Esta dirección también está bloqueada para otros sitios web, así que solo el administrador puede desbloquearla. Pídeselo.",
+  "The ban on {ip} changed while you asked (another website's visitors were counted too). Look at the list again.": "El bloqueo de {ip} cambió mientras lo pedías (también se contaron visitantes de otro sitio web). Vuelve a mirar la lista.",
+  "Show this domain is yours: create a TXT record named {record} with the value {value}, then press Check again.": "Demuestra que este dominio es tuyo: crea un registro TXT llamado {record} con el valor {value} y pulsa Comprobar de nuevo.",
+  "Checked before ownership records existed, so it stays online. If it is ever added again it needs a TXT record named {record} with the value {value}.": "Se comprobó antes de que existieran los registros de propiedad, así que sigue en línea. Si alguna vez se vuelve a añadir, necesitará un registro TXT llamado {record} con el valor {value}.",
+  "Served without an ownership record, by a superadmin: {reason}": "Servido sin registro de propiedad, por decisión de un superadministrador: {reason}",
+  "Before this domain can be added, show it is yours: create a TXT record named {record} with the value {value}, then add it again.": "Antes de poder añadir este dominio, demuestra que es tuyo: crea un registro TXT llamado {record} con el valor {value} y vuelve a añadirlo.",
+  "Say why this domain is served without its ownership record.": "Indica por qué este dominio se sirve sin su registro de propiedad.",
+  "Share this domain with another tenant?": "¿Compartir este dominio con otro cliente?",
+  "Add it anyway": "Añadirlo de todos modos",
+  "Serve without the record": "Servir sin el registro",
+  "Why (kept, and shown beside the domain)": "Por qué (se guarda y se muestra junto al dominio)",
+  "Serve this domain without its ownership record?": "¿Servir este dominio sin su registro de propiedad?",
+  "Serve it": "Servirlo",
+  "Nothing then shows this site owns the name. Do it only for a domain you know is this site owner's.": "Entonces nada demuestra que este sitio sea dueño del nombre. Hazlo solo con un dominio que sepas que es del propietario de este sitio."
+}

@@ -21,6 +21,15 @@ STDIN_VERBS = frozenset({"website-proxy-apply"})
 # Blocked visitors: the websites' two fail2ban jails (services/websites_guard.JAILS), and a visitor's address as the
 # helper takes it (v_guard_ip): an IPv4 or IPv6 address and nothing else, no zone.
 GUARD_JAILS = ("lgsm-web-login", "lgsm-web-scan")
+# A tenant's Unblock names the jails and sites the ban's entry named (website-guard-release-if): the helper's
+# WEB_GUARD_JAIL_LIST and WEB_GUARD_SITES, the same shapes.
+GUARD_JAIL_LIST = r"(?:lgsm-web-login|lgsm-web-scan)(?:,(?:lgsm-web-login|lgsm-web-scan))?"
+_GUARD_SITE = r"[a-z0-9.-]{1,253}(?:/[a-z0-9_-]{1,63}){0,8}"
+GUARD_SITES = r"(?:-|(?:%s|\+)(?:,(?:%s|\+)){0,16})" % (_GUARD_SITE, _GUARD_SITE)
+
+
+def _guard_jails_ok(s):
+    return bool(re.fullmatch(GUARD_JAIL_LIST, s)) and s.split(",") == sorted(set(s.split(",")))
 
 
 def _guard_ip_ok(s):
@@ -57,6 +66,8 @@ def argv(error, choice):
     cpu = _matcher(lambda s: s.isdecimal() and 100 <= int(s) <= 64000, "not a CPU share in thousandths", error)
     ip = _matcher(_guard_ip_ok, "not an address", error)
     jail = choice(*GUARD_JAILS)
+    jails = _matcher(_guard_jails_ok, "not website jails", error)
+    sites = _matcher(lambda s: len(s) <= 8192 and bool(re.fullmatch(GUARD_SITES, s)), "not the sites of a ban", error)
     seq = _matcher(lambda s: s.isdecimal() and len(s) <= 12, "not an event number", error)
     bantime = _matcher(lambda s: bool(re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,6})?", s)) and 1 <= float(s) <= 31536000,
                        "not a ban time", error)
@@ -72,7 +83,7 @@ def argv(error, choice):
         "website-guard-ban": [ip, jail, bantime], "website-guard-ban-at": [ip, jail, stamp, bantime, choice("0", "1")],
         "website-guard-prolong": [ip, jail, stamp, bantime],
         "website-guard-unban": [ip, jail], "website-guard-flush": [jail],
-        "website-guard-list": [seq], "website-guard-release": [ip],
+        "website-guard-list": [seq], "website-guard-release": [ip], "website-guard-release-if": [ip, jails, sites],
     }
     return {verb: (checks, lambda a: [], None) for verb, checks in validators.items()}
 

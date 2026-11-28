@@ -162,7 +162,8 @@ the Websites page:
   and Cloudflare brings visitors in. In Cloudflare's dashboard, give each website's domain a **Public
   Hostname** on that tunnel with the service `http://localhost:19080` (the card and each site's Domains tab
   show it). A domain needs no DNS check in this mode (its DNS points at Cloudflare, not the host): the web
-  proxy serves every domain of an online site, and its Domains tab says HTTPS comes from the tunnel. Paste the token once: the panel stores it encrypted, never shows it
+  proxy serves every domain of an online site once its ownership record is in place (see
+  [Domains and certificates](#domains-and-certificates)), and its Domains tab says HTTPS comes from the tunnel. Paste the token once: the panel stores it encrypted, never shows it
   again, and keeps it off every command line and log. Leave the box empty to keep the saved one. If the
   connector cannot start (a wrong token, or the host cannot reach the internet), the card says so;
   applying again tries at once, even after several failures in a row. An apply waits a few seconds after
@@ -236,8 +237,13 @@ What is counted, per address:
   `member.php`, SMF's `index.php?action=login2`). WordPress answers 200 to a wrong password, so attempts
   are counted, not failures: 10 in 10 minutes by default.
 - **Scanner requests**: paths nobody but a scanner asks for (`.env`, `.git`, backups of `wp-config.php`,
-  `server-status`, phpMyAdmin and the like) and the site's own **Block a path** rules: 3 in 10 minutes by
-  default.
+  `server-status`, phpMyAdmin and the like): 3 in 10 minutes by default. A request a browser was sent by
+  another website (it says so in its `Sec-Fetch-Site` header) is refused as before but not counted, so a page
+  elsewhere with a few hidden images cannot get its readers blocked from every site on the host.
+
+A site's own **Block a path** rules are refused by that site alone and never counted: a ban holds for every
+site on the host, so one customer's rule (blocking `/*`, say) must not block visitors from everyone else's
+sites.
 
 Only those requests are written to the web proxy's security log (`/var/log/lgsm-web-proxy/security.log`,
 readable by root alone, kept two days), and only the time, the visitor's address, the method, the site's
@@ -258,11 +264,18 @@ the panel's login whitelist, so a CDN's own address is never blocked.
 
 Each website's **Rules** tab lists the addresses blocked while attacking it (why, since when and until
 when), with **Unblock**, and counts the host's other blocked addresses, which are kept off this website too
-(they attacked another one, so they are not named). A ban is listed on the site its counted requests asked for
-(never the site of a refused request), and a ban fail2ban puts back after a restart keeps that site. Until when
-is fail2ban's own end: a growing ban is raised by fail2ban a moment after it starts, and the list follows it.
-Unblock asks first, then lifts the address in fail2ban and in the web proxy, and its row leaves the list at once;
-an address already lifted on the host (fail2ban's `unbanip`) answers that it was already unblocked. Every ban, every ban's end and every Unblock is in the audit
+(they attacked another one, so they are not named). A ban is listed on every site its counted requests asked
+for in the jail's window (never the site of a refused request), so an address that guessed passwords on two
+websites is on both lists; a second ban of the same address adds to the first, and a ban fail2ban puts back
+after a restart keeps its sites. Until when is fail2ban's own end: a growing ban is raised by fail2ban a moment
+after it starts, and the list follows it. Unblock asks first, then lifts the address in fail2ban and in the web
+proxy, and its row leaves the list at once; an address already lifted on the host (fail2ban's `unbanip`) answers
+that it was already unblocked. A superadmin can unblock any address. Anyone else can unblock only a ban whose
+every site is one they manage: a ban other websites were counted on too is greyed with the reason (only the
+administrator can lift it), so one customer can never cancel the protection of another's sites. If a new ban
+lands while they press it, nothing is lifted and the page says to look again; a customer's Unblock lifts only
+the jails that ban was in. An Unblock is audited on every site the ban named. Every ban, every ban's end and every Unblock (one that found
+the address already lifted, or not blocked for this site, included) is in the audit
 log, each end in its own words: the ban ran its time, it was lifted on the host (fail2ban's `unbanip`), or
 the jail stopped or restarted (a restart blocks the addresses whose ban is still running again). A ban is
 recorded within 30 minutes even when nobody opens the list, with the time it happened. Switching the
@@ -292,6 +305,21 @@ allow-list presets) is shown as **going through** that CDN and is served too: se
 and the web proxy does not serve that domain until a check finds it pointing here.
 When a check finds a domain of a site that is already online pointing here for the first time, the web
 proxy is updated at once and the site answers on it; nothing has to be taken offline and back.
+
+**Showing a domain is yours.** A domain's DNS pointing at the host, or at a CDN in front of it, does not show
+who owns the name: a CDN's addresses serve millions of other domains, and a wildcard record points every
+subdomain at the host. So before the web proxy serves a domain, the panel asks for a TXT record that only the
+domain's owner can create: its name is `_lgsm-verify.` followed by the domain, its value is the website's own
+code, and the domain's line on the Domains tab says both exactly. Press **Check again** once it is in place
+(the panel asks the host's own resolver; it never contacts the domain). The record is needed whenever the
+domain is not an exact A/AAAA match of the host's addresses (behind a CDN, or in Tunnel mode), and always on
+a customer's website. A domain of one of your own websites whose A/AAAA records point straight at the host
+needs none. A customer cannot even add a subdomain of a domain another website uses (or its parent) until the
+record is there. A superadmin can serve a domain without the record with **Serve without the record**, which
+asks why: the reason is kept, shown beside the domain and recorded in the audit log. Domains that were already
+served before the update keep being served; their line says the record will be asked for if the domain is
+ever added again. (OWASP Subdomain Takeover Prevention Cheat Sheet, "Use Domain Verification Where
+Available".)
 
 **Put online** checks every domain's DNS again first. A website goes online only when at least one of its
 domains would be served. If none would be (none points here or goes through Cloudflare yet), it refuses
@@ -345,7 +373,9 @@ of one domain are one origin to a browser: a script one of them serves can read 
 stored data and set cookies for their folders, so a flaw in one app can reach another app's sign-ins. A
 subdomain is a separate origin and does not have that problem. Each folder address on the Domains tab says
 so. The panel still sets each app's cookie path to its folder, which keeps their cookies from colliding,
-but a cookie path is not a security boundary.
+but a cookie path is not a security boundary. Putting a website of one customer on a domain another customer's
+website (or one of the panel's own) uses asks for a confirmation first, naming both and saying each could
+read the other's sign-ins; the audit log records that it was confirmed.
 
 How it works:
 
@@ -570,6 +600,21 @@ must be given the new password, which is then shown under the row (as dots until
 running site (a stopped one from its next start), so its code reaches the database server at once. Deleting a site (on its Settings
 tab) removes its databases and their database user too; if one cannot be removed, nothing else is, and the
 site stays offline for another try. A site still being set up cannot be deleted until that finishes or fails.
+
+Putting a site online, deleting it, restoring a backup, setting or removing its own certificate and switching its
+full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
+password again after**), as the firewall and a game server's delete do.
+
+One thing at a time: while a site is being set up, updated, restored from a backup or deleted, another of those
+on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
+pressed twice removes the site once.
+
+A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
+database's password is refused while its password is being changed.
+
+Showing or resetting a database password, resetting an app administrator's password and **Unblock** are limited
+per user and per website (Settings, **Sensitive website actions per minute**, 10 by default, 0 turns it off); past
+it the panel says how many seconds to wait, and records the refusal once.
 
 ## Updates and settings
 

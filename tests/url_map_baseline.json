@@ -3958,6 +3958,7 @@
     "endpoint": "website_backups_restore",
     "guards": [
       "utils.py:decorated_view",
+      "account_guard.py:wrapped",
       "view:website_backups_restore"
     ],
     "methods": [
@@ -3988,6 +3989,7 @@
     "endpoint": "website_site_cert",
     "guards": [
       "utils.py:decorated_view",
+      "account_guard.py:wrapped",
       "view:website_site_cert"
     ],
     "methods": [
@@ -4038,6 +4040,7 @@
     "endpoint": "website_delete",
     "guards": [
       "utils.py:decorated_view",
+      "account_guard.py:wrapped",
       "view:website_delete"
     ],
     "methods": [
@@ -4068,6 +4071,7 @@
     "endpoint": "website_domain_cert",
     "guards": [
       "utils.py:decorated_view",
+      "account_guard.py:wrapped",
       "view:website_domain_cert"
     ],
     "methods": [
@@ -4079,6 +4083,17 @@
     "guards": [
       "utils.py:decorated_view",
       "view:website_domain_check"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
+  "POST /websites/<int:site_id>/domains/override": {
+    "endpoint": "website_domain_override",
+    "guards": [
+      "utils.py:decorated_view",
+      "account_guard.py:wrapped",
+      "view:website_domain_override"
     ],
     "methods": [
       "POST"
@@ -4108,6 +4123,7 @@
     "endpoint": "website_enable",
     "guards": [
       "utils.py:decorated_view",
+      "account_guard.py:wrapped",
       "view:website_enable"
     ],
     "methods": [

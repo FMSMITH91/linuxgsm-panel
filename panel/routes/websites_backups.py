@@ -19,8 +19,10 @@ from panel.ops.ssh_manager import files as _files
 from panel.ops.ssh_manager import websites as _sw
 from panel.routes import websites as _w
 from panel.routes._shared import game_account_write_refusal
+from panel.security.account_guard import step_up_required
 from panel.security.auth import EDIT_WEBSITE_FILES
 from panel.services import website_backup as _wb
+from panel.services import website_claims as _claims
 from panel.services import website_files as _wf
 from panel.services import websites_access as _wa
 
@@ -121,11 +123,18 @@ def register(app):
 
     @app.route("/websites/<int:site_id>/backups/restore", methods=["POST"])
     @login_required
+    @step_up_required
     def website_backups_restore(site_id):
         site = _wa.site_for(current_user, site_id, EDIT_WEBSITE_FILES)
         name = _name(_w.body())
         refused = _w.say(404, _wb.S_BAD_NAME) if name is None else _refused(site)
-        return refused or _restore(site, name)
+        refused = refused or _w.held_refusal(site, "restore")
+        if refused:
+            return refused
+        try:
+            return _restore(site, name)
+        finally:
+            _claims.release(site.id)
 
     @app.route("/websites/<int:site_id>/backups/delete", methods=["POST"])
     @login_required

@@ -146,7 +146,25 @@ def _site_audit(site, action, detail, ok, who=ACTOR, user=None):
 
 
 def update_site(app, site, who, user=None):
-    """Update `site` with its own Update (routes/websites.install_site); on failure put it back. -> (ok, sentence)."""
+    """Update `site` with its own Update, held as the site's "update" (services/website_claims). -> (ok, sentence).
+
+    A site another action holds now (a Delete, an install, a restore, an Update from its page) is not updated: the
+    History says so and the next window tries again. A site removed meanwhile is left alone.
+    """
+    from panel.routes import websites as _w
+    from panel.services import website_claims as _claims
+    with _claims.site_claim(site.id, "update") as other:
+        if other is not None:
+            said = _claims.busy_sentence(other)
+            _site_audit(site, "update_skipped", "%s: not updated, %s" % (who, i18n.tr(said)), True, who, user)
+            return False, said
+        if _w.gone(site) or site.state == "removing":
+            return False, _w.S_GONE
+        return _update_held(site, who, user)
+
+
+def _update_held(site, who, user):
+    """update_site's work, the site held: install it from its new image; on failure put it back."""
     from panel.routes import websites as _w
     prev = site.image_digest or ""
     ok, said = _w.install_site(site)

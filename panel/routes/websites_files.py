@@ -30,6 +30,14 @@ from panel.services import websites_access as _wa
 S_BAD_PATH = "That path is not inside this website's files."
 S_NO_FILE = "Choose a file to upload."
 S_TOO_LARGE = "The file is larger than the {mb} MB this website has free."
+# The file layer answers a name already taken with an internal marker (files.CREATE_EXISTS, RENAME_EXISTS), never
+# meant for a page: each is said here as the game servers' file routes say it (OWASP Error Handling Cheat Sheet:
+# no internal value reaches the user).
+S_CREATE_EXISTS = ("Something with that name already exists in this folder. "
+                   "Nothing was created — choose another name.")
+S_RENAME_EXISTS = ("Something with that name already exists in this folder. "
+                   "Nothing was renamed — choose another name.")
+_TAKEN = {_files.CREATE_EXISTS: S_CREATE_EXISTS, _files.RENAME_EXISTS: S_RENAME_EXISTS}
 _EDITABLE_MAX = 1024 * 1024         # what the editor opens (files.read_file's own limit)
 
 
@@ -52,8 +60,11 @@ def _upload_bytes(fs, room):
 
 
 def _write_answer(site, action, ok, said, detail):
+    """Audit a write and answer it; a name already taken is a 409 with its sentence, never the file layer's marker."""
+    taken = _TAKEN.get(said) if not ok else None
+    said = taken or said
     _w.audit(site, action, detail if ok else "%s: %s" % (detail, i18n.tr(said)), ok)
-    return _w.done(ok, said)
+    return _w.say(409, said, conflict=True) if taken else _w.done(ok, said)
 
 
 def _read_routes(app):

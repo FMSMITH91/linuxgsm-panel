@@ -20,6 +20,7 @@ from panel.core import i18n
 from panel.ops.ssh_manager import websites as _sw
 from panel.routes import websites as _w
 from panel.routes import websites_apps as _apps
+from panel.security import action_throttle
 from panel.security.account_guard import step_up_needed, step_up_refusal
 from panel.services import website_app_admin as _adm
 from panel.services import websites_access as _wa
@@ -98,4 +99,5 @@ def register(app):
     def website_app_admin_reset(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         refused = _refusal(site)
+        refused = refused if refused is not None else action_throttle.refusal(site, "app_admin_reset")
         return refused if refused is not None else _reset(site, _w.body())

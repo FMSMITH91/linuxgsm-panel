@@ -49,6 +49,7 @@ USAGE
 """
 import base64
 import calendar
+import contextlib
 import errno
 import fcntl
 import filecmp
@@ -3761,6 +3762,14 @@ WEB_GUARD_JAILS = {"lgsm-web-login": "login", "lgsm-web-scan": "scan"}
 # (example.org/forums; the proxy tags a watched request of a site in a folder with lgsm_folder).
 WEB_GUARD_SITE = r"[a-z0-9.-]{1,253}(?:/[a-z0-9_-]{1,63}){0,8}"
 WEB_GUARD_FOLDER = r"(?:/[a-z0-9_-]{1,63}){1,8}"
+# A ban is credited to EVERY site its counted lines asked for (web_guard_hosts), never only the newest, and a second ban
+# of an address already banned adds to its entry, never replaces it (web_guard_merged): a tenant's Unblock may lift a
+# ban only when every site it names is theirs, so the record must not be steerable to one site by one last request.
+# An entry names at most WEB_GUARD_HOSTS_MAX sites; past that, "+" stands for the others (never one tenant's alone).
+WEB_GUARD_HOSTS_MAX = 16
+WEB_GUARD_JAIL_LIST = r"(?:lgsm-web-login|lgsm-web-scan)(?:,(?:lgsm-web-login|lgsm-web-scan))?"
+WEB_GUARD_SITES = r"(?:-|(?:%s|\+)(?:,(?:%s|\+)){0,%d})" % (WEB_GUARD_SITE, WEB_GUARD_SITE, WEB_GUARD_HOSTS_MAX)
+WEB_GUARD_ENTRY_READ = 8192     # bytes of a deny entry read: WEB_GUARD_HOSTS_MAX sites of the longest shape fit
 WEB_F2B_DIR = "/etc/fail2ban"
 WEB_GUARD_JAIL_FILE = "/etc/fail2ban/jail.d/lgsm-web.conf"
 WEB_GUARD_FILTER_FILE = "/etc/fail2ban/filter.d/%s.conf"
@@ -3997,6 +4006,20 @@ def v_guard_ip(s):
     return s.lower()
 
 
+def v_guard_jails(s):
+    """The jails a deny entry names, as the list prints them: one website jail, or both comma-joined in order."""
+    if not re.fullmatch(WEB_GUARD_JAIL_LIST, s) or s.split(",") != sorted(set(s.split(","))):
+        raise ValueError("not website jails")
+    return s
+
+
+def v_guard_sites(s):
+    """The sites a deny entry names, as the list prints them (WEB_GUARD_SITES: comma-joined, "-" or "+" among them)."""
+    if len(s) > WEB_GUARD_ENTRY_READ or not re.fullmatch(WEB_GUARD_SITES, s):
+        raise ValueError("not the sites of a ban")
+    return s
+
+
 def v_guard_seq(s):
     """The number of the last guard event the panel recorded (0: none yet)."""
     if not (s.isdecimal() and len(s) <= 12):
@@ -4036,19 +4059,123 @@ def web_guard_host(lines, ip, tag):
     (untagged) on another site, or a line the other jail counts, never names the site of this ban. A line of a site in
     a folder carries the folder (lgsm_folder): the site is then host/folder.
     """
-    needle, counted = '"client_ip":"%s"' % ip, '"lgsm":"%s"' % tag
     for line in reversed(lines):
-        if needle not in line or counted not in line:
-            continue
-        try:
-            entry = json.loads(line)
-            host = str(entry.get("request", {}).get("host") or "")
-        except (ValueError, AttributeError):
-            continue
-        host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-        if re.fullmatch(r"[a-z0-9.-]{1,253}", host.lower()):
-            return host.lower() + web_guard_folder(entry)
+        site, _when = web_guard_line_site(line, ip, tag)
+        if site:
+            return site
     return "-"
+
+
+def web_guard_line_site(line, ip, tag):
+    """(site, epoch or None) of one security log line from `ip` the jail counts (tagged `tag`), else (None, None)."""
+    if '"client_ip":"%s"' % ip not in line or '"lgsm":"%s"' % tag not in line:
+        return None, None
+    try:
+        entry = json.loads(line)
+        host = str(entry.get("request", {}).get("host") or "")
+    except (ValueError, AttributeError):
+        return None, None
+    host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    if not re.fullmatch(r"[a-z0-9.-]{1,253}", host.lower()):
+        return None, None
+    return host.lower() + web_guard_folder(entry), web_guard_line_time(entry)
+
+
+def web_guard_line_time(entry):
+    """A security log line's time (its "ts": the proxy writes ISO 8601, or epoch seconds) as an epoch, or None."""
+    ts = entry.get("ts")
+    if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+        return int(ts)
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,9})?"
+                     r"(Z|[+-][0-9]{2}:?[0-9]{2})", str(ts or ""))
+    if not m:
+        return None
+    try:
+        base = calendar.timegm(tuple(int(g) for g in m.groups()[:6]) + (0, 0, 0))
+    except (ValueError, OverflowError):
+        return None
+    zone = m.group(7).replace(":", "")
+    offset = 0 if zone == "Z" else (1 if zone[0] == "+" else -1) * (int(zone[1:3]) * 3600 + int(zone[3:5]) * 60)
+    return base - offset
+
+
+def web_guard_hosts(lines, ip, tag, window=None):
+    """Every site the jail's counted lines from `ip` asked for, newest first, within `window` (epochs, both ends in).
+
+    The window is fail2ban's own (the ban's time back to its findtime): the lines that made the ban. A line whose
+    time cannot be read counts (a ban names one site too many rather than one too few). None in the window, the
+    newest counted line's site, as before (web_guard_host); none at all, ["-"].
+    """
+    found = []
+    for line in reversed(lines):
+        site, when = web_guard_line_site(line, ip, tag)
+        if not site or site in found:
+            continue
+        if window is None or when is None or window[0] <= when <= window[1]:
+            found.append(site)
+    return found or [web_guard_host(lines, ip, tag)]
+
+
+def web_guard_sites_text(sites):
+    """The sites as an entry names them: comma-joined, "-" for none, at most WEB_GUARD_HOSTS_MAX ("+" for the rest)."""
+    out = []
+    for site in sites:
+        if site != "-" and site not in out:
+            out.append(site)
+    if len(out) > WEB_GUARD_HOSTS_MAX:
+        out = [s for s in out if s != "+"][:WEB_GUARD_HOSTS_MAX - 1] + ["+"]
+    return ",".join(out) or "-"
+
+
+def web_guard_merged(old, jail, at, until, sites, now):
+    """(jails, at, until, sites) of `ip`'s entry after a ban of `jail`: added to a running ban's, never replacing it.
+
+    `old` is the address's entry (None, or one whose ban has ended: then the new ban alone). The jails are both, the
+    sites every one either named, the start the earlier and the end the later.
+    """
+    if old is None or old["until"] < now:
+        return jail, at, until, web_guard_sites_text(sites)
+    jails = ",".join(sorted(set(old["jails"]) | {jail}))
+    return jails, min(old["at"], at), max(old["until"], until), web_guard_sites_text(list(old["hosts"]) + list(sites))
+
+
+def _web_guard_findtime(jail):
+    """The jail's findtime as its jail file sets it (seconds), or None when it cannot be read."""
+    try:
+        with open(WEB_GUARD_JAIL_FILE, encoding="ascii", errors="replace") as fh:
+            text = fh.read(65536)
+    except OSError:
+        return None
+    section = text.split("[%s]" % jail, 1)
+    m = re.search(r"^findtime = ([0-9]{1,9})$", section[1].split("\n[", 1)[0], re.M) if len(section) == 2 else None
+    return int(m.group(1)) if m else None
+
+
+def _web_guard_window(jail, at):
+    """The epochs of the lines that made a ban of `jail` at `at`: back to its findtime (None: unknown, every line)."""
+    findtime = _web_guard_findtime(jail)
+    return None if findtime is None else (at - findtime - 5, at + 5)
+
+
+@contextlib.contextmanager
+def _web_guard_locked():
+    """Hold the deny list's lock (an exclusive flock on its root-owned folder, never replaced) for the block.
+
+    Every change of an entry (a ban, its prolonging, fail2ban's unban, a flush, the panel's Unblock) reads and writes
+    under it, so an Unblock's compare-and-remove never meets a ban landing between its check and its removal. A
+    deny folder not there yet holds no entry: the block runs unlocked. Never held while fail2ban is asked anything:
+    its unbanip runs the action's own unban, which takes this lock itself.
+    """
+    try:
+        lock = os.open(WEB_DENY_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        yield False
+        return
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield True
+    finally:
+        os.close(lock)              # closing the descriptor releases the lock
 
 
 def web_guard_folder(entry):
@@ -4077,7 +4204,7 @@ def web_guard_events_after(lines, after):
     out = []
     for line in lines:
         m = re.fullmatch(r"([0-9]{1,12}) ([0-9]{1,12}) (ban|unban|lift|release|flush) ([0-9a-f:.]{2,45}|-) "
-                         r"(lgsm-web-login|lgsm-web-scan|-) (%s)" % WEB_GUARD_SITE, line.strip())
+                         r"(%s|-) (%s)" % (WEB_GUARD_JAIL_LIST, WEB_GUARD_SITES), line.strip())
         if m and int(m.group(1)) > after:
             out.append((int(m.group(1)), int(m.group(2)), m.group(3), m.group(4), m.group(5), m.group(6)))
     return out
@@ -4105,34 +4232,43 @@ def do_website_guard_ban(args, content):
     """
     ip, jail, bantime = args
     now = int(time.time())
-    return _web_guard_ban(ip, jail, now, now + int(bantime), web_guard_host(_web_log_tail(), ip, WEB_GUARD_JAILS[jail]))
+    sites = web_guard_hosts(_web_log_tail(), ip, WEB_GUARD_JAILS[jail], _web_guard_window(jail, now))
+    return _web_guard_ban(ip, jail, now, now + int(bantime), sites)
 
 
 def do_website_guard_ban_at(args, content):
     """fail2ban's ban (lgsm-web-deny's actionban): the address becomes a deny list entry the proxy refuses. Prints ban=.
 
     args: ip, jail, fail2ban's <time> (the ban's start), <bantime>, <restored>. The entry ends where fail2ban's ban
-    does (time + bantime). A fresh ban's site is the one its newest counted line asked for; a ban fail2ban restored
-    from its database at a jail's start (restored 1) keeps the site recorded before (web_guard_recorded_host).
+    does (time + bantime). A fresh ban's sites are every one its counted lines asked for within the jail's findtime
+    (web_guard_hosts); a ban fail2ban restored from its database at a jail's start (restored 1) keeps the sites
+    recorded before (web_guard_recorded_host).
     """
     ip, jail, at, bantime, restored = args
     if restored == "1":
-        host = web_guard_recorded_host(ip, _web_deny_entries().get(ip), _web_guard_events_read())
+        sites = web_guard_recorded_host(ip, _web_deny_entries().get(ip), _web_guard_events_read()).split(",")
     else:
-        host = web_guard_host(_web_log_tail(), ip, WEB_GUARD_JAILS[jail])
-    return _web_guard_ban(ip, jail, int(at), int(at) + int(bantime), host)
+        sites = web_guard_hosts(_web_log_tail(), ip, WEB_GUARD_JAILS[jail], _web_guard_window(jail, int(at)))
+    return _web_guard_ban(ip, jail, int(at), int(at) + int(bantime), sites)
 
 
-def _web_guard_ban(ip, jail, at, until, host):
-    """Write `ip`'s deny entry and its "ban" event, unless it is never banned or the deny list is full."""
+def _web_guard_ban(ip, jail, at, until, sites):
+    """Write `ip`'s deny entry and its "ban" event, unless it is never banned or the deny list is full.
+
+    An address banned already keeps what its entry names, the new jail and sites added (web_guard_merged), all under
+    the deny list's lock.
+    """
     if _web_never(ip):
         sys.stdout.write("ban=refused\n")
         return 1
-    if len(os.listdir(WEB_DENY_DIR)) >= WEB_GUARD_MAX:
-        sys.stdout.write("ban=full\n")
-        return 1
-    _web_deny_write(ip, web_guard_entry_text(jail, at, until, host).encode(), pwd.getpwnam(WEB_PROXY_USER).pw_gid)
-    _web_guard_event("ban", ip, jail, host)
+    with _web_guard_locked():
+        old = _web_deny_entries().get(ip)
+        if old is None and len(os.listdir(WEB_DENY_DIR)) >= WEB_GUARD_MAX:
+            sys.stdout.write("ban=full\n")
+            return 1
+        jails, start, end, named = web_guard_merged(old, jail, at, until, sites, int(time.time()))
+        _web_deny_write(ip, web_guard_entry_text(jails, start, end, named).encode(), pwd.getpwnam(WEB_PROXY_USER).pw_gid)
+        _web_guard_event("ban", ip, jail, web_guard_sites_text(sites))
     sys.stdout.write("ban=yes\n")
     return 0
 
@@ -4161,12 +4297,14 @@ def do_website_guard_prolong(args, content):
     args: ip, jail, <time>, <bantime>. Prints prolong=yes, or prolong=none when the address has no entry of that jail.
     """
     ip, jail, at, bantime = args
-    entry = _web_deny_entries().get(ip)
-    if entry is None or entry["jail"] != jail:
-        sys.stdout.write("prolong=none\n")
-        return 0
-    text = web_guard_entry_text(jail, entry["at"], int(at) + int(bantime), entry["host"])
-    _web_deny_write(ip, text.encode(), pwd.getpwnam(WEB_PROXY_USER).pw_gid)
+    with _web_guard_locked():
+        entry = _web_deny_entries().get(ip)
+        if entry is None or jail not in entry["jails"]:
+            sys.stdout.write("prolong=none\n")
+            return 0
+        until = max(int(at) + int(bantime), entry["until"] if len(entry["jails"]) > 1 else 0)
+        text = web_guard_entry_text(entry["jail"], entry["at"], until, entry["host"])
+        _web_deny_write(ip, text.encode(), pwd.getpwnam(WEB_PROXY_USER).pw_gid)
     sys.stdout.write("prolong=yes\n")
     return 0
 
@@ -4181,7 +4319,7 @@ def _web_deny_write(ip, data, gid):
 
 
 def web_guard_entry_text(jail, at, until, host):
-    """One deny list entry's text (web_guard_entry reads it back)."""
+    """One deny list entry's text (web_guard_entry reads it back); `jail` and `host` may each be a comma-joined list."""
     return "jail=%s at=%d until=%d host=%s\n" % (jail, at, until, host)
 
 
@@ -4200,12 +4338,16 @@ def _web_deny_modes(gid):
 
 
 def web_guard_entry(text):
-    """{jail, at, until, host} of one deny list file's text, or None when it is not one the helper wrote."""
-    m = re.fullmatch(r"jail=(lgsm-web-login|lgsm-web-scan) at=([0-9]{1,12}) until=([0-9]{1,12}) host=(%s)\n?"
-                     % WEB_GUARD_SITE, text or "")
+    """{jail, jails, at, until, host, hosts} of one deny list file's text, or None when it is not one the helper wrote.
+
+    `jail` and `host` are as written (comma-joined when the ban names more than one); `jails` and `hosts` the lists.
+    """
+    m = re.fullmatch(r"jail=(%s) at=([0-9]{1,12}) until=([0-9]{1,12}) host=(%s)\n?" % (WEB_GUARD_JAIL_LIST, WEB_GUARD_SITES),
+                     text or "")
     if not m:
         return None
-    return {"jail": m.group(1), "at": int(m.group(2)), "until": int(m.group(3)), "host": m.group(4)}
+    return {"jail": m.group(1), "jails": m.group(1).split(","), "at": int(m.group(2)), "until": int(m.group(3)),
+            "host": m.group(4), "hosts": m.group(4).split(",")}
 
 
 def _web_deny_entries():
@@ -4218,7 +4360,7 @@ def _web_deny_entries():
     for name in names:
         try:
             with open(os.path.join(WEB_DENY_DIR, name), encoding="ascii", errors="replace") as fh:
-                entry = web_guard_entry(fh.read(400))
+                entry = web_guard_entry(fh.read(WEB_GUARD_ENTRY_READ))
         except OSError:
             continue
         if entry is not None:
@@ -4244,29 +4386,45 @@ def web_guard_unban_kind(entry, now):
     return "unban" if now >= entry["until"] - 5 else "lift"
 
 
+def _web_deny_drop_jail(ip, entry, jail):
+    """Take `jail` off `ip`'s entry: the entry goes when it was that jail's alone, else stays for the other jail."""
+    rest = [j for j in entry["jails"] if j != jail]
+    if not rest:
+        return _web_deny_remove(ip)
+    text = web_guard_entry_text(",".join(rest), entry["at"], entry["until"], entry["host"])
+    _web_deny_write(ip, text.encode(), pwd.getpwnam(WEB_PROXY_USER).pw_gid)
+    return True
+
+
 def do_website_guard_unban(args, content):
-    """fail2ban's unban: the address's deny list entry goes, when it is that jail's. Prints unban=."""
+    """fail2ban's unban: the jail goes from the address's entry (the entry itself when no other jail bans it). Prints unban=."""
     ip, jail = args
-    entry = _web_deny_entries().get(ip)
-    done = entry is not None and entry["jail"] == jail and _web_deny_remove(ip)
-    if done:
-        _web_guard_event(web_guard_unban_kind(entry, int(time.time())), ip, jail, entry["host"])
+    with _web_guard_locked():
+        entry = _web_deny_entries().get(ip)
+        done = entry is not None and jail in entry["jails"] and _web_deny_drop_jail(ip, entry, jail)
+        if done:
+            _web_guard_event(web_guard_unban_kind(entry, int(time.time())), ip, jail, entry["host"])
     sys.stdout.write("unban=%s\n" % ("yes" if done else "none"))
     return 0
 
 
 def _web_deny_flush(jail):
-    """Remove the deny list's entries of `jail` (None: every entry, and anything else in the folder)."""
+    """Take `jail` off the deny list's entries (None: every entry, and anything else in the folder). -> how many changed."""
     try:
         names = os.listdir(WEB_DENY_DIR)
     except OSError:
         return 0
-    entries, n = _web_deny_entries(), 0
-    for name in names:
-        if jail is None or (entries.get(name) or {}).get("jail") == jail:
+    n = 0
+    with _web_guard_locked():
+        entries = _web_deny_entries()
+        for name in names:
+            entry = entries.get(name)
             try:
-                os.unlink(os.path.join(WEB_DENY_DIR, name))
-                n += 1
+                if jail is None:
+                    os.unlink(os.path.join(WEB_DENY_DIR, name))
+                    n += 1
+                elif entry is not None and jail in entry["jails"]:
+                    n += 1 if _web_deny_drop_jail(name, entry, jail) else 0
             except OSError:
                 pass    # gone already (fail2ban's own unban), or not removable: the next flush tries again
     return n
@@ -4326,24 +4484,56 @@ def _web_f2b_banned(jail, ip):
 
 
 def do_website_guard_release(args, content):
-    """The panel's Unblock: the address's entry removed, then fail2ban told to lift it (its firewall ban too).
+    """The panel's Unblock by the host's operator (a superadmin): the entry goes, then every website jail lifts it.
 
-    The entry goes first, with its "release" event (the panel audits the Unblock itself, with who asked): fail2ban's
-    unbanip runs the action's unban, which then finds no entry and writes no event of its own. Prints
-    released=yes when the address has no entry and no jail bans it afterwards (an address already lifted
-    included: Unblock is idempotent), released=no otherwise.
+    fail2ban lifts its firewall ban too. The entry goes first, under the deny list's lock, with its "release" event (the panel audits the Unblock itself,
+    with who asked): fail2ban's unbanip runs the action's unban, which then finds no entry and writes no event of its
+    own. Prints released=yes when the address has no entry and no jail bans it afterwards (an address already lifted
+    included: Unblock is idempotent), released=no otherwise. A tenant's Unblock is website-guard-release-if.
     """
     ip = args[0]
-    entry = _web_deny_entries().get(ip)
-    if entry is not None and _web_deny_remove(ip):
-        _web_guard_event("release", ip, entry["jail"], entry["host"])
+    with _web_guard_locked():
+        entry = _web_deny_entries().get(ip)
+        if entry is not None and _web_deny_remove(ip):
+            _web_guard_event("release", ip, entry["jail"], entry["host"])
     jails = sorted(WEB_GUARD_JAILS)
+    _web_f2b_unban(jails, ip)
+    gone = ip not in _web_deny_entries() and not any(_web_f2b_banned(jail, ip) for jail in jails)
+    sys.stdout.write("released=%s\n" % ("yes" if gone else "no"))
+    return 0
+
+
+def _web_f2b_unban(jails, ip):
+    """Ask fail2ban to lift `ip` in each of `jails` (never under the deny list's lock: its action takes the lock)."""
     for jail in jails:
         try:
             _run_quiet([resolve(F2B), "set", jail, "unbanip", ip], timeout=30)
         except (FileNotFoundError, subprocess.TimeoutExpired):
-            pass    # no fail2ban, or it did not answer: what it still bans is read below
-    gone = ip not in _web_deny_entries() and not any(_web_f2b_banned(jail, ip) for jail in jails)
+            pass    # no fail2ban, or it did not answer: what it still bans is read by the caller
+
+
+def do_website_guard_release_if(args, content):
+    """The panel's Unblock of a ban a tenant may lift: only the ban the panel checked, and only its own jails.
+
+    args: ip, the jails and the sites the panel read on the entry and checked are all the tenant's (the list's
+    comma-joined fields). Under the deny list's lock the entry must still name exactly those (a ban landing since,
+    which adds a jail or a site, changes it): then it is removed with its "release" event, and the lock let go
+    before fail2ban is told to lift the address in those jails alone (an address another jail bans meanwhile stays
+    banned there). Prints released=yes when none of those jails bans it afterwards, released=no when one still
+    does, and released=changed when the entry was not the one checked (nothing removed, nothing lifted).
+    """
+    ip, jails, sites = args
+    with _web_guard_locked():
+        entry = _web_deny_entries().get(ip)
+        same = entry is not None and entry["jail"] == jails and entry["host"] == sites and _web_deny_remove(ip)
+        if same:
+            _web_guard_event("release", ip, entry["jail"], entry["host"])
+    if not same:
+        sys.stdout.write("released=changed\n")
+        return 0
+    named = jails.split(",")
+    _web_f2b_unban(named, ip)
+    gone = not any(_web_f2b_banned(jail, ip) for jail in named)
     sys.stdout.write("released=%s\n" % ("yes" if gone else "no"))
     return 0
 
@@ -4928,6 +5118,7 @@ VERBS = {
     "website-guard-flush": ([v_guard_jail], lambda a: [], None),
     "website-guard-list": ([v_guard_seq], lambda a: [], None),
     "website-guard-release": ([v_guard_ip], lambda a: [], None),
+    "website-guard-release-if": ([v_guard_ip, v_guard_jails, v_guard_sites], lambda a: [], None),
     # apt's default set: Ubuntu's phased rollouts are never forced. A deferred update installs
     # once its rollout reaches this host; the OS Updates card lists it apart until then.
     "apt-full-upgrade": ([], lambda a: [APT, "full-upgrade", "-y"] + APT_CONFOLD, None),
@@ -11042,6 +11233,7 @@ ACTIONS = {
     "website-guard-flush": do_website_guard_flush,
     "website-guard-list": do_website_guard_list,
     "website-guard-release": do_website_guard_release,
+    "website-guard-release-if": do_website_guard_release_if,
     "addon-account-release": do_addon_account_release,
     "sshd-set-directive": do_sshd_set_directive,
     "create-swapfile": do_create_swapfile,

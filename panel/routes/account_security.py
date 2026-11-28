@@ -28,6 +28,7 @@ def register(app):
     # Customers (websites) must set up 2FA unless a superadmin turned this off; on by default.
     app.config.setdefault("WEBSITES_CUSTOMER_2FA", bool(cfg.get("websites_customer_2fa", True)))
     app.config.setdefault("STEP_UP_MINUTES", session_policy.step_up_minutes(cfg))
+    app.config.setdefault("SITE_ACTION_LIMIT", session_policy.action_limit(cfg))
     app.before_request(fetch_metadata_guard)
     app.before_request(account_guard.twofa_gate)
     app.after_request(_log_access_denied)

@@ -1738,6 +1738,7 @@ _VERB_SAMPLES = {
     "website-guard-flush": ["lgsm-web-login"],
     "website-guard-list": ["0"],
     "website-guard-release": ["203.0.113.9"],
+    "website-guard-release-if": ["203.0.113.9", "lgsm-web-login,lgsm-web-scan", "a.example.org,b.example.org/forums"],
 }
 check("privileged: every verb has a sample (new verbs cannot skip the parity check)",
       set(_VERB_SAMPLES) == set(_priv.verbs()),

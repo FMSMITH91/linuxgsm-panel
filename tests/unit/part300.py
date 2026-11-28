@@ -463,6 +463,9 @@ def _s4_domains(st):
     eq("online: a site with a domain whose DNS is private does not go online for an administrator (409)",
        (refused.status_code, _db300.session.get(_Site300, st.a.id).enabled), (409, False))
     _db300.session.expire_all()
+    # A customer's domain is served once its ownership record holds the site's value (services/website_ownership).
+    from panel.services import website_txt as _txt300
+    _p9_patch(_txt300, "lookup", lambda name, servers=None, port=53: [s.domain_proof for s in _Site300.query.all()])
     over = _Client300(st.su.id).post("/websites/%d/enable" % st.a.id)
     _db300.session.expire_all()
     row = _Audit300.query.filter_by(action="website_enable").order_by(_Audit300.id.desc()).first()

@@ -1,5 +1,5 @@
 // A website's Blocked visitors (templates/_website_rules.html): GET /websites/<id>/blocked lists the addresses the
-// host blocks that attacked this site ({entries: [{ip, jail, reason, since, until, site}], count, others, guard: {enabled,
+// host blocks that attacked this site ({entries: [{ip, jail, reason, since, until, site, others_too}], count, others, guard: {enabled,
 // fail2ban}}; `others` counts the host's other blocked addresses, kept off this site too); POST
 // /websites/<id>/blocked/unban {ip} lifts one, and its row goes at once. Loaded when the Rules tab opens (website_site.js).
 // The reason is the server's sentence, already in the viewer's language; an address is the visitor's, as text.
@@ -28,6 +28,12 @@
     unblock.className += ' ms-auto';
     line.appendChild(unblock);
     li.appendChild(line);
+    // A ban other websites' visitors were counted on too: greyed with the reason, never hidden (only the
+    // administrator lifts it, so the other sites stay protected).
+    if (e.others_too) {
+      unblock.disabled = true;
+      li.appendChild(WS.node('div', 'small text-secondary', WS.T('This address is blocked for other websites too, so only the administrator can unblock it. Ask them.')));
+    }
     return li;
   }
   // "2026-11-27 10:00:00 UTC" and "2026-11-27 10:10:00 UTC" read as "2026-11-27 10:00" until "10:10 UTC": minutes

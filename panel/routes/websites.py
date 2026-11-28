@@ -13,8 +13,12 @@ to log", "Event attributes", "Data to exclude").
 Who may do what (auth.py, websites_access.py): VIEW_WEBSITES sees a site; MANAGE_WEBSITE starts,
 stops and restarts it; MANAGE_WEBSITES administers it (online/offline, which opens ports 80 and 443,
 limits, image updates, removal); a superadmin may also give it the internet. Adding a site takes
-websites_access.can_create. Everything on the host goes through ssh_manager.websites, which answers
-(ok, sentence) and never a command's raw output.
+websites_access.can_create. Putting a site online, deleting it and changing its full-internet switch also
+take a recent password check (account_guard.step_up_required; OWASP Authentication Cheat Sheet, "Require
+Re-authentication for Sensitive Features"), as do a backup restore and the site's own certificate in their
+modules. A site's install, Update, Retry, restore and Delete hold the site while they run
+(services/website_claims), so a second one meanwhile is refused instead of running beside it. Everything on
+the host goes through ssh_manager.websites, which answers (ok, sentence) and never a command's raw output.
 
 The sibling modules (websites_domains, _files, _backups, _settings, _apps, _customers, _proxy, _guard and
 databases_sites) share the helpers here and are registered by register().
@@ -34,8 +38,10 @@ from panel.core.http import _json_body, _json_str
 from panel.core.validation import WEBSITE_KINDS, WEBSITE_PORT_MAX, WEBSITE_PORT_MIN, website_name_problem
 from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db
 from panel.ops.ssh_manager import websites as _sw
+from panel.security.account_guard import step_up_needed, step_up_refusal, step_up_required
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
                                  log_website_action)
+from panel.services import website_claims as _claims
 from panel.services import websites_access as _wa
 
 _log = logging.getLogger(__name__)
@@ -46,6 +52,7 @@ S_NAME_TAKEN = "A website with that name already exists on this host."
 S_NO_PORT = "This host has no free website port left (20000-20999)."
 S_NO_HOST = "Choose the host the website runs on."
 S_QUOTA = "Your group already has as many websites as it may have."
+S_CUSTOMER_SUPER = "Only a superadmin can give a new website to a customer."
 S_CONFIRM = "Type the website's name to confirm."
 S_BAD_LIMIT = "{field} must be a whole number from {low} to {high}."
 # The Settings form's labels, so a refusal names the field the way the page does (never the column's name).
@@ -53,6 +60,8 @@ LIMIT_LABELS = {"mem_mb": "Memory (MB)", "cpu_milli": "CPU (1000 = one core)", "
                 "max_body_mb": "Largest upload (MB)", "backup_keep": "Backups to keep"}
 S_STRANDED = "The panel stopped before this website was finished. Delete it and add it again."
 S_BUSY = "This website is still being set up. Wait until that finishes (or fails), then delete it."
+S_GONE = "This website was removed."
+S_REMOVING = "This website is being removed, or its removal stopped part-way. Delete it again."
 S_RETRY_APP = "This app's install did not finish, so it cannot be set up again here. Delete the website and add it again."
 STATUS_FRESH = 10                 # seconds a site's status probe is reused
 _STATUS = {}                      # site id -> (monotonic time, probe dict)
@@ -164,14 +173,49 @@ def install_site(site, restart=True, progress=None):
     `progress` is told each part of the install as it begins (ssh_manager.websites.install).
     """
     if progress is not None:
-        ok, said = host_call(_sw.install, site.remote, site, site_db(site), True, restart, progress)
+        ok, said = host_install(site, site_db(site), True, restart, progress)
     elif restart:
-        ok, said = host_call(_sw.install, site.remote, site, site_db(site))
+        ok, said = host_install(site, site_db(site))
     else:
-        return host_call(_sw.install, site.remote, site, site_db(site), True, False)
+        return host_install(site, site_db(site), True, False)
     if ok and restart:
         note_installed(site)
     return ok, said
+
+
+def gone(site):
+    """Whether `site`'s row is no longer in the database (another request removed it after this one read it)."""
+    return db.session.query(Website.id).filter(Website.id == site.id).first() is None
+
+
+def host_install(site, *args):
+    """ssh_manager.websites.install for `site` (with `args`), held as the site's "install": (ok, sentence).
+
+    Every install of a site comes through here, so none runs beside another thread's Delete, Update or restore of
+    it (services/website_claims): the install would make the account a Delete is removing again. One refused says
+    what is running; a site removed meanwhile is never installed again.
+    """
+    with _claims.site_claim(site.id, "install") as other:
+        if other is not None:
+            return False, _claims.busy_sentence(other)
+        if gone(site):
+            return False, S_GONE
+        return host_call(_sw.install, site.remote, site, *args)
+
+
+def held_refusal(site, what):
+    """Claim `site` for `what` for the caller (released with website_claims.release): None, or the refusal to answer.
+
+    Refused, with nothing held, while another action holds it (409, what runs), and a site removed after the
+    request read it answers 404 as one that never existed.
+    """
+    other = _claims.claim(site.id, what)
+    if other is not None:
+        return say(409, _claims.busy_sentence(other))
+    if gone(site):
+        _claims.release(site.id)
+        abort(404)
+    return None
 
 
 def current_image(site):
@@ -443,7 +487,8 @@ def add_target(data):
     """
     if creates_as_admin(current_user):
         remote = _admin_host(data)
-        return remote, _customer_group(data), (None if remote else (400, S_NO_HOST))
+        group, refused = _customer_group(data)
+        return remote, group, refused or (None if remote else (400, S_NO_HOST))
     group = _wa.create_target(current_user)
     if group is None:
         return None, None, (403, S_QUOTA)
@@ -453,12 +498,19 @@ def add_target(data):
 
 
 def _customer_group(data):
-    """The customer group an administrator named for a new site, or None (no group, or not a customer group)."""
+    """(the customer group an administrator named for a new site or None, refusal or None).
+
+    Only a superadmin gives a site to a customer: a group administrator holding MANAGE_WEBSITES administers their
+    own group's sites, never another tenant's, so naming any customer group is refused, not ignored (OWASP
+    Authorization Cheat Sheet, "Enforce Least Privileges", "Deny by Default").
+    """
     try:
         group = db.session.get(Group, int(data.get("customer_id") or data.get("group_id")))
     except (TypeError, ValueError):
-        return None
-    return group if group is not None and group.is_customer else None
+        return None, None
+    if group is None or not group.is_customer:
+        return None, None
+    return (group, None) if current_user.is_superadmin else (None, (403, S_CUSTOMER_SUPER))
 
 
 def _defaults():
@@ -584,7 +636,7 @@ def note_run_state(site, ok, said):
 
 
 def _install_worker(app, site_id):
-    with app.app_context():
+    with app.app_context(), _claims.site_claim(site_id, "install"):
         try:
             site = db.session.get(Website, site_id)
             if site is None:
@@ -626,7 +678,8 @@ def _add(data):
         return say(*(refusal or bad))
     site = new_site(remote, name, kind, group, extra)
     from panel.routes import websites_domains
-    dom_said = websites_domains.add_first(site, field(data, "domain")) if field(data, "domain") else None
+    shared_ok = data.get("confirm_shared") in (True, "1", "true", "on")
+    dom_said = websites_domains.add_first(site, field(data, "domain"), shared_ok) if field(data, "domain") else None
     audit(site, "website_create", "created a %s website on %s%s" % (kind, remote.name, " for %s" % group.name if group else ""))
     start_install(site)
     return jsonify({"success": True, "id": site.id, "message": i18n.tr("Website added. It is being set up."),
@@ -688,8 +741,14 @@ def _retry(site):
     """
     if site.app_recipe and site.install_step:
         return say(409, S_RETRY_APP)
-    ok, said = install_site(site)
-    note_run_state(site, ok, said)
+    refused = held_refusal(site, "install")
+    if refused is not None:
+        return refused
+    try:
+        ok, said = install_site(site)
+        note_run_state(site, ok, said)
+    finally:
+        _claims.release(site.id)
     forget_status(site.id)
     return acted(site, "website_start", ok, said, "set up again after it failed" if ok else "")
 
@@ -754,6 +813,7 @@ def online_refusal(site):
 def _admin_routes(app):
     @app.route("/websites/<int:site_id>/enable", methods=["POST"])
     @login_required
+    @step_up_required
     def website_enable(site_id):
         site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
         from panel.routes import websites_domains
@@ -789,21 +849,32 @@ def _admin_routes(app):
 
     @app.route("/websites/<int:site_id>/delete", methods=["POST"])
     @login_required
+    @step_up_required
     def website_delete(site_id):
         site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
         if field(body(), "confirm") != site.name:
             return say(400, S_CONFIRM)
         if setting_up(site.id):
             return say(409, S_BUSY)
-        return _delete(site)
+        return _delete_held(site)
 
     @app.route("/websites/<int:site_id>/update-image", methods=["POST"])
     @login_required
     def website_update_image(site_id):
         site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        ok, said = install_site(site)
-        if ok:      # it was restarted from its new image: a site that had failed is running again
-            note_run_state(site, ok, said)
+        if setting_up(site.id):
+            return say(409, _claims.busy_sentence("install"))
+        if site.state == "removing":
+            return say(409, S_REMOVING)
+        refused = held_refusal(site, "update")
+        if refused is not None:
+            return refused
+        try:
+            ok, said = install_site(site)
+            if ok:      # it was restarted from its new image: a site that had failed is running again
+                note_run_state(site, ok, said)
+        finally:
+            _claims.release(site.id)
         forget_status(site.id)
         return acted(site, "website_update", ok, said, "image updated" if ok else "")
 
@@ -822,6 +893,20 @@ def _drop_databases(site):
         if not ok:
             return False, said
     return True, ""
+
+
+def _delete_held(site):
+    """Delete `site` holding it as "delete": a second Delete meanwhile, or an Update, install or restore, is refused.
+
+    A Delete that claims the site after another Delete removed it finds no row and answers as that one did, with no
+    host call and no second audit row.
+    """
+    with _claims.site_claim(site.id, "delete") as other:
+        if other is not None:
+            return say(409, _claims.busy_sentence(other))
+        if gone(site):
+            return done(True, "Website removed.")
+        return _delete(site)
 
 
 def _delete(site):
@@ -919,16 +1004,24 @@ def _settings_apply(site, changed, form, log_was):
 
 
 def _egress_refusal(site, form):
-    """404 for anyone but a superadmin changing the site's full-internet switch."""
+    """404 for anyone but a superadmin changing the site's full-internet switch; the step-up answer when it is stale.
+
+    The switch lets the site's container reach the whole internet, past the egress proxy: a change of it asks for a
+    recent password proof (account_guard.step_up_needed), as the firewall's own changes do. A save that leaves it as
+    it was asks for none. Returns None, or the step-up refusal to answer with.
+    """
     changing = "full_egress" in form and flag(form, "full_egress") != bool(site.full_egress)
     if changing and not current_user.is_superadmin:
         abort(404)
+    return step_up_refusal() if changing and step_up_needed() else None
 
 
 def _settings(site, form):
     """The Settings form: {limits: {..., backup_keep}, access_log, full_egress, customer_note}."""
     limits = dict(form.get("limits")) if isinstance(form.get("limits"), dict) else {}
-    _egress_refusal(site, form)
+    stale = _egress_refusal(site, form)
+    if stale is not None:
+        return stale
     log_was = bool(site.access_log)
     refused, changed = _limits(site, limits)
     refused = refused or _keep(site, limits)

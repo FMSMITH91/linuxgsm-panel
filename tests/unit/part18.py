@@ -1628,10 +1628,11 @@ def _data_migration18():
           "server's On", err is None and got == {10: 0, 11: 1, 12: 0}, repr((err, got)))
     check("data migration: ...committed before the rebuild and the index build, which take the "
           "write lock on connections of their own (nothing locked, game_server rebuilt), and "
-          "counted: user_version 5 (data migrations 2 to 5, the canonical hosts, the file "
-          "permissions, the layered password hashes and the sites' certificates, run on the same start)",
+          "counted: user_version 6 (data migrations 2 to 6, the canonical hosts, the file "
+          "permissions, the layered password hashes, the sites' certificates and the domains verified before "
+          "ownership records, run on the same start)",
           err is None and not _plain18(path, "game_server")
-          and _one18(path, "PRAGMA user_version") == [(5,)],
+          and _one18(path, "PRAGMA user_version") == [(6,)],
           repr((err, _plain18(path, "game_server"), _one18(path, "PRAGMA user_version"))))
     # A retry of that install, on this version, wrote the monitor line and recorded On: evidence.
     _write18(path, "UPDATE game_server SET autostart = 1 WHERE id = 10")

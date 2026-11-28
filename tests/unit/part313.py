@@ -615,6 +615,9 @@ def _s5_cdn(st, rec):
     su = _Client313(st.su.id)
     site = _site313(st.host, "p313-cdn")
     add = "/websites/%d/domains/add" % site.id
+    # A CDN's answer needs the domain's ownership record too (services/website_ownership; part332 checks it is asked).
+    from panel.services import website_txt as _txt313
+    _p9_patch(_txt313, "lookup", lambda name, servers=None, port=53: [s.domain_proof for s in _Site313.query.all()])
     got = [_p9_json(su.post(add, json={"domain": d})).get("dns_state") for d in ("cf.p313.example.org", "far.p313.example.org")]
     _db313.session.expire_all()
     site = _db313.session.get(_Site313, site.id)

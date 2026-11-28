@@ -55,6 +55,8 @@ dated section below lists what that day's releases changed, newest first; the nu
   passwords show as dots with Show and Copy, and hide again by themselves. Resetting the database password of
   an app the panel installed gives the app's settings the new password in the same step, and puts the old one
   back if the site cannot use it.
+- **Putting two customers' websites on one domain asks first.** The confirmation names both customers, because
+  each could read the other's sign-ins on a shared domain.
 
 ### Fixed
 
@@ -74,6 +76,30 @@ dated section below lists what that day's releases changed, newest first; the nu
 - **WordPress pretty links survive a Permalinks save.** Saving WordPress's Permalinks settings no longer turns
   every page except the home page into "not found". Existing WordPress sites are offered an Update on their
   Overview that fixes it.
+- **Websites, their databases and game updates run one action at a time.** A second Update, Delete, restore or
+  password reset of the same site or database, or a second game update of a server, is refused with what is
+  running instead of running beside it.
+- **Adding a customer no longer freezes the panel.** The invite code is prepared before anything is saved, so
+  other pages keep working while it is made.
+
+### Security
+
+- **Websites only serve a domain once it is shown to be the site's.** Before a domain behind a CDN or a
+  tunnel, or any domain of a customer's website, is served, the Domains tab asks for a TXT record that only
+  the domain's owner can create. Domains already online keep working, and a superadmin can serve one without
+  it with a reason that is kept and shown.
+- **A customer can only unblock a visitor blocked on their own websites.** A ban now counts every website the
+  visitor attacked; one that also covers another customer's website is greyed for them, and only an
+  administrator can lift it.
+- **One website can no longer get visitors blocked from every other website.** A site's own blocked paths stop
+  at that site, and a page elsewhere can no longer get its readers blocked by pointing their browser at
+  scanner paths.
+- **Websites ask for the password again before going online, deletion, restores, certificates and full
+  internet.** A sign-in older than the step-up window is asked to confirm the password before these, as for a
+  game server's delete and the firewall.
+- **Limits on revealing and resetting website passwords and on Unblock.** Each user and each website may run
+  10 of each a minute by default (Settings, Sensitive website actions per minute); every Unblock is in the
+  audit log.
 
 ## [2026.11.27] — 2026-11-27
 
