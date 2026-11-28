@@ -292,6 +292,7 @@ def _wipe_save334(sid, finish_between):
     With `finish_between`, the sweep finishes that wipe right after the save first reads the stored entry.
     The stored entry after it: (pending_since, last's detail).
     """
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
     from panel.services import wipe_schedule as _wsvc334
     real_get = _wsvc334.get
     with _p9.app_context():
@@ -396,6 +397,7 @@ def _load334():
 
 def _upload_route334(sid):
     """Start then cancel a game backup upload through the routes, the host's answers stubbed: the record after each."""
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
     from panel.routes import _shared as _shd334, backup_upload as _bu334
     _p9_patch(_shd334, "game_account_write_refusal", lambda *_a, **_k: None)
     _p9_patch(_bu334, "_bup_game_run", lambda gs, script, timeout, stdin=None: ("ok", ""))
@@ -441,6 +443,7 @@ _SECTIONS334 += [_sweep_checks334]
 # ════════════════════════════════════════════════════════════════════════════════════════════════
 def _edit_user334(data):
     """POST /users/<id>/edit for a fresh active account in a group with an e-mail: (status, active, groups, e-mail)."""
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
     from panel.core.config import decrypt_secret as _dec334, encrypt_secret as _enc334
     from panel.db.models import Group as _Grp334, User as _U334
     from panel.security import auth as _auth334
@@ -991,6 +994,7 @@ def _app_drop334(su, sites, rid):
 
 def _app_post334(su, sid, path, body, out):
     """POST /websites/<sid>/app-admin/<path> with the host answering `out`: (status, json, host calls)."""
+    _p9_arm(who="part334")     # armed for each request: a _p9_restore_all() before it disarmed the tripwire
     from panel.ops.ssh_manager import websites as _sw334
     from panel.security import action_throttle as _at334
     host = _AppHost334(out)

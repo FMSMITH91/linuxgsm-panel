@@ -424,6 +424,9 @@ def register(app):
     _cmpd_wipe.register(app)
     # The sweep that settles a restore a panel restart cut off (its route is registered with the backups).
     _grs.start_recovery(app)
+    # ...and the one that removes the part files of backup uploads a restart cut off.
+    from panel.routes import backup_upload as _bup
+    _bup.start_sweep(app)
 
 
 def _register_pages(app):
