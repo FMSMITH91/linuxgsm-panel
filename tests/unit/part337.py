@@ -496,6 +496,21 @@ def _s4_bootstrap(_st):
        _public337(ufw), [(False, "LIMIT"), (True, "LIMIT")])
 
 
+def _s4_guard(_st):
+    why = "Not changed, because this could lock the panel or SSH out of the host: p337 gap."
+    ufw = _Ufw337(_both337("22", "DENY") + _both337("22/tcp"), active=False)
+    ok, msg, log = _bootstrap337(ufw, refusal=why)
+    eq("bootstrap G3: when the Firewall page's enable guard refuses (a stored DENY above the limit, IPv6 dropped "
+       "whole), UFW's policy and switch are left as they were before the reboot, and the job says so",
+       (ok, [w for w in ufw.writes() if w[0] in ("ufw-default", "ufw-enable")], why in log, "NOT enabled" in msg),
+       (False, [], True, True))
+    ufw = _Ufw337(_both337("22/tcp"), active=False)
+    ok, _msg, _log = _bootstrap337(ufw)
+    eq("bootstrap G3 (control): with the guard satisfied, the default deny and the switch go ahead",
+       (ok, [w for w in ufw.writes() if w[0] in ("ufw-default", "ufw-enable")]),
+       (True, [("ufw-default", ["deny", "incoming"]), ("ufw-default", ["allow", "outgoing"]), ("ufw-enable", [])]))
+
+
 def _cleanup337():
     _db337.session.rollback()
     for model, ids in ((_User337, _ROWS337["users"]), (_Remote337, _ROWS337["remotes"])):
@@ -528,7 +543,7 @@ with _p9.app_context():
         _p9_arm(who="part337")
         _st337 = _state337()
         for _step337 in (_s1_takeover, _s1_control, _s1_deny_and_held, _s1_lock, _s1_sources, _s1_ufw_off,
-                         _s2_limit, _s3_move, _s4_bootstrap):
+                         _s2_limit, _s3_move, _s4_bootstrap, _s4_guard):
             check("part337: %s ran to the end" % _step337.__name__, _ran337(_step337, _st337) is None, _ran337.last)
             _p9_arm(who="part337")
         eq("part337: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips337:], [])

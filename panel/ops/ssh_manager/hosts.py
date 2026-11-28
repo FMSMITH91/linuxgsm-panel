@@ -6149,6 +6149,7 @@ def _r6g_session_rule(server, groups, kept, note):
 def _r6g_bootstrap_switch(server, note):
     """Default incoming deny, outgoing allow and UFW on, after the enable guard: (why left as it was, why it failed)."""
     st, why = firewall._fwa_checked_settings(server)
+    why = why or firewall._fwa_policy_refusal(server, "incoming", "deny", False, st)
     if why:
         note(i18n.Sentence("NOT DONE: {why} UFW's incoming policy and its on/off switch were left as they were.",
                            why=why))

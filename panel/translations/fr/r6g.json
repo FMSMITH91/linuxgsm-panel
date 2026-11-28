@@ -17,6 +17,7 @@
   "NOT DONE: {why} UFW was left as it was.": "NON FAIT : {why} UFW a été laissé tel quel.",
   "SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached (the tailnet, one source or one interface): no public rule was added.": "SSH sur le port {ports} n'est pas ouvert à tous actuellement : il reste joignable comme maintenant (le tailnet, une source ou une interface), aucune règle publique n'a été ajoutée.",
   "Added a firewall rule letting SSH in on port {port} from {source} only, the address the panel connects from.": "Une règle de pare-feu a été ajoutée : SSH est autorisé sur le port {port} depuis {source} uniquement, l'adresse depuis laquelle le panneau se connecte.",
+  "NOT DONE: {why} UFW's incoming policy and its on/off switch were left as they were.": "NON FAIT : {why} La politique entrante d'UFW et son état activé/désactivé ont été laissés tels quels.",
   "Configure UFW (deny incoming, keep SSH reachable the way it is now)": "Configurer UFW (refuser l'entrant, garder SSH joignable comme maintenant)",
   "Also let SSH in from anywhere (rate limited)": "Autoriser aussi SSH depuis partout (avec limite de débit)",
   "Opens SSH to the whole internet. Leave it off when you reach this server over Tailscale or from one address.": "Ouvre SSH à tout Internet. Laissez désactivé si vous joignez ce serveur via Tailscale ou depuis une seule adresse."
