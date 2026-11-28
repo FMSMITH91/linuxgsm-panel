@@ -3,8 +3,9 @@
 A socket timeout bounds each read, not the download: a server that sends a few bytes just inside every
 timeout kept one read loop (and the worker running it) busy for as long as it liked. The body is read in
 slices, and the clock is checked between them, so a download ends at most one read timeout past its
-deadline (OWASP Denial of Service Cheat Sheet, "Application attacks": set timeouts on every outgoing
-request; Server Side Request Forgery Prevention Cheat Sheet's callers keep their own allowlists).
+deadline. (OWASP's Denial of Service Cheat Sheet names resource exhaustion under "Software Design Concepts"
+but has no section on outgoing requests; Python's socket documentation is the authority for the timeout being
+per operation. The callers keep their own SSRF allowlists.)
 """
 import time
 

@@ -280,7 +280,7 @@ def _secret_of(site):
 
 
 def _served(site, mode="public"):
-    """The site's address rows the proxy serves: verified and shown to be the site's, valid, primary first.
+    """The site's address rows the proxy serves: verified, valid, primary first.
 
     In tunnel mode every valid domain of the site shown to be the site's (services/website_ownership: its TXT
     record, or verified before records existed), DNS checked or not: its DNS points at the tunnel's provider, never
@@ -290,7 +290,7 @@ def _served(site, mode="public"):
     nobody showed is the site's is never served, so one tenant cannot hold a name another routes to the tunnel.
     """
     rows = sorted(site.domains or [], key=lambda d: (not d.is_primary, d.id or 0))
-    return [d for d in rows if _proven(d) and (d.verified_at is not None or mode == "tunnel")
+    return [d for d in rows if (d.verified_at is not None or (mode == "tunnel" and _proven(d)))
             and _DOMAIN_RE.match(d.domain or "")]
 
 

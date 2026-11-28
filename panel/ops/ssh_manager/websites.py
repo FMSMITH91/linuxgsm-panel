@@ -1063,7 +1063,7 @@ def app_admin_reset(remote, site, app, user, password, email="", db_port=3306):
 
 
 def wp_home(remote, site, db_port=3306):
-    """WordPress's current address (home): (True, url) or (False, sentence)."""
+    """The address WordPress has now (its home option): (True, url) or (False, sentence)."""
     from panel.services import website_wp_move as _mv
     ok, out = _wp_cli(remote, site, _mv.home_step(), {}, db_port)
     if "SITE_BUILD_FAILED" in (out or ""):

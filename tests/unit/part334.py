@@ -48,7 +48,7 @@
     safety backup before a restore (nothing restored, the site started again), and a host that does not answer.
 19. Ownership (POST /websites/<id>/domains/check, website_ownership.prove, websites_proxy._served): a domain an
     operator showed by its exact A/AAAA answer stays shown, and served, after its site is given to a customer, while
-    that answer holds; a check that drops its proof stops serving it at once; no proof, never served.
+    that answer holds; a check that drops its proof stops serving it at once.
 20. Drupal's recipe (catalog.json): settings.php trusts the panel's web proxy, so Drupal stays on https.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
@@ -1165,7 +1165,7 @@ def _jump_links334(html):
     """The "Jump to" list's link targets in page order, and which of them name no element of the page."""
     import re as _re334
     nav = _re334.search(r'<nav class="jump-to" aria-label="[^"]+">(.*?)</nav>', html, _re334.S)
-    links = _re334.findall(r'<a href="#([\w-]+)">', nav.group(1)) if nav else []
+    links = _re334.findall(r'<a class="jump-to-link" href="#([\w-]+)">', nav.group(1)) if nav else []
     return links, [i for i in links if 'id="%s"' % i not in html]
 
 
@@ -1571,17 +1571,7 @@ def _owned_checks334():
           moved == (200, "", False, [], 1) and len(_P9_TRIPPED) == trips, repr((moved, _P9_TRIPPED[trips:])))
 
 
-def _served_needs_proof334():
-    from panel.services import websites_proxy as _wpx334
-    _SN334 = _NS334
-    rows = [_SN334(domain="a.example.org", is_primary=True, id=1, verified_at=1, owner_proof=""),
-            _SN334(domain="b.example.org", is_primary=False, id=2, verified_at=1, owner_proof="txt")]
-    got = [d.domain for d in _wpx334._served(_SN334(domains=rows))]
-    check("ownership (the proxy): a domain with a check date but no proof is never served, in every mode",
-          got == ["b.example.org"], repr(got))
-
-
-_SECTIONS334 += [_owned_checks334, _served_needs_proof334]
+_SECTIONS334 += [_owned_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

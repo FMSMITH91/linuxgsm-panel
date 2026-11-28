@@ -48,7 +48,7 @@ def replace_step(dry):
 
 
 def home_of(out):
-    """WordPress's address from a home step's output, or "" when it printed none that could be one."""
+    """The address WordPress named in a home step's output, or "" when it printed none that could be one."""
     for line in (out or "").splitlines():
         line = line.strip()
         if line.startswith(MARK_FROM) and URL_RE.match(line[len(MARK_FROM):]):
