@@ -122,14 +122,18 @@ class _Hosts335:
 
     @staticmethod
     def _ufw(st, command):
+        ordered = sorted(st["rules"])
+        num = _re335.search(r"yes \| ufw delete (\d+)", command)      # ufw-delete-num-if: delete rule <n> by number
+        if num:
+            n = int(num.group(1))
+            if 1 <= n <= len(ordered):
+                st["rules"].discard(ordered[n - 1])
+            return "", "", 0
         if "ufw status numbered" in command:
-            return "Status: active\n" + "\n".join(_UFW_LINE335 % (i + 1, p) for i, p in enumerate(sorted(st["rules"]))), "", 0
+            return "Status: active\n" + "\n".join(_UFW_LINE335 % (i + 1, p) for i, p in enumerate(ordered)), "", 0
         added = _re335.search(r"ufw allow proto tcp to any port (\d+) comment lgsmpanel-websites", command)
-        gone = _re335.search(r"ufw delete allow proto tcp to any port (\d+)", command)
         if added:
             st["rules"].add(added.group(1))
-        if gone:
-            st["rules"].discard(gone.group(1))
         return "", "", 0
 
 

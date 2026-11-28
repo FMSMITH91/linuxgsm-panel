@@ -347,7 +347,12 @@ def reconcile_proxy(remote):
     except NotImplementedError:
         return False, S_NOT_READY
     ok, said = host_call(_sw.ports_apply, remote, proxy, True)
-    return host_call(_sw.proxy_apply, remote, text, online, proxy, True) if ok else (ok, said)
+    if not ok:
+        return ok, said
+    ok, applied = host_call(_sw.proxy_apply, remote, text, online, proxy, True)
+    # What the firewall step left to another rule (or to the operator) is said with the proxy's answer.
+    notes = said.parts[1:] if isinstance(said, i18n.Sentences) else [said] if said == _sw.UFW_OFF else []
+    return ok, (i18n.Sentences(applied, *notes) if notes else applied)
 
 
 def page_cache_note(remote, only=None):

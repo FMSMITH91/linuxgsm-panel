@@ -624,24 +624,31 @@ def _follow_binding_in_fail2ban(app, new_port, cur_port):
     return bool(ok), (msg or ("updated" if ok else "not updated"))
 
 
-def _r37a_open_first(app, local, new_bind, new_port):
-    """Open the port a publicly reached binding needs, before anything is saved -> (ok, its note).
+def _r37a_open_first(app, local, new_bind, new_port, cur_port=None):
+    """Open the port a publicly reached binding needs, before anything is saved -> (ok, its note, rule added).
 
     None when the binding needs no open (or there is no local host row: no firewall to follow). It was
     opened after the binding was saved, and a failure (the helper timing out on a held xtables lock, a
     sudo refusal) was only a note: the panel restarted onto a port its firewall drops, the old
     port's rule was closed too, and nothing of the panel could be reached (review 1107).
+
+    The new port is opened only as the current one is reached now (`like`, hosts._r6g_open_like): nothing
+    public while the panel is served over Tailscale, only the families open to everyone, never over a rule
+    that already decides the new port.
     """
     if not local or not _panel_bind_is_public(new_bind):
         return None
     try:
-        ok, why = remote_ufw_open_port(local, new_port, "tcp", "LinuxGSM Panel")
+        res = remote_ufw_open_port(local, new_port, "tcp", "LinuxGSM Panel", like=new_port if cur_port is None
+                                   else cur_port, tailnet=bool(load_config().get("tailscale_setup_done")))
+        ok, why, added = res[0], res[1], (res[2] if len(res) > 2 else bool(res[0]))
     except Exception:
         app.logger.warning("change-port: firewall update failed", exc_info=True)
-        ok, why = False, "error"
-    return bool(ok), (i18n.Sentence("Firewall: opened {port}.", port=new_port) if ok
-                      else i18n.Sentence("FIREWALL NOT UPDATED — port {port} may be blocked ({why}).",
-                                         port=new_port, why=why))
+        ok, why, added = False, "error", False
+    if not ok:
+        return False, i18n.Sentence("FIREWALL NOT UPDATED — port {port} may be blocked ({why}).", port=new_port,
+                                    why=why), False
+    return True, (i18n.Sentence("Firewall: opened {port}.", port=new_port) if added else why), bool(added)
 
 
 def _r37a_not_opened(app, local, opened, move, new_port, cur_port):
@@ -676,7 +683,7 @@ def _r38a_open_then_save(app, local, cfg, cur, new):
     ran `ss` and `ip`, which yield, and saving the whole dict reverted any write made meanwhile.
     """
     (cur_bind, cur_port), (new_bind, new_port) = cur, new
-    opened = _r37a_open_first(app, local, new_bind, new_port)
+    opened = _r37a_open_first(app, local, new_bind, new_port, cur_port)
     refused = _r37a_not_opened(app, local, opened, f"{_r18a_bracketed(cur_bind)}:{cur_port} -> "
                                                    f"{_r18a_bracketed(new_bind)}:{new_port}", new_port, cur_port)
     if refused is not None:
@@ -701,7 +708,7 @@ def _r38a_not_saved(app, opened, cur_port, new_port):
     rec_ok, rec_why = so.record_panel_port(cur_port)
     notes = [] if rec_ok else [i18n.Sentence("Port {port} could not be recorded back as the panel's port for "
                                              "Tailscale Serve ({why}).", port=cur_port, why=rec_why)]
-    if opened and opened[0]:
+    if opened and opened[2]:
         notes.append(i18n.Sentence("The firewall rule opened for port {port} is still there; remove it from the "
                                    "firewall rules if you do not try again.", port=new_port))
     log_action(current_user, "panel_change_binding", target=LOCAL_HOST_LABEL,
@@ -748,7 +755,7 @@ def _follow_binding_in_firewall(app, local, new_bind, new_port, cur_port, opened
         # whose docstring is "Refuses anything that would leave the panel unreachable".
         try:
             if now_public:
-                _fw_ok, _fw_note = opened or _r37a_open_first(app, local, new_bind, new_port)
+                _fw_ok, _fw_note = (opened or _r37a_open_first(app, local, new_bind, new_port, cur_port))[:2]
                 fw_notes.append(_fw_note)
             else:
                 # force: the panel's own move (the config already names new_port, so the guard

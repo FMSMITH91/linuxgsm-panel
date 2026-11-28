@@ -189,12 +189,19 @@ the Websites page:
   starting the connector and says it did not start when it stopped in that time (Cloudflare refuses a
   wrong token only once the connector has started). Switching to Tunnel closes ports 80 and 443 first, so
   the sites are never reachable straight at the host while the mode says Tunnel, even when the connector
-  fails; a failed apply says the ports were closed. **Check the web proxy** on the card shows the proxy's
+  fails; a failed apply says the ports were closed (or, with the host's firewall off, that its stored rules were not changed). **Check the web proxy** on the card shows the proxy's
   version and state and, in tunnel mode, the connector's; **Apply again** applies the host's settings again.
 
 In Public and Restricted mode, ports 80 and 443 are opened in the host's firewall when the first site
 goes online and closed again when the last one goes offline; the web proxy stops too, so nothing
-listens. When the host's firewall is off, the page says so: the ports are then reachable regardless. A
+listens. Only the websites' own rules (labelled `lgsmpanel-websites`) are ever closed: where a rule of
+yours already decides 80 or 443 (an allow for a reverse proxy, a deny), it is left as it is and the
+answer names it. Where 80 or 443 is also the panel's or SSH's port, sites cannot go online and those
+rules are left alone; where the panel sits behind a reverse proxy (`trust_proxy`), the websites add no
+rule on 80 or 443 and say so, so open them on the host's Network tab if the sites need them.
+When the host's firewall is off, the page says so: the ports are then reachable regardless, and the panel
+neither adds nor removes a rule for them (an inactive ufw lists none of its stored rules), so any stored
+allow applies again once the firewall is turned on. A
 cloud provider's own firewall is outside the panel's reach: open or close 80 and 443 there yourself.
 The panel's own address and port are never served through the web proxy.
 

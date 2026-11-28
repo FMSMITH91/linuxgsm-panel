@@ -722,36 +722,121 @@ def wanted_rules(proxy, enabled):
     return [(cidr, p) for cidr in _wp().allow_list(proxy) for p in PORTS]
 
 
-def _website_rule(line):
-    """(from cidr or None, port) when one `ufw status numbered` line is a labelled website ALLOW rule, else None."""
+# Ports 80/443 in the firewall (ports_apply). ufw ADDS a rule that differs from one already there only in its
+# comment or action by REPLACING that rule, and a delete by spec with no comment removes the matching rule whatever
+# its comment says. ports_apply added and deleted by spec, so it took over the panel's (or SSH's) own `443/tcp` rule,
+# relabelled as the websites', and the delete after a failed apply or the last site going offline removed it. Now
+# it reads under one hold of the host's ufw lock, adds only where no rule decides the port yet, and deletes only its
+# own labelled rules, by number and naming each one (the game-port pattern in hosts.py).
+PORT_LEFT = "Port {port} was left to the firewall rule already deciding it: {rules}."
+PORT_HELD = ("Port {port} is also the panel's or SSH's port on this host, so the websites cannot use it and its "
+             "firewall rules were not changed.")
+PORT_HELD_KEPT = ("The websites' firewall rule for port {port} was left in place: {port} is also the panel's or SSH's "
+                  "port on this host. Remove it on the host's Network tab if nothing needs it.")
+PORTS_PROXIED = ("The panel is set to sit behind a reverse proxy (trust_proxy), which may serve it on ports 80 and "
+                 "443, so the websites did not change those ports' firewall rules. Open them on the host's Network "
+                 "tab if the sites need them and nothing else uses them.")
+UFW_OFF = ("UFW is not active on this host, so it filters nothing and its stored rules cannot be read here: no rule "
+           "for ports 80 and 443 was added or removed, and any it stores apply again when UFW is turned on.")
+PORTS_MOVED = ("The host's firewall changed while the websites' rules were being removed, so some may still be "
+               "there. Try again.")
+# A port item of a ufw rule's port column: one port, or a lo:hi range (several are comma-separated).
+_PORT_ITEM_RE = re.compile(r"^\s*(\d{1,5})(?::(\d{1,5}))?\s*\Z")
+# How many times a delete may meet a rule that moved (a `ufw` typed on the host) before ports_apply gives up, and
+# how many deletes one apply makes at most (an allow list's networks, each for two ports in up to two families).
+_MOVED_TRIES = 3
+_DELETE_BOUND = 1024
+
+
+def _src_key(text):
+    """A rule source as ufw stores it ("any" for anywhere): hosts._r15a_src_key, ufw's own normalisation.
+
+    The allow list holds canonical networks ("203.0.113.7/32"), while ufw stores and lists a /32 or /128
+    source bare and a /0 as "Anywhere": compared as typed, every apply added a rule ufw skipped as existing
+    and then deleted it, so a single address on the list was cut off on every second apply.
+    """
+    from panel.ops.ssh_manager import hosts as _hosts
+    return _hosts._r15a_src_key(text)
+
+
+def _ufw_groups(out):
+    """(numbered rules, rule groups) of `ufw status numbered` output, as firewall.remote_ufw_status reads them."""
     from panel.ops.ssh_manager import firewall as _fw
-    _num, sep, detail = line.partition("]")
-    if not sep or PROXY_COMMENT not in detail:
-        return None
-    rule = _fw._parse_ufw_rule(detail)
-    port = rule["to"].replace("/tcp", "").split()[-1] if rule["to"] else ""
-    if rule["comment"].strip() != PROXY_COMMENT or rule["action"] != "ALLOW" or port not in PORTS:
-        return None
-    frm = rule["from"].replace("(v6)", "").strip()
-    return None if frm.lower() == "anywhere" else frm, port
+    rules = []
+    for line in (out or "").splitlines():
+        m = _fw._UFW_NUMBERED_RE.match(line)
+        if m:
+            rules.append({"num": m.group(1), "detail": re.sub(r"\s{2,}", "  ", m.group(2).strip())})
+    return rules, _fw._group_ufw_rules(rules)
 
 
-def _rule_key(rule):
-    return rule[0] or "", rule[1]
+def _is_own(g):
+    """Whether rule group `g` is one of the websites' own: their label on an inbound TCP ALLOW for 80 or 443."""
+    return (g.get("comment") == PROXY_COMMENT and g.get("action") == "ALLOW" and g.get("direction") == "IN"
+            and not g.get("is_iface") and g.get("proto_label") == "TCP" and str(g.get("port_num")) in PORTS)
 
 
-def rules_in(ufw_numbered):
-    """[(from cidr or None, port)] of the labelled website rules in `ufw status numbered` output."""
-    got = {_website_rule(line) for line in (ufw_numbered or "").splitlines()}
-    return sorted((r for r in got if r is not None), key=_rule_key)
+def _own_key(g):
+    """(source as ufw stores it, port) of one of the websites' own rule groups."""
+    return _src_key(g.get("src")), str(g.get("port_num"))
 
 
-def _rule_verb(frm, port, add):
-    """The ufw verb and arguments that add (or delete) one website rule."""
-    if frm is None:
-        return ("ufw-allow-proto-port", ["tcp", port, PROXY_COMMENT]) if add else ("ufw-delete-allow-proto-port", ["tcp", port])
-    return (("ufw-allow-from-port", [frm, port, "tcp", PROXY_COMMENT]) if add
-            else ("ufw-delete-allow-from-port", [frm, port, "tcp"]))
+def _names_port(port_col, port):
+    """Whether a rule's port column (one port, a range, a list) names `port`."""
+    for item in str(port_col or "").split(","):
+        m = _PORT_ITEM_RE.match(item)
+        if m and int(m.group(1)) <= port <= int(m.group(2) or m.group(1)):
+            return True
+    return False
+
+
+def _decides(g, key):
+    """Whether rule group `g`, not the websites', decides a TCP connection from key's source to key's port.
+
+    Inbound, on no interface, from the same source as ufw stores it, naming the port alone, in a range or a
+    list, over TCP or both protocols: a rule the websites' add would replace in place, or one met first.
+    """
+    src, port = key
+    if _is_own(g) or g.get("is_iface") or g.get("direction") != "IN" or g.get("proto_label") not in ("TCP", "BOTH"):
+        return False
+    return _src_key(g.get("src")) == src and _names_port(g.get("port_num"), int(port))
+
+
+def _rule_text(g):
+    """A rule group as the page shows it: `443/tcp ALLOW from Anywhere # LinuxGSM Panel`."""
+    text = "%s %s from %s" % (g.get("port_label"), g.get("action"), g.get("src") or "Anywhere")
+    return text + (" # %s" % g["comment"] if g.get("comment") else "")
+
+
+def _add_verb(src, port):
+    """The ufw verb and arguments that add the websites' rule for `port` from `src` (None: from anywhere)."""
+    if src is None:
+        return "ufw-allow-proto-port", ["tcp", port, PROXY_COMMENT]
+    return "ufw-allow-from-port", [src, port, "tcp", PROXY_COMMENT]
+
+
+def _own_web_ports(remote):
+    """The ports of 80 and 443 the panel or SSH answers on at `remote` (hosts.protected_host_ports): in doubt, both."""
+    from panel.ops.ssh_manager import firewall as _fw
+    from panel.ops.ssh_manager import hosts as _hosts
+    try:
+        ports = set(_hosts.protected_host_ports(remote)) | set(_fw._fwa_panel_ports(remote)[0])
+    except Exception:
+        _core._log.warning("websites: the panel's and SSH's ports could not be read", exc_info=True)
+        return set(PORTS)
+    return {p for p in PORTS if int(p) in ports}
+
+
+def _behind_proxy(remote):
+    """Whether the panel says it sits behind a reverse proxy on `remote` (its own host, trust_proxy): in doubt, yes."""
+    if not _core.is_local_server(remote):
+        return False
+    from panel.core.config import load_config
+    from panel.ops.ssh_manager import firewall as _fw
+    try:
+        return _fw._config_unreadable() or bool(load_config().get("trust_proxy"))
+    except Exception:
+        return True
 
 
 def ports_apply(remote, proxy, enabled):
@@ -759,18 +844,140 @@ def ports_apply(remote, proxy, enabled):
 
     Order (brief 1.3): rules are added before the proxy starts and removed after it stops (the
     caller's order), and the labelled rules the mode no longer wants are deleted here, so a list that
-    changed converges in one call. Every rule is labelled PROXY_COMMENT.
+    changed converges in one call. Every rule the websites add is labelled PROXY_COMMENT.
+
+    The read and every write are made under one hold of the host's ufw lock. A (source, port) another
+    rule already decides is left to that rule and named, never re-added (which would replace it); only
+    the websites' own labelled rules are deleted, by number, each naming the rule it means. Ports 80 and
+    443 are left alone where they are also the panel's or SSH's (PORT_HELD), or where the panel sits
+    behind a reverse proxy that may hold them (PORTS_PROXIED). Sources compare as ufw stores them. With
+    ufw off nothing is changed, and the answer says so (UFW_OFF) instead of saying the ports are set.
     """
+    want = {(_src_key(f) if f else "any", p): f for f, p in wanted_rules(proxy, enabled)}
+    proxied = _behind_proxy(remote)
+    held = set(PORTS) if proxied else _own_web_ports(remote)
+    clash = sorted({p for _s, p in want if p in held}, key=int)
+    if clash and not proxied:
+        from panel.core import i18n
+        return False, i18n.Sentence(PORT_HELD, port=clash[0])
+    with _core.ufw_lock(remote):
+        notes = _ports_locked(remote, want, held)
+    return notes if isinstance(notes, tuple) else _ports_said(notes, proxied)
+
+
+def _ports_locked(remote, want, held):
+    """ports_apply's read and writes, the host's ufw lock held: the notes to say, or (ok, sentence) when it stopped."""
     out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
     if rc != 0:
         return False, FAILED
-    have, want = set(rules_in(out)), set(wanted_rules(proxy, enabled))
-    steps = ([_rule_verb(f, p, True) for f, p in sorted(want - have, key=_rule_key)]
-             + [_rule_verb(f, p, False) for f, p in sorted(have - want, key=_rule_key)])
-    for verb, args in steps:
-        if _core.run_privileged(remote, verb, args, timeout=60)[2] != 0:
-            return False, FAILED
-    return True, OK_PORTS
+    from panel.ops.ssh_manager import firewall as _fw
+    if not _fw._ufw_is_active(out):
+        # An inactive ufw lists none of its stored rules: nothing here can be seen, so nothing is added (blind,
+        # an add could replace a stored rule) or said to be closed (the stored allows apply again when it is on).
+        return True, UFW_OFF
+    notes = _ports_add(remote, out, want, held)
+    return (False, FAILED) if notes is None else notes + _ports_delete(remote, want, held)
+
+
+def _ports_add(remote, out, want, held):
+    """Add the wanted rules no rule decides yet, from `out` (the read): the notes to say, or None when an add failed."""
+    from panel.core import i18n
+    _rules, groups = _ufw_groups(out)
+    have = {_own_key(g) for g in groups if _is_own(g)}
+    notes, refused = [], set()
+    for key in sorted(want, key=lambda k: (int(k[1]), k[0])):
+        got = None if key in have else _port_add_one(remote, groups, key, want[key], held)
+        if got is False:
+            return None
+        if got == "held":
+            refused.add(key[1])
+        elif got:
+            notes.append(got)
+    return [i18n.Sentence(PORT_HELD, port=p) for p in sorted(refused, key=int)] + notes
+
+
+def _port_add_one(remote, groups, key, src, held):
+    """Add one wanted (source, port) the websites have no rule for, where no rule decides it.
+
+    -> "held" (a held port), the note naming the rules deciding it, None once added, or False when the add failed.
+    """
+    from panel.core import i18n
+    if key[1] in held:
+        return "held"
+    deciders = [g for g in groups if _decides(g, key)]
+    if deciders:
+        return i18n.Sentence(PORT_LEFT, port=key[1], rules="; ".join(_rule_text(g) for g in deciders))
+    verb, args = _add_verb(src, key[1])
+    return None if _core.run_privileged(remote, verb, args, timeout=60)[2] == 0 else False
+
+
+def _ports_delete(remote, want, held):
+    """Delete the websites' own labelled rules the mode no longer wants, highest number first: the notes to say.
+
+    Each is read again first, and deleted by number naming the rule it means (ufw-delete-num-if), so a rule
+    that moved since (a `ufw` typed on the host) is not deleted in its place. Rules on a held port stay.
+    """
+    from panel.core import i18n
+    kept, moved = set(), 0
+    for _ in range(_DELETE_BOUND):
+        step, ports = _delete_next(remote, want, held)
+        kept |= ports
+        if step in ("done", "failed"):
+            return [FAILED] if step == "failed" else [i18n.Sentence(PORT_HELD_KEPT, port=p)
+                                                      for p in sorted(kept, key=int)]
+        moved += step == "moved"
+        if moved >= _MOVED_TRIES:
+            break
+    return [PORTS_MOVED]
+
+
+def _delete_next(remote, want, held):
+    """Read the rules and delete the highest-numbered labelled one the mode no longer wants -> (step, held ports kept).
+
+    The step: "done" (none left), "failed" (the read failed), "deleted", or "moved" (it changed on the host).
+    """
+    out, _err, rc = _core.run_privileged(remote, "ufw-status", ["numbered"], timeout=45)
+    if rc != 0:
+        return "failed", set()
+    rules, groups = _ufw_groups(out)
+    nums, kept = _unwanted(groups, want, held)
+    if not nums:
+        return "done", kept
+    n = max(nums)
+    text = next(" ".join(r["detail"].split()) for r in rules if r["num"] == str(n))
+    return ("deleted" if _delete_num_if(remote, n, text) == 0 else "moved"), kept
+
+
+def _unwanted(groups, want, held):
+    """(rule numbers of the websites' own rules the mode no longer wants, off a held port; the held ports kept)."""
+    gone = [g for g in groups if _is_own(g) and _own_key(g) not in want]
+    kept = {g["port_num"] for g in gone if g["port_num"] in held}
+    return [n for g in gone if g["port_num"] not in held for n in g["nums"]], kept
+
+
+def _delete_num_if(remote, n, text):
+    """Delete ufw rule `n` only if it still reads `text`: the exit code (privileged.UFW_RULE_MOVED when it moved)."""
+    _out, err, rc = _core.run_privileged(remote, "ufw-delete-num-if", [n, text], timeout=60)
+    if rc == 2 and "unknown verb" in (err or ""):
+        # A panel-host helper installed before the verb existed: the plain delete, still under the ufw lock.
+        rc = _core.run_privileged(remote, "ufw-delete-num", [n], timeout=60)[2]
+    return rc
+
+
+def _ports_said(notes, proxied):
+    """ports_apply's answer once its writes are done: OK_PORTS, or that with what was left and why."""
+    from panel.core import i18n
+    stopped = next((n for n in notes if n in (FAILED, PORTS_MOVED)), None)
+    if stopped is not None:
+        return False, stopped
+    notes = _proxied_notes(notes) if proxied else notes
+    return True, (i18n.Sentences(OK_PORTS, *notes) if notes else OK_PORTS)
+
+
+def _proxied_notes(notes):
+    """Behind a reverse proxy, one PORTS_PROXIED in place of the per-port notes of the ports left alone."""
+    held = [n for n in notes if getattr(n, "template", None) in (PORT_HELD, PORT_HELD_KEPT)]
+    return [PORTS_PROXIED] + [n for n in notes if n not in held] if held else notes
 
 
 def _tunnel_ids(remote):
