@@ -26,6 +26,8 @@
     folder across its hash check and its install.
 11. The debug report's redaction (system_ops._redact, through privacy.scrub_text): any Authorization header value,
     and an unquoted secret's value past its first word.
+12. create-swapfile (the helper's verb and its remote rendering): a step that fails removes the file it made and the
+    verb fails; a swap file there but not in use is not reported made.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -748,6 +750,72 @@ def _redaction_checks334():
 
 
 _SECTIONS334 += [_redaction_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 12. A swap file that could not be turned on is removed and the verb fails
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _swap_bin334(d, swapon_ok):
+    """Stand-in fallocate/mkswap/swapon/swapoff in `d`/bin; swapon succeeds only when `swapon_ok`."""
+    fake = os.path.join(d, "bin")
+    os.makedirs(fake, exist_ok=True)
+    progs = {"fallocate": 'printf swap > "$3"', "mkswap": "exit 0", "swapoff": "exit 0",
+             "swapon": "exit 0" if swapon_ok else "echo 'swapon: Invalid argument' >&2; exit 255"}
+    for name, body in progs.items():
+        with open(os.path.join(fake, name), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(fake, name), 0o755)  # nosec B103 - this part's own stand-in programs
+    return fake
+
+
+def _swap_helper334(swapon_ok, existing=False):
+    """The helper's create-swapfile over a temp swap file, fstab and /proc/swaps: (rc, file left, fstab lines)."""
+    h = _helper334()
+    d = _tempfile334.mkdtemp(prefix="p334-swap-", dir=_TMP334)
+    fake = _swap_bin334(d, swapon_ok)
+    h.SWAPFILE, h.FSTAB, h.PROC_SWAPS = os.path.join(d, "swapfile"), os.path.join(d, "fstab"), os.path.join(d, "swaps")
+    h.SWAP_FSTAB_LINE = h.SWAPFILE + " none swap sw 0 0"
+    for path, text in ((h.FSTAB, "# fstab\n"), (h.PROC_SWAPS, "Filename Type Size Used Priority\n")):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    if existing:
+        with open(h.SWAPFILE, "w", encoding="utf-8") as fh:
+            fh.write("half")
+    h.resolve = lambda prog: os.path.join(fake, prog)
+    rc = h.do_create_swapfile([], "")
+    with open(h.FSTAB, encoding="utf-8") as fh:
+        return rc, os.path.exists(h.SWAPFILE), len(fh.read().splitlines())
+
+
+def _swap_remote334(swapon_ok):
+    """The remote rendering run by bash over temp paths: (rc != 0, file left)."""
+    from panel.security import privileged as _priv334
+    d = _tempfile334.mkdtemp(prefix="p334-rswap-", dir=_TMP334)
+    fake = _swap_bin334(d, swapon_ok)
+    swaps, fstab, swapfile = os.path.join(d, "swaps"), os.path.join(d, "fstab"), os.path.join(d, "swapfile")
+    for path in (swaps, fstab):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("#\n")
+    cmd = (_priv334.remote_command("create-swapfile", []).replace("/proc/swaps", swaps).replace("/etc/fstab", fstab)
+           .replace("/swapfile", swapfile))
+    r = _sp334.run(["/bin/bash", "-c", cmd], capture_output=True, timeout=30,  # nosec B603
+                   env={"PATH": fake + ":/usr/bin:/bin", "LC_ALL": "C"})
+    return r.returncode != 0, os.path.exists(swapfile)
+
+
+def _swap_checks334():
+    failed, again, made = _swap_helper334(False), _swap_helper334(True, existing=True), _swap_helper334(True)
+    check("swap file (helper): a swapon that fails removes the 2 GB file it made and fails the verb, and fstab is "
+          "not touched", failed[0] != 0 and failed[1:] == (False, 1), repr(failed))
+    check("swap file (helper): ...a swap file there but not in use is not reported made (the next try said it was)",
+          again[0] != 0 and again[1:] == (True, 1), repr(again))
+    check("swap file (helper): ...and one that turns on is kept and persisted (control)", made == (0, True, 2), repr(made))
+    remote = {k: _swap_remote334(k) for k in (False, True)}
+    check("swap file (remote): the remote rendering removes the file and fails when swapon fails, and keeps it when "
+          "it turns on (control)", remote == {False: (True, False), True: (False, True)}, repr(remote))
+
+
+_SECTIONS334 += [_swap_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

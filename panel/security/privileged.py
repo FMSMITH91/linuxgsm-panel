@@ -2230,11 +2230,18 @@ _REMOTE_ACTIONS = {
            shlex.quote(SSHD_CONFIG), shlex.quote(SSHD_CONFIG),
            shlex.quote(a[0]), shlex.quote(a[1]), shlex.quote(SSHD_CONFIG))
         + _sshd_hardening_dropin_remote(a[0], a[1])),
+    # As the helper's: an existing swap file is done only while it is in use, and a step that fails
+    # removes the file it made (a failed swapon left 2 GB behind and the next try "succeeded"). In a
+    # subshell, so its exits end this verb and nothing a caller runs after it.
     "create-swapfile": lambda a: (
-        "fallocate -l 2G %s && chmod 600 %s && mkswap %s && swapon %s && "
-        "{ grep -q %s %s || echo %s >> %s ; }"
-        % (SWAPFILE, SWAPFILE, SWAPFILE, SWAPFILE, shlex.quote(SWAPFILE), FSTAB,
-           shlex.quote(SWAP_FSTAB_LINE), FSTAB)),
+        "( if [ -e %s ] || [ -L %s ]; then awk '{print $1}' /proc/swaps | grep -qxF %s && exit 0; "
+        "echo '%s is there but is not in use as swap; remove it, or turn it on with swapon, then try again' >&2; "
+        "exit 1; fi; "
+        "{ fallocate -l 2G %s && chmod 600 %s && mkswap %s && swapon %s; } "
+        "|| { r=$?; swapoff %s 2>/dev/null; rm -f %s; exit $r; }; "
+        "{ grep -q %s %s || echo %s >> %s ; } )"
+        % (SWAPFILE, SWAPFILE, shlex.quote(SWAPFILE), SWAPFILE, SWAPFILE, SWAPFILE, SWAPFILE, SWAPFILE,
+           SWAPFILE, SWAPFILE, shlex.quote(SWAPFILE), FSTAB, shlex.quote(SWAP_FSTAB_LINE), FSTAB)),
     # Each home is looked at AS ITS ACCOUNT (runuser), as do_content_scan does through _probe_as:
     # as root, `[ -d ]` follows a link the account made, so `~/serverfiles -> /root` answered
     # whether /root/<game> exists. A /home entry no account has, or a uid-0 one, is skipped.
