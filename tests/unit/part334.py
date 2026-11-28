@@ -9,6 +9,8 @@
    server trickling a byte inside every read timeout no longer holds the worker for as long as it likes.
 3. B3's RCON password (routes/addons._install_refusal): one that starts with ';' is refused, as B3's ini reader
    takes it for an empty password.
+4. A wipe schedule's save (POST /api/server/<id>/wipe-schedule) reads and writes the stored entry in one write: a
+   wipe the sweep finished meanwhile is not carried over as pending (it ran again).
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -251,6 +253,60 @@ def _b3_rcon_checks334():
 
 
 _SECTIONS334 += [_b3_rcon_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 4. A wipe schedule's save and the sweep finishing a wipe: never a finished wipe stored as pending again
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _wipe_save334(sid, finish_between):
+    """POST the wipe schedule (the same schedule, "wait until empty" unticked) while a wipe is pending.
+
+    With `finish_between`, the sweep finishes that wipe right after the save first reads the stored entry.
+    The stored entry after it: (pending_since, last's detail).
+    """
+    from panel.services import wipe_schedule as _wsvc334
+    real_get = _wsvc334.get
+    with _p9.app_context():
+        gs = _db334.session.get(_GS334, sid)
+        _wsvc334.put(sid, dict(_wsvc334.identity(gs), kind="map", preset="custom", at="", cron="0 4 * * *", tz="UTC",
+                               wait_empty=True, anchor=1.0, pending_since=1000.0, backed_up=0, tried=0, wait="players"))
+    reads = []
+
+    def _get(s):
+        old = real_get(s)
+        if finish_between and not reads:
+            _wsvc334.patch(s, pending_since=0, backed_up=0, tried=0, wait="", last={"at": 2, "ok": True, "detail": "wiped"})
+        reads.append(s)
+        return old
+    _p9_patch(_wsvc334, "get", _get)
+    try:
+        code = _p9_client(P9_ADMIN).post("/api/server/%d/wipe-schedule" % sid, json={
+            "enabled": True, "kind": "map", "preset": "custom", "cron": "0 4 * * *", "tz": "UTC",
+            "wait_empty": False}).status_code
+    finally:
+        _p9_restore_all()
+    got = real_get(sid) or {}
+    _wsvc334.put(sid, None)
+    return code, got.get("pending_since"), (got.get("last") or {}).get("detail")
+
+
+def _wipe_checks334():
+    _p9_arm(who="part334")
+    trips = len(_P9_TRIPPED)
+    sid = _p9_new_server(P9_HOST, "p334rust", "rust", 28334, name="p334-rust")
+    try:
+        raced = _wipe_save334(sid, True)
+        plain = _wipe_save334(sid, False)
+    finally:
+        _p9_delete_server(sid)
+    check("wipe schedule: a wipe the sweep finishes while the save runs is not stored as pending again (the save's "
+          "read-modify-write is one write): it would have run a second time", raced == (200, 0, "wiped"), repr(raced))
+    check("wipe schedule: ...while a save during a wipe still pending carries it over under the new settings "
+          "(control), and nothing reached a host", plain == (200, 1000.0, None) and len(_P9_TRIPPED) == trips,
+          repr((plain, _P9_TRIPPED[trips:])))
+
+
+_SECTIONS334 += [_wipe_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
