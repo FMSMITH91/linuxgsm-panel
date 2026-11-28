@@ -874,8 +874,10 @@ def _ports_add(remote, out, want, held):
 
 
 def _port_add_one(remote, groups, key, src, held):
-    """One wanted (source, port) the websites have no rule for: "held", the note naming the rules deciding it,
-    None once added, or False when the add failed."""
+    """Add one wanted (source, port) the websites have no rule for, where no rule decides it.
+
+    -> "held" (a held port), the note naming the rules deciding it, None once added, or False when the add failed.
+    """
     from panel.core import i18n
     if key[1] in held:
         return "held"
