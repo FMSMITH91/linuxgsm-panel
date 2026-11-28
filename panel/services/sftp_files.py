@@ -331,10 +331,16 @@ EXISTS = "A file of that name already exists."
 
 
 def _staged_name(real):
-    """The name a whole-file upload is written to before it is renamed over `real`: hidden, unique, beside it."""
+    """The name a whole-file upload is written to before it is renamed over `real`: hidden, unique, beside it.
+
+    The file's name is cut to 200 BYTES (not characters, on a character boundary), so the staged
+    name stays within the 255 bytes a file name may have: a 255-byte name of multibyte characters
+    cut at 200 characters was up to 800 bytes, and its upload failed with "name too long".
+    """
     import secrets
     folder, name = posixpath.split(real)
-    return posixpath.join(folder, ".%s.panel-sftp-%s" % (name[:200], secrets.token_hex(6)))
+    short = name.encode("utf-8", "surrogateescape")[:200].decode("utf-8", "ignore")
+    return posixpath.join(folder, ".%s.panel-sftp-%s" % (short, secrets.token_hex(6)))
 
 
 def _stage_from(backend, real, existing, flags):
