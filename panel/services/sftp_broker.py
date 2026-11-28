@@ -42,7 +42,7 @@ from panel.services import sftp_common as sc
 _log = logging.getLogger("panel.sftp")
 
 _STATUS = {"state": "off", "bound": [], "error": "", "detail": "", "since": 0.0}
-_STATE = {"proc": None, "spawn": None}
+_STATE = {"proc": None, "spawn": None, "gen": 0}     # gen: how many restarts were asked (restart)
 _WAKE = threading.Event()
 _LOCK = threading.Lock()
 RETRY_SECONDS = 30
@@ -77,6 +77,7 @@ def start_supervisor(app):
 
 def restart():
     """Stop the service so the loop starts it again with the settings as they are now (or leaves it off)."""
+    _STATE["gen"] += 1
     _WAKE.set()
     _stop_child()
 
@@ -100,15 +101,26 @@ def _stop_child():
 def run_loop(app):
     """Keep the service in the state Settings asks for, for the life of the panel."""
     while True:
-        _WAKE.clear()
-        spawn, why = spawn_config(app)
-        if spawn is None:
-            _set_status("off" if why is None else "waiting", error=why or "", detail=_STATE.pop("wait_detail", ""))
-            _WAKE.wait(None if why is None else RETRY_SECONDS)
-            continue
-        ended_ok = run_once(app, spawn)
-        if not _WAKE.is_set():
-            _WAKE.wait(5 if ended_ok else RETRY_SECONDS)
+        loop_once(app)
+
+
+def loop_once(app):
+    """One turn of run_loop: read the settings, then run the service until it ends, or wait while it is off.
+
+    The restart count is read BEFORE the settings, and run_once is told it: a Settings save while
+    the settings are read and the service started (spawn_config can take seconds) is then seen by
+    run_once, which stops the service it started on the old settings.
+    """
+    _WAKE.clear()
+    gen = _STATE["gen"]
+    spawn, why = spawn_config(app)
+    if spawn is None:
+        _set_status("off" if why is None else "waiting", error=why or "", detail=_STATE.pop("wait_detail", ""))
+        _WAKE.wait(None if why is None else RETRY_SECONDS)
+        return
+    ended_ok = run_once(app, spawn, since=gen)
+    if not _WAKE.is_set():
+        _WAKE.wait(5 if ended_ok else RETRY_SECONDS)
 
 
 def spawn_config(app):
@@ -217,8 +229,12 @@ def tailscale_ips():
         return []
 
 
-def run_once(app, spawn, argv=None):
-    """Start the service, answer it until it ends, and return whether it had been listening."""
+def run_once(app, spawn, argv=None, since=None):
+    """Start the service, answer it until it ends, and return whether it had been listening.
+
+    `since`: the restart count (_STATE["gen"]) when `spawn` was read; a restart asked after that
+    stops the service as soon as it has started.
+    """
     from panel import REPO_ROOT
     ours, theirs = socket.socketpair()
     env = service_env(os.environ, theirs.fileno())
@@ -234,7 +250,7 @@ def run_once(app, spawn, argv=None):
         return False
     theirs.close()
     _STATE.update(proc=proc, spawn=spawn)
-    if _WAKE.is_set():
+    if since is not None and _STATE["gen"] != since:
         # Settings changed while this start was being prepared (spawn_config can take seconds):
         # restart() found no process to stop then, so this one, started with the settings as they
         # were, is stopped now and the loop starts again with the settings as saved. Otherwise a

@@ -221,22 +221,42 @@ def _not_dumpable336():
 # ════════════════════════════════════════════════════════════════════════════════════════════════
 # 3. A Settings save while a start is prepared
 # ════════════════════════════════════════════════════════════════════════════════════════════════
-def _restart_race336():
+def _loop336(save_while_preparing):
+    """sftp_broker.loop_once with a stand-in service -> (the thread, whether it was still running after 1 s)."""
     reader = [_sys336.executable, "-c", "import sys; sys.stdin.read()"]
     spawn = {"ok": True, "binds": ["127.0.0.1"], "choice": "loopback"}
-    t, _ = _run_once336(spawn, reader)
+    run_once = _br336.run_once
+
+    def config(_app):
+        if save_while_preparing:
+            _br336.restart()        # a Settings save after the loop read the settings, before the process exists
+        return dict(spawn), None
+    _p9_patch(_br336, "spawn_config", config)
+    _p9_patch(_br336, "run_once", lambda app, sp, argv=None, since=None: run_once(app, sp, reader, since))
+    t = _th336.Thread(target=_br336.loop_once, args=(_p9,), name="p336-loop-once", daemon=True)
+    t.start()
     _time336.sleep(1.0)
-    kept = t.is_alive() and _br336._STATE.get("proc") is not None
-    _end_run336(t)
-    # restart() came after the loop read the settings and before the child existed: it found nothing to stop.
-    _br336._WAKE.set()
-    t, _ = _run_once336(spawn, reader)
-    stopped = _wait336(lambda: not t.is_alive(), 5)
-    _end_run336(t)
-    check("sftp service: a start with no Settings change keeps its process running (control)", kept)
+    return t, t.is_alive() and _br336._STATE.get("proc") is not None
+
+
+def _restart_race336():
+    try:
+        t, kept = _loop336(False)
+        _br336.restart()            # ends the control's run: its process stopped, the loop not waiting
+        ended = _wait336(lambda: not t.is_alive(), 15)
+        t, still = _loop336(True)
+        stopped = _wait336(lambda: not t.is_alive(), 5)
+        _br336.restart()
+        _wait336(lambda: not t.is_alive(), 15)
+    finally:
+        _p9_restore_all()
+        _br336._WAKE.clear()
+        _br336._set_status("off")
+    check("sftp service: a start with no Settings change keeps its process running, and a later save stops it "
+          "(control)", kept and ended)
     check("sftp service: a Settings save while a start was being prepared stops the process started on the old "
           "settings at once, so the loop starts again with the saved ones (it used to run on the old port, or with "
-          "password sign-in or the whole service turned off, until it crashed)", stopped)
+          "password sign-in or the whole service turned off, until it crashed)", stopped, repr(still))
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
