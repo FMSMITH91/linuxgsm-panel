@@ -120,6 +120,11 @@ paths-ignore:
 #                                      (public unicast; no private, mapped or NAT64), each validated
 #                                      address tried in turn and no other; TLS passes through
 #                                      untouched, the proxy writes no request of its own.
+#   website_txt._tcp (and _udp)        A website domain's ownership check: one DNS query for a TXT record,
+#                                      to the name servers /etc/resolv.conf names (the host's own resolver,
+#                                      127.0.0.53 on Ubuntu) on port 53, never to the domain or any host a
+#                                      user names; over TCP only when the UDP answer was cut short. Not
+#                                      HTTP; the answer is checked against the query before it is read.
 # The three HTTP requests in notifications and the ones in game_icons, modrinth, steam_workshop,
 # breached_passwords, webpush, geoip, addons_bluemap and websites_allow_url refuse every redirect (geoip,
 # addons_bluemap and websites_allow_url, like webpush, connect only when every address the name resolves to is

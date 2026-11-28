@@ -459,7 +459,7 @@
         var reason = inp.value.trim();
         WS.stepUp(function () {
           WS.say('wd-msg', WS.T('Working…'));
-          WS.post(WS.R.act(ID, 'domains/override'), {id: domainId, reason: reason}).then(function (d) {
+          WS.post('/websites/' + ID + '/domains/override', {id: domainId, reason: reason}).then(function (d) {
             if (WS.done(d, 'wd-msg')) WS.reload();
           });
         });
