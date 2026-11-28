@@ -44,25 +44,29 @@ def query(name, qid):
     return struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + qname + struct.pack(">HH", _TXT, _IN)
 
 
+def _byte(msg, pos):
+    """The byte at `pos` of `msg`. ValueError past its end."""
+    if pos >= len(msg):
+        raise ValueError("past the message")
+    return msg[pos]
+
+
 def _name_end(msg, pos):
     """The offset after the (possibly compressed) name starting at `pos`, and the name in lowercase. ValueError."""
-    labels, end, seen = [], None, 0
-    while True:
-        if pos >= len(msg):
-            raise ValueError("name past the message")
-        n = msg[pos]
+    labels, end = [], None
+    for _step in range(256):                      # labels and pointers together: a pointer loop ends here
+        n = _byte(msg, pos)
         if n & 0xC0 == 0xC0:
-            if pos + 1 >= len(msg) or seen > 64:
-                raise ValueError("bad pointer")
             end = pos + 2 if end is None else end
-            pos, seen = ((n & 0x3F) << 8) | msg[pos + 1], seen + 1
-            continue
-        if n & 0xC0 or pos + 1 + n > len(msg):
+            pos = ((n & 0x3F) << 8) | _byte(msg, pos + 1)
+        elif n & 0xC0 or pos + 1 + n > len(msg):
             raise ValueError("bad label")
-        if n == 0:
+        elif n == 0:
             return (pos + 1 if end is None else end), ".".join(labels).lower()
-        labels.append(msg[pos + 1:pos + 1 + n].decode("ascii", "replace"))
-        pos += 1 + n
+        else:
+            labels.append(msg[pos + 1:pos + 1 + n].decode("ascii", "replace"))
+            pos += 1 + n
+    raise ValueError("a name too long, or a pointer loop")
 
 
 def _strings(rdata):
@@ -77,38 +81,49 @@ def _strings(rdata):
     return "".join(out)
 
 
-def parse(msg, qid, name):
-    """The TXT texts in answer `msg` to query `qid` for `name`: [] for no such name or no record; None if truncated.
-
-    ValueError for an answer that is not to this query, or not well formed.
-    """
+def _header(msg, qid):
+    """(flags, answer count) of answer `msg`'s header when it answers query `qid`. ValueError otherwise."""
     if len(msg) < 12:
         raise ValueError("short")
     rid, flags, qd, an, _ns, _ar = struct.unpack(">HHHHHH", msg[:12])
     if rid != qid or not flags & 0x8000 or (flags >> 11) & 0xF:
         raise ValueError("not the answer to this query")
+    if flags & 0xF not in (0, 3) or qd != 1:
+        raise ValueError("refused or odd")
+    return flags, an
+
+
+def _record(msg, pos):
+    """(offset after the resource record at `pos`, its TXT text or None for another type). ValueError."""
+    pos, _owner = _name_end(msg, pos)
+    if pos + 10 > len(msg):
+        raise ValueError("short record")
+    rtype, rclass, _ttl, rdlen = struct.unpack(">HHIH", msg[pos:pos + 10])
+    pos += 10
+    if pos + rdlen > len(msg):
+        raise ValueError("short data")
+    text = _strings(msg[pos:pos + rdlen]) if rtype == _TXT and rclass == _IN else None
+    return pos + rdlen, text
+
+
+def parse(msg, qid, name):
+    """The TXT texts in answer `msg` to query `qid` for `name`: [] for no such name or no record; None if truncated.
+
+    ValueError for an answer that is not to this query, or not well formed.
+    """
+    flags, an = _header(msg, qid)
     if flags & 0x0200:
         return None
     if flags & 0xF == 3:
         return []                 # no such name
-    if flags & 0xF or qd != 1:
-        raise ValueError("refused or odd")
     pos, asked = _name_end(msg, 12)
     if asked != name.rstrip(".").lower() or msg[pos:pos + 4] != struct.pack(">HH", _TXT, _IN):
         raise ValueError("another question")
-    pos += 4
-    out = []
+    pos, out = pos + 4, []
     for _ in range(an):
-        pos, _owner = _name_end(msg, pos)
-        if pos + 10 > len(msg):
-            raise ValueError("short record")
-        rtype, rclass, _ttl, rdlen = struct.unpack(">HHIH", msg[pos:pos + 10])
-        pos += 10
-        if pos + rdlen > len(msg):
-            raise ValueError("short data")
-        if rtype == _TXT and rclass == _IN:
-            out.append(_strings(msg[pos:pos + rdlen]))
-        pos += rdlen
+        pos, text = _record(msg, pos)
+        if text is not None:
+            out.append(text)
     return out
 
 

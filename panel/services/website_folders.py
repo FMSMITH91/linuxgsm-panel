@@ -163,6 +163,11 @@ def refusal(user, site, domain, path, confirmed=False):
         return 409, S_TAKEN if path else S_DOMAIN_TAKEN
     if path == "" and not held:
         return _site_refusal(site, path)
+    return _held_refusal(user, site, domain, path, held, confirmed)
+
+
+def _held_refusal(user, site, domain, path, held, confirmed):
+    """The refusal of an address on a domain other sites hold (`held`): theirs, the site's own, then two tenants."""
     return (_domain_refusal(user, site, domain, path, held) or _site_refusal(site, path)
             or tenants_refusal(site, domain, held, confirmed))
 

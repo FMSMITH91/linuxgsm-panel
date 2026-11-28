@@ -4484,10 +4484,9 @@ def _web_f2b_banned(jail, ip):
 
 
 def do_website_guard_release(args, content):
-    """The panel's Unblock by the host's operator (a superadmin): the address's entry removed, then every website jail
-    told to lift it (its firewall ban too).
+    """The panel's Unblock by the host's operator (a superadmin): the entry goes, then every website jail lifts it.
 
-    The entry goes first, under the deny list's lock, with its "release" event (the panel audits the Unblock itself,
+    fail2ban lifts its firewall ban too. The entry goes first, under the deny list's lock, with its "release" event (the panel audits the Unblock itself,
     with who asked): fail2ban's unbanip runs the action's unban, which then finds no entry and writes no event of its
     own. Prints released=yes when the address has no entry and no jail bans it afterwards (an address already lifted
     included: Unblock is idempotent), released=no otherwise. A tenant's Unblock is website-guard-release-if.

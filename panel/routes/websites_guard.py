@@ -213,8 +213,11 @@ def guard_json(remote_id):
 
 
 def _lift(site, entry):
-    """Lift the ban `entry` for the signed-in user (WHOSE BAN IT IS): any ban for a superadmin, else only one whose
-    every site they manage, and only if the host's entry is still the one checked."""
+    """Lift the ban `entry` for the signed-in user, as WHOSE BAN IT IS says.
+
+    Any ban for a superadmin; for anybody else only one whose every site they manage, and only if the host's entry is
+    still the one checked.
+    """
     own = own_addresses(current_user, site.remote_id)
     if own is None:
         ok, said = _w.host_call(_sw.guard_release, site.remote, entry["ip"])

@@ -490,71 +490,85 @@ def _host_helper332(remote, verb, args=(), timeout=120, doc=None):
     return rc == 0, out
 
 
+_SHARED332, _OWN332, _RACE332 = "198.51.100.40", "198.51.100.41", "198.51.100.42"
+
+
+def _s2_bans(tree, a, b):
+    """Three bans: one credited to both customers' sites, two to customer A's alone."""
+    for host in (b, b, b, a):
+        tree.line(_SHARED332, "login", host)
+    tree.ban(_SHARED332, "lgsm-web-login")
+    for ip in (_OWN332, _RACE332):
+        tree.line(ip, "login", a)
+        tree.ban(ip, "lgsm-web-login")
+
+
+def _listed332(client, site):
+    return {e["ip"]: e.get("others_too") for e in _p9_json(client.get("/websites/%d/blocked" % site.id))
+            .get("entries") or []}
+
+
+def _s2_unblocks(tree, sites, clients):
+    """Each Unblock the routes check, through the real helper verbs: what each answered and left on the host."""
+    site_a, b = sites[0], sites[1].domains[0].address
+    ca, su = clients
+    got = {"shared": ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": _SHARED332})}
+    got["shared_kept"], calls0 = tree.entry(_SHARED332) is not None, len(tree.f2b.calls)
+    got["own"] = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": _OWN332})
+    got["own_lifted"] = (tree.entry(_OWN332) is None, tree.f2b.calls[calls0:])
+
+    def landing(remote, verb, args=(), timeout=120, doc=None):
+        if verb == "website-guard-release-if":       # a ban for B's site lands between the check and the lift
+            tree.line(_RACE332, "scan", b)
+            tree.ban(_RACE332, "lgsm-web-scan")
+        return _host_helper332(remote, verb, args, timeout, doc)
+    _p9_patch(_sw332, "_helper", landing)
+    got["race"] = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": _RACE332})
+    got["race_entry"] = tree.entry(_RACE332) or {}
+    _p9_patch(_sw332, "_helper", _host_helper332)
+    got["su"] = su.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": _SHARED332})
+    got["audit_b"] = [x.detail or "" for x in _Audit332.query.filter_by(action="website_unban", website_id=sites[1].id)]
+    return got
+
+
 def _s2_routes(st):
     from panel.routes import websites_guard as _rg
-    site_a = _site332(st, "p332ra")
-    site_b = _site332(st, "p332rb")
+    site_a, site_b = _site332(st, "p332ra"), _site332(st, "p332rb")
     cust_a, _ga = _customer332("p332ra", [site_a])
     cust_b, _gb = _customer332("p332rb", [site_b])
     a, b = site_a.domains[0].address, site_b.domains[0].address
     tree = _Tree332()
     try:
-        shared, own, race = "198.51.100.40", "198.51.100.41", "198.51.100.42"
-        for host in (b, b, b, a):
-            tree.line(shared, "login", host)
-        tree.ban(shared, "lgsm-web-login")
-        tree.line(own, "login", a)
-        tree.ban(own, "lgsm-web-login")
-        tree.line(race, "login", a)
-        tree.ban(race, "lgsm-web-login")
+        _s2_bans(tree, a, b)
         _p9_patch(_sw332, "_helper", _host_helper332)
         _rg._set_cursor(st.host.id, 0)
-        ca, cb, su = _Client332(cust_a.id), _Client332(cust_b.id), _Client332(st.su.id)
-        listed_a = {e["ip"]: e.get("others_too") for e in _p9_json(ca.get("/websites/%d/blocked" % site_a.id))
-                    .get("entries") or []}
-        listed_b = [e["ip"] for e in _p9_json(cb.get("/websites/%d/blocked" % site_b.id)).get("entries") or []]
-        r_shared = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": shared})
-        shared_kept = tree.entry(shared) is not None
-        calls0 = len(tree.f2b.calls)
-        r_own = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": own})
-        own_lifted = (tree.entry(own) is None, tree.f2b.calls[calls0:])
-
-        def landing(remote, verb, args=(), timeout=120, doc=None):
-            if verb == "website-guard-release-if":       # a ban for B's site lands between the check and the lift
-                tree.line(race, "scan", b)
-                tree.ban(race, "lgsm-web-scan")
-            return _host_helper332(remote, verb, args, timeout, doc)
-        _p9_patch(_sw332, "_helper", landing)
-        r_race = ca.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": race})
-        race_entry = tree.entry(race)
-        _p9_patch(_sw332, "_helper", _host_helper332)
-        r_su = su.post("/websites/%d/blocked/unban" % site_a.id, json={"ip": shared})
-        audit_b = [x.detail for x in _Audit332.query.filter_by(action="website_unban", website_id=site_b.id)]
+        ca, cb = _Client332(cust_a.id), _Client332(cust_b.id)
+        listed_a, listed_b = _listed332(ca, site_a), _listed332(cb, site_b)
+        got = _s2_unblocks(tree, (site_a, site_b), (ca, _Client332(st.su.id)))
     finally:
         tree.close()
     eq("blocked visitors (GET /websites/<id>/blocked): a ban credited to two tenants' sites is on both lists; on a "
        "customer's it says only the administrator can lift it, a ban of their own site alone does not",
-       (listed_a, shared in listed_b), ({shared: True, own: False, race: False}, True))
+       (listed_a, _SHARED332 in listed_b), ({_SHARED332: True, _OWN332: False, _RACE332: False}, True))
     eq("blocked visitors (POST /websites/<id>/blocked/unban by a customer, a ban other tenants' sites were counted "
        "on too): refused with the reason, and the ban stays (it no longer cancels the other tenant's protection)",
-       (r_shared.status_code, _p9_json(r_shared).get("others_too"), shared_kept), (403, True, True))
+       (got["shared"].status_code, _p9_json(got["shared"]).get("others_too"), got["shared_kept"]), (403, True, True))
     eq("blocked visitors (control: a customer lifts a ban of their own site alone): lifted, in its own jail only",
-       (r_own.status_code, own_lifted), (200, (True, [("unbanip", "lgsm-web-login", own)])))
+       (got["own"].status_code, got["own_lifted"]), (200, (True, [("unbanip", "lgsm-web-login", _OWN332)])))
     eq("blocked visitors (Unblock, a ban for another tenant's site lands between the list and the lift): nothing is "
        "lifted, the entry keeps both bans, and the answer says it changed",
-       (r_race.status_code, _p9_json(r_race).get("changed"), (race_entry or {}).get("jails"),
-        (race_entry or {}).get("hosts")),
+       (got["race"].status_code, _p9_json(got["race"]).get("changed"), got["race_entry"].get("jails"),
+        got["race_entry"].get("hosts")),
        (409, True, ["lgsm-web-login", "lgsm-web-scan"], [a, b]))
     eq("blocked visitors (a superadmin lifts the shared ban): lifted, and audited on the other site it named too",
-       (r_su.status_code, any(shared in (d or "") and "asked on p332ra" in (d or "") for d in audit_b)), (200, True))
+       (got["su"].status_code, any(_SHARED332 in d and "asked on p332ra" in d for d in got["audit_b"])), (200, True))
 
 
 # ── 3. One tenant never bans another's visitors ──────────────────────────────────────────────────────
 def _s3_render(st):
-    import json
-    site = _site332(st, "p332g", enabled=True, custom_rules=json.dumps([{"type": "deny", "path": "/*"}]))
+    site = _site332(st, "p332g", enabled=True, custom_rules=_json332.dumps([{"type": "deny", "path": "/*"}]))
     row = _w332.proxy_row(st.host.id)
-    row.exposure_mode, row.guard = "public", json.dumps({})
+    row.exposure_mode, row.guard = "public", _json332.dumps({})
     _db332.session.commit()
     text = _wp332.render([site], row, {}, secret_of=lambda s: _TOKEN332)
     block = text.split("# site %d (" % site.id)[1].split("\n}\n")[0]

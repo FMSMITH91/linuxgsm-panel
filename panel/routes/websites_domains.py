@@ -358,11 +358,20 @@ def _check(site, row):
         row.verified_at = utcnow()
     db.session.commit()
     said = _check_sentence(site, row, state)
-    if site.enabled and (newly or (not was and _own.proven(row) and _w.tunnel_mode(site.remote_id))):
+    if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
             "owner_proof": row.owner_proof, "message": i18n.tr(said)}
+
+
+def _serves_now(site, row, newly, was):
+    """Whether a check made the proxy serve `row` from now on (applied at once).
+
+    Newly verified, or newly shown in tunnel mode, on a site online.
+    """
+    shown = not was and _own.proven(row) and _w.tunnel_mode(site.remote_id)
+    return bool(site.enabled and (newly or shown))
 
 
 def _check_sentence(site, row, state):
