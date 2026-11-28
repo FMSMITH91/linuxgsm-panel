@@ -484,7 +484,7 @@ def _s5_migration(st):
        ({"p321m.example.org": ("site", False, False), "www.p321m.example.org": ("site", False, False),
          "p321m.example.net": ("own", True, True)}, True, True, after))
     eq("site certificate (data migration 5 is listed, numbered after the ones before it)",
-       [m.__name__ for m, _mark in models._DATA_MIGRATIONS][-1:] + [models._DATA_MIGRATIONS[-1][1]],
+       [m.__name__ for m, _mark in models._DATA_MIGRATIONS][4:5] + [models._DATA_MIGRATIONS[4][1]],
        ["site_certs_from_domains", "PRAGMA user_version = 5"])
 
 

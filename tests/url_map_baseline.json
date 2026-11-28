@@ -4084,6 +4084,17 @@
       "POST"
     ]
   },
+  "POST /websites/<int:site_id>/domains/override": {
+    "endpoint": "website_domain_override",
+    "guards": [
+      "utils.py:decorated_view",
+      "account_guard.py:wrapped",
+      "view:website_domain_override"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
   "POST /websites/<int:site_id>/domains/primary": {
     "endpoint": "website_domain_primary",
     "guards": [

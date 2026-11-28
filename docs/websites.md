@@ -162,7 +162,8 @@ the Websites page:
   and Cloudflare brings visitors in. In Cloudflare's dashboard, give each website's domain a **Public
   Hostname** on that tunnel with the service `http://localhost:19080` (the card and each site's Domains tab
   show it). A domain needs no DNS check in this mode (its DNS points at Cloudflare, not the host): the web
-  proxy serves every domain of an online site, and its Domains tab says HTTPS comes from the tunnel. Paste the token once: the panel stores it encrypted, never shows it
+  proxy serves every domain of an online site once its ownership record is in place (see
+  [Domains and certificates](#domains-and-certificates)), and its Domains tab says HTTPS comes from the tunnel. Paste the token once: the panel stores it encrypted, never shows it
   again, and keeps it off every command line and log. Leave the box empty to keep the saved one. If the
   connector cannot start (a wrong token, or the host cannot reach the internet), the card says so;
   applying again tries at once, even after several failures in a row. An apply waits a few seconds after
@@ -303,6 +304,21 @@ allow-list presets) is shown as **going through** that CDN and is served too: se
 and the web proxy does not serve that domain until a check finds it pointing here.
 When a check finds a domain of a site that is already online pointing here for the first time, the web
 proxy is updated at once and the site answers on it; nothing has to be taken offline and back.
+
+**Showing a domain is yours.** A domain's DNS pointing at the host, or at a CDN in front of it, does not show
+who owns the name: a CDN's addresses serve millions of other domains, and a wildcard record points every
+subdomain at the host. So before the web proxy serves a domain, the panel asks for a TXT record that only the
+domain's owner can create: its name is `_lgsm-verify.` followed by the domain, its value is the website's own
+code, and the domain's line on the Domains tab says both exactly. Press **Check again** once it is in place
+(the panel asks the host's own resolver; it never contacts the domain). The record is needed whenever the
+domain is not an exact A/AAAA match of the host's addresses (behind a CDN, or in Tunnel mode), and always on
+a customer's website. A domain of one of your own websites whose A/AAAA records point straight at the host
+needs none. A customer cannot even add a subdomain of a domain another website uses (or its parent) until the
+record is there. A superadmin can serve a domain without the record with **Serve without the record**, which
+asks why: the reason is kept, shown beside the domain and recorded in the audit log. Domains that were already
+served before the update keep being served; their line says the record will be asked for if the domain is
+ever added again. (OWASP Subdomain Takeover Prevention Cheat Sheet, "Use Domain Verification Where
+Available".)
 
 **Put online** checks every domain's DNS again first. A website goes online only when at least one of its
 domains would be served. If none would be (none points here or goes through Cloudflare yet), it refuses

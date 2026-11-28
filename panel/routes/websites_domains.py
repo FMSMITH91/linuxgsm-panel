@@ -8,6 +8,14 @@ column is the backstop), and the site's cap and hourly rate apply (websites_acce
 compares answers only (services/website_dns; OWASP Server Side Request Forgery Prevention Cheat
 Sheet): nothing connects to the domain.
 
+OWNERSHIP. A domain is served only once it is shown to be the site's (services/website_ownership: a TXT record
+at _lgsm-verify.<domain> holding the site's value, asked whenever DNS is not an exact match of this host's
+addresses and always for a customer; OWASP Subdomain Takeover Prevention Cheat Sheet, "Use Domain Verification Where
+Available"). The
+check runs with the DNS check; the Domains tab names the record to create. A superadmin may serve a domain without
+it (POST .../domains/override, after confirming their password again: it weakens a guard) with a reason, kept and
+shown beside the domain and audited, never silently.
+
 CERTIFICATES. Each domain shows the certificate the web proxy serves for it (website-proxy-status: the
 issuer the proxy's configuration uses, else the latest), read at most every CERTS_FRESH seconds per host
 when a site's page or its Domains tab is opened, and whenever a superadmin reads the proxy's status. A
@@ -43,7 +51,7 @@ import time
 from datetime import datetime, timezone
 
 from flask_login import current_user, login_required
-from flask import jsonify
+from flask import abort, jsonify
 from sqlalchemy.exc import IntegrityError
 
 from panel.core import i18n
@@ -52,11 +60,13 @@ from panel.core.config import decrypt_secret, encrypt_secret, load_config
 from panel.core.validation import website_address, website_domain, website_folder
 from panel.db.models import Website, WebsiteDomain, db
 from panel.ops.ssh_manager import websites as _sw
+from panel.security.account_guard import step_up_required
 from panel.routes import websites as _w
 from panel.services import tls_own
 from panel.services import website_certs as _wcert
 from panel.services import website_dns as _dns
 from panel.services import website_folders as _wf
+from panel.services import website_ownership as _own
 from panel.services import websites_access as _wa
 from panel.services import websites_catalog as _wcat
 
@@ -262,7 +272,7 @@ def domain_refusal(site, text, folder=None, confirmed=False):
     own = website_domain(str(load_config().get("site_domain") or "").split(":", 1)[0])
     if own and clean == own:
         return None, (409, S_PANEL)
-    refused = _wf.refusal(current_user, site, clean, path, confirmed)
+    refused = _wf.refusal(current_user, site, clean, path, confirmed) or _own.related_refusal(current_user, site, clean)
     if refused:
         return None, refused
     quota = _wa.domain_quota_refusal(site)
@@ -319,6 +329,12 @@ def add_first(site, text, confirmed=False):
     return None
 
 
+def _shared(site, row):
+    """Whether `row`'s domain is also held by a site of another tenant (the confirmation was needed)."""
+    held = WebsiteDomain.query.filter(WebsiteDomain.domain == row.domain, WebsiteDomain.id != row.id).all()
+    return _wf.tenants_refusal(site, row.domain, held) is not None
+
+
 def check_all(site):
     """Check every domain of `site` again (before it goes online): a domain now pointing here is verified."""
     for row in list(site.domains or []):
@@ -326,26 +342,34 @@ def check_all(site):
 
 
 def _check(site, row):
-    """Check the domain's DNS; one newly verified on a site online is applied at once (served from now on)."""
+    """Check the domain's DNS and its ownership record; one newly verified on a site online is applied at once.
+
+    Verified (served from now on) needs both: DNS pointing here (or through a CDN) and the domain shown to be the
+    site's (website_ownership.prove). In tunnel mode a domain shown to be the site's is served as soon as it is
+    (its DNS points at the tunnel's provider), so it is applied then too.
+    """
     state, addrs, hosts = _dns.check(row.domain, site.remote)
     row.dns_state, row.last_check_at = state, utcnow()
-def _shared(site, row):
-    """Whether `row`'s domain is also held by a site of another tenant (the confirmation was needed)."""
-    held = WebsiteDomain.query.filter(WebsiteDomain.domain == row.domain, WebsiteDomain.id != row.id).all()
-    return _wf.tenants_refusal(site, row.domain, held) is not None
-
-
     row.dns_cdn = _dns.provider(addrs) if state == "cdn" else ""
-    newly = state in _dns.VERIFIED and row.verified_at is None
+    was = _own.proven(row)
+    row.owner_proof = _own.prove(site, row, state, current_user)
+    newly = state in _dns.VERIFIED and row.verified_at is None and _own.proven(row)
     if newly:
         row.verified_at = utcnow()
     db.session.commit()
-    said = _dns.state_sentence(state, row.dns_cdn)
-    if newly and site.enabled:
+    said = _check_sentence(site, row, state)
+    if site.enabled and (newly or (not was and _own.proven(row) and _w.tunnel_mode(site.remote_id))):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
-            "message": i18n.tr(said)}
+            "owner_proof": row.owner_proof, "message": i18n.tr(said)}
+
+
+def _check_sentence(site, row, state):
+    """What a check found: its DNS state, and when DNS points here but the domain is not shown yet, the record."""
+    if not _own.proven(row) and (state in _dns.VERIFIED or _w.tunnel_mode(site.remote_id)):
+        return _own.note(site, row)
+    return _dns.state_sentence(state, row.dns_cdn)
 
 
 def _row(site, form):
@@ -369,6 +393,7 @@ def domain_json(site, row, tunnel=None):
     tunnel = _w.tunnel_mode(site.remote_id) if tunnel is None else tunnel
     return {**_cert_part(row, tunnel), **_cert_json(row, tunnel), "id": row.id, "domain": row.domain,
             "path": row.path or "", "address": row.address, "shared_note": _wf.shared_note(row),
+            "owner_proof": row.owner_proof or "", "owner_note": _own.note(site, row),
             "is_primary": bool(row.is_primary), "dns_state": row.dns_state or "unchecked", "cdn_name": _cdn_name(row),
             "cert_error": "" if tunnel else _error_text(row),
             "records": [{"type": t, "value": a} for t, a in _dns.records(site.remote)]}
@@ -701,6 +726,17 @@ def _wp_address(site, row):
     return False, i18n.Sentence(S_WP_ADDRESS_FAILED, domain=row.address, old=_primary_name(site), why=i18n.tr(why))
 
 
+def _override(site, row, reason):
+    """Serve `row` without its ownership record (a superadmin, with `reason`): kept, audited, then checked as usual."""
+    if not reason:
+        return _w.say(400, _own.S_REASON)
+    row.owner_proof, row.owner_note = "override", reason
+    db.session.commit()
+    _w.audit(site, "website_domain_override", "%s served without its ownership record: %s" % (row.address, reason))
+    got = _check(site, row)
+    return jsonify(dict(got, success=True, domain_row=domain_json(site, row)))
+
+
 def register(app):
     """The domain routes."""
     @app.route("/websites/<int:site_id>/domains/add", methods=["POST"])
@@ -755,6 +791,19 @@ def register(app):
     def website_site_cert(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         return set_site_cert(site, _w.body())
+
+    @app.route("/websites/<int:site_id>/domains/override", methods=["POST"])
+    @login_required
+    @step_up_required
+    def website_domain_override(site_id):
+        if not current_user.is_superadmin:
+            abort(404)
+        site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
+        form = _w.body()
+        row = _row(site, form)
+        if row is None:
+            return _w.say(404, S_NO_SUCH)
+        return _override(site, row, _own.override_reason(form.get("reason")))
 
     @app.route("/websites/<int:site_id>/domains/primary", methods=["POST"])
     @login_required

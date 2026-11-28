@@ -14,7 +14,7 @@ from sqlalchemy.orm import validates
 
 from panel.db.sqla import db
 from panel.db.history_models import HostHourly, MetricHourly
-from panel.db.website_models import (Website, WebsiteDomain, WebsiteProxy,
+from panel.db.website_models import (Website, WebsiteDomain, WebsiteProxy, domains_verified_before_records,
                                      group_websites, site_certs_from_domains)
 
 _log = logging.getLogger("panel.models")
@@ -2018,6 +2018,11 @@ _LIGHT_MIGRATIONS = {
     # Empty on upgrade: every address was a whole domain before folders. The table is then rebuilt once without its
     # one-site-per-domain UNIQUE (WebsiteDomain's rebuild_when).
     ("website_domain", "path"): "ALTER TABLE website_domain ADD COLUMN path VARCHAR(64) DEFAULT '' NOT NULL",
+    # 'old' on every row there at the upgrade, sorted by migration 6 (domains_verified_before_records).
+    ("website_domain", "owner_proof"): "ALTER TABLE website_domain ADD COLUMN owner_proof VARCHAR(12) DEFAULT 'old' NOT NULL",
+    ("website_domain", "owner_note"): "ALTER TABLE website_domain ADD COLUMN owner_note VARCHAR(200) DEFAULT ''",
+    # Empty on upgrade: migration 6 gives each site its value.
+    ("website", "domain_proof"): "ALTER TABLE website ADD COLUMN domain_proof VARCHAR(64) DEFAULT ''",
 }
 
 
@@ -2222,6 +2227,7 @@ _DATA_MIGRATIONS = (
     (_fpm_grant_file_permissions, "PRAGMA user_version = 3"),
     (_layer_legacy_password_hashes, "PRAGMA user_version = 4"),
     (site_certs_from_domains, "PRAGMA user_version = 5"),
+    (domains_verified_before_records, "PRAGMA user_version = 6"),
 )
 
 

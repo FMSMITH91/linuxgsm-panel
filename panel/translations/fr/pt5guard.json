@@ -4,6 +4,16 @@
   "the panel's own websites (no customer)": "les sites web du panneau lui-même (sans client)",
   "This address is blocked for other websites too, so only the administrator can unblock it. Ask them.": "Cette adresse est aussi bloquée pour d'autres sites web, donc seul l'administrateur peut la débloquer. Demandez-le-lui.",
   "The ban on {ip} changed while you asked (another website's visitors were counted too). Look at the list again.": "Le blocage de {ip} a changé pendant votre demande (des visiteurs d'un autre site web ont aussi été comptés). Regardez de nouveau la liste.",
+  "Show this domain is yours: create a TXT record named {record} with the value {value}, then press Check again.": "Montrez que ce domaine est à vous : créez un enregistrement TXT nommé {record} avec la valeur {value}, puis appuyez sur Vérifier à nouveau.",
+  "Checked before ownership records existed, so it stays online. If it is ever added again it needs a TXT record named {record} with the value {value}.": "Vérifié avant l'existence des enregistrements de propriété, il reste donc en ligne. S'il est ajouté de nouveau, il lui faudra un enregistrement TXT nommé {record} avec la valeur {value}.",
+  "Served without an ownership record, by a superadmin: {reason}": "Servi sans enregistrement de propriété, sur décision d'un superadministrateur : {reason}",
+  "Before this domain can be added, show it is yours: create a TXT record named {record} with the value {value}, then add it again.": "Avant de pouvoir ajouter ce domaine, montrez qu'il est à vous : créez un enregistrement TXT nommé {record} avec la valeur {value}, puis ajoutez-le de nouveau.",
+  "Say why this domain is served without its ownership record.": "Indiquez pourquoi ce domaine est servi sans son enregistrement de propriété.",
   "Share this domain with another tenant?": "Partager ce domaine avec un autre client ?",
-  "Add it anyway": "L'ajouter quand même"
+  "Add it anyway": "L'ajouter quand même",
+  "Serve without the record": "Servir sans l'enregistrement",
+  "Why (kept, and shown beside the domain)": "Pourquoi (conservé, et affiché à côté du domaine)",
+  "Serve this domain without its ownership record?": "Servir ce domaine sans son enregistrement de propriété ?",
+  "Serve it": "Le servir",
+  "Nothing then shows this site owns the name. Do it only for a domain you know is this site owner's.": "Plus rien ne montre alors que ce site possède ce nom. Ne le faites que pour un domaine dont vous savez qu'il appartient au propriétaire de ce site."
 }

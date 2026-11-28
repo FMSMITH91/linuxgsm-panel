@@ -226,6 +226,8 @@
     li.appendChild(domainInfo(dm));
     // A site in a folder shares its domain's origin with the other sites on it (services/website_folders).
     if (dm.shared_note) li.appendChild(WS.raw('div', 'small text-warning text-break', dm.shared_note));
+    // Ownership (services/website_ownership): the TXT record to create before it is served, or how it was shown.
+    if (dm.owner_note) li.appendChild(WS.raw('div', 'small text-break ' + (dm.owner_proof ? 'text-secondary' : 'text-warning'), dm.owner_note));
     domainNotes(li, dm);
     if (WS.can.manage) li.appendChild(domainButtons(dm));
     return li;
@@ -281,6 +283,7 @@
     var row = WS.node('div', 'd-flex flex-wrap gap-2 mt-1');
     row.appendChild(WS.button(WS.T('Check again'), 'arrow-repeat', 'wsDomain', ['check', Number(dm.id)]));
     if (!dm.is_primary) row.appendChild(WS.button(WS.T('Make primary'), 'star', 'wsDomain', ['primary', Number(dm.id)]));
+    if (WS.can.sup && !dm.owner_proof) row.appendChild(WS.button(WS.T('Serve without the record'), 'shield-exclamation', 'wsDomainOverride', [Number(dm.id)]));
     row.appendChild(WS.button(WS.T('Remove'), 'x-lg', 'wsDomain', ['remove', Number(dm.id)], 'btn-outline-danger'));
     return row;
   }
@@ -353,9 +356,6 @@
     ['wd-folder-domain', 'wd-folder-path', 'wd-folder-add'].forEach(function (id) { var e = WS.el(id); if (e) e.disabled = none; });
     WS.show('wd-folder-none', none);
   }
-  window.wsFolderAdd = function (e) {
-    if (e && e.preventDefault) e.preventDefault();
-    var inp = WS.el('wd-folder-path'), sel = WS.el('wd-folder-domain');
   // Add an address. One whose domain another tenant's website uses is added only once the viewer confirms the
   // server's sentence, which names both tenants and the shared sign-ins.
   function addAddress(body, onAdded) {
@@ -371,6 +371,9 @@
       if (WS.done(d, 'wd-msg')) onAdded(d);
     });
   }
+  window.wsFolderAdd = function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    var inp = WS.el('wd-folder-path'), sel = WS.el('wd-folder-domain');
     addAddress({domain: sel.value, folder: inp.value.trim()}, function (d) {
       inp.value = '';
       if (d.moved_note) WS.say('wd-msg', d.moved_note, 'err');
@@ -435,6 +438,32 @@
     if (verb !== 'remove') { go(); return; }
     window.confirmDialog({title: WS.T('Remove this domain?'), icon: 'x-circle', confirmClass: 'btn-danger', confirmLabel: WS.T('Remove'),
       bodyText: WS.T('The site stops answering on it and its certificate is no longer renewed.'), onConfirm: go});
+  };
+
+  // A superadmin serves a domain without its ownership record: the reason is asked, kept and shown beside it.
+  window.wsDomainOverride = function (domainId) {
+    var box = WS.node('div', 'mt-2');
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'form-control';
+    inp.maxLength = 200;
+    inp.id = 'wd-override-reason';
+    var label = WS.node('label', 'form-label small', WS.T('Why (kept, and shown beside the domain)'));
+    label.htmlFor = inp.id;
+    box.appendChild(label);
+    box.appendChild(inp);
+    window.confirmDialog({title: WS.T('Serve this domain without its ownership record?'), icon: 'shield-exclamation',
+      confirmClass: 'btn-warning', confirmLabel: WS.T('Serve it'), bodyNode: box,
+      bodyText: WS.T('Nothing then shows this site owns the name. Do it only for a domain you know is this site owner\'s.'),
+      onConfirm: function () {
+        var reason = inp.value.trim();
+        WS.stepUp(function () {
+          WS.say('wd-msg', WS.T('Working…'));
+          WS.post(WS.R.act(ID, 'domains/override'), {id: domainId, reason: reason}).then(function (d) {
+            if (WS.done(d, 'wd-msg')) WS.reload();
+          });
+        });
+      }});
   };
 
   // ── database ──

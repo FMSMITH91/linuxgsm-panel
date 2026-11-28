@@ -39,6 +39,7 @@ from unit.part01 import _root, check, eq
 from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_json, _p9_patch, _p9_restore_all
 from panel.core import config as _cfg332
 from panel.core.clock import utcnow as _utcnow332
+from panel.db import models as _models332
 from panel.db.models import (AuditLog as _Audit332, Group as _Group332, RemoteServer as _Remote332,
                              User as _User332, Website as _Site332, WebsiteDomain as _Dom332,
                              WebsiteProxy as _Proxy332, db as _db332)
@@ -47,6 +48,7 @@ from panel.ops.ssh_manager import websites as _sw332
 from panel.routes import websites as _w332
 from panel.security import auth as _auth332
 from panel.services import website_dns as _dns332
+from panel.services import website_txt as _txt332
 from panel.services import websites_access as _wa332
 from panel.services import websites_proxy as _wp332
 
@@ -93,7 +95,7 @@ def _site332(st, name, domain=True, remote=None, **kw):
     s.account, s.port = "ws%d" % s.id, 20500 + s.id % 400
     if domain:
         _db332.session.add(_Dom332(website_id=s.id, domain="%s.example.org" % name, is_primary=True,
-                                   verified_at=_utcnow332(), dns_state="matching"))
+                                   verified_at=_utcnow332(), dns_state="matching", owner_proof="host"))
     _db332.session.commit()
     _ROWS332["sites"].append(s.id)
     return s
@@ -124,6 +126,7 @@ def _seams332():
         _DNS332.get(domain, "matching"), ["198.51.100.132"], ["198.51.100.132"]))
     _p9_patch(_dns332, "refresh_public_ip", lambda remote, now=None: False)
     _p9_patch(_dns332, "provider", lambda addrs, cdn_nets=None: "cloudflare")
+    _p9_patch(_txt332, "lookup", lambda name, servers=None, port=53: _TXT332.get(name))
     _p9_patch(_w332, "reconcile_proxy", lambda remote: _APPLIED332.append(remote.id) or (True, "applied"))
     _p9_patch(_sw332, "install", lambda *a, **k: (True, ""))
     _p9_patch(_sw332, "site_probe", lambda *a, **k: (False, "not asked here"))
@@ -139,6 +142,210 @@ def _api_domains332(client, site):
     got = _p9_json(client.get("/api/websites/%d" % site.id))
     doms = (got.get("site") or {}).get("domains") or got.get("domains") or []
     return {d.get("address") or d.get("domain"): d for d in doms}
+
+
+# ── 1. A domain is served only once it is shown to be its site's ─────────────────────────────────────
+def _s1_customer_cdn(st):
+    site = _site332(st, "p332c", domain=False, enabled=True)
+    cust, _grp = _customer332("p332ca", [site])
+    c = _Client332(cust.id)
+    name = "cf-victim.example.net"
+    _DNS332[name] = "cdn"
+    before = len(_APPLIED332)
+    r = c.post("/websites/%d/domains/add" % site.id, json={"domain": name})
+    body, row = _p9_json(r), _dom332(name)
+    record = "_lgsm-verify." + name
+    eq("domain ownership (POST /websites/<id>/domains/add by a customer, DNS through a CDN): the domain is added but "
+       "not verified and not served (the proxy is not applied, the configuration does not name it), and the answer "
+       "names the TXT record to create and the site's own value",
+       (r.status_code, body.get("success"), row is not None and row.verified_at is None, row.owner_proof if row else None,
+        len(_APPLIED332) - before, record in (body.get("message") or ""), site.domain_proof in (body.get("message") or ""),
+        name in _wp332.site_domains(site)),
+       (200, True, True, "", 0, True, True, False))
+    tab = _api_domains332(c, site).get(name) or {}
+    eq("domain ownership (the Domains tab's JSON): the domain's line names the record and the value to create",
+       (record in (tab.get("owner_note") or ""), site.domain_proof in (tab.get("owner_note") or ""), tab.get("owner_proof")),
+       (True, True, ""))
+    _TXT332[record] = ["unrelated", site.domain_proof]
+    r = c.post("/websites/%d/domains/check" % site.id, json={"domain": name})
+    row = _dom332(name)
+    eq("domain ownership (control: the record holds the site's value, Check again): verified, shown by its record, "
+       "applied and served at once",
+       (r.status_code, row.verified_at is not None, row.owner_proof, len(_APPLIED332) - before,
+        name in _wp332.site_domains(_db332.session.get(_Site332, site.id))),
+       (200, True, "txt", 1, True))
+    name2 = "p332c-direct.example.net"
+    c.post("/websites/%d/domains/add" % site.id, json={"domain": name2})
+    row2 = _dom332(name2)
+    eq("domain ownership (a customer's domain whose DNS points exactly at this host): still needs its record, so it "
+       "is not verified", (row2.dns_state, row2.verified_at is None, row2.owner_proof), ("matching", True, ""))
+    _TXT332["_lgsm-verify." + name2] = [_db332.session.get(_Site332, site.id).domain_proof + "x"]
+    c.post("/websites/%d/domains/check" % site.id, json={"domain": name2})
+    eq("domain ownership (a record holding another value, a site's value with more after it): not shown",
+       (_dom332(name2).verified_at is None, _dom332(name2).owner_proof), (True, ""))
+    return site, cust
+
+
+def _s1_operator(st):
+    site = _site332(st, "p332op", domain=False)
+    su = _Client332(st.su.id)
+    su.post("/websites/%d/domains/add" % site.id, json={"domain": "p332op-www.example.org"})
+    row = _dom332("p332op-www.example.org")
+    eq("domain ownership (control: an operator's site, added by a superadmin, DNS answering exactly this host's "
+       "addresses): verified with no record (shown by its address)",
+       (row.verified_at is not None, row.owner_proof), (True, "host"))
+    _DNS332["p332op-cdn.example.org"] = "cdn"
+    su.post("/websites/%d/domains/add" % site.id, json={"domain": "p332op-cdn.example.org"})
+    row = _dom332("p332op-cdn.example.org")
+    eq("domain ownership (an operator's site behind a CDN): a CDN's address says nothing about who owns the name, so "
+       "even the operator's needs the record", (row.verified_at is None, row.owner_proof), (True, ""))
+    return site
+
+
+def _s1_related(st, cust):
+    # Another site of the same customer (the first used its hourly room for new domains).
+    cust_site = _site332(st, "p332c2", domain=False)
+    grp = cust.groups[0]
+    grp.websites.append(cust_site)
+    _db332.session.commit()
+    c = _Client332(cust.id)
+    name = "shop.p332op-www.example.org"
+    r = c.post("/websites/%d/domains/add" % cust_site.id, json={"domain": name})
+    body = _p9_json(r)
+    eq("domain ownership (a customer adds a subdomain of a domain the operator's site uses): refused before it is "
+       "even held, the answer naming only the record to create (never which site holds the parent)",
+       (r.status_code, _dom332(name) is None, "_lgsm-verify." + name in (body.get("message") or ""),
+        "p332op" in (body.get("message") or "").replace(name, "").replace("_lgsm-verify.", "")),
+       (409, True, True, False))
+    parent = "p332op-www.example.org".split(".", 1)[1]
+    r2 = c.post("/websites/%d/domains/add" % cust_site.id, json={"domain": "p332-other." + parent})
+    eq("domain ownership (control: a customer adds an unrelated domain): it is added (then waits for its record)",
+       (r2.status_code, _dom332("p332-other." + parent) is not None), (200, True))
+    _TXT332["_lgsm-verify." + name] = [_db332.session.get(_Site332, cust_site.id).domain_proof]
+    r3 = c.post("/websites/%d/domains/add" % cust_site.id, json={"domain": name})
+    eq("domain ownership (control: the subdomain's record holds the customer site's value): added, and verified",
+       (r3.status_code, _dom332(name) is not None and _dom332(name).owner_proof), (200, "txt"))
+
+
+def _s1_override(st, cust_site, cust):
+    name = "p332c-direct.example.net"
+    row = _dom332(name)
+    c, su = _Client332(cust.id), _Client332(st.su.id)
+    r_c = c.post("/websites/%d/domains/override" % cust_site.id, json={"id": row.id, "reason": "mine"})
+    r_none = su.post("/websites/%d/domains/override" % cust_site.id, json={"id": row.id, "reason": "  "})
+    after_refusals = (_dom332(name).owner_proof, _dom332(name).verified_at is None)
+    r = su.post("/websites/%d/domains/override" % cust_site.id,
+                json={"id": row.id, "reason": "Registrar account checked by phone"})
+    row = _dom332(name)
+    tab = _api_domains332(su, cust_site).get(name) or {}
+    audit = [a.detail for a in _Audit332.query.filter_by(action="website_domain_override", website_id=cust_site.id)]
+    eq("domain ownership (POST .../domains/override): a customer gets 404 and a superadmin with no reason 400, and "
+       "neither changes anything; with a reason the domain is served, the reason is kept, shown beside it and audited",
+       (r_c.status_code, r_none.status_code, after_refusals, r.status_code, row.owner_proof, row.verified_at is not None,
+        "Registrar account checked by phone" in (tab.get("owner_note") or ""),
+        any("Registrar account checked by phone" in (d or "") for d in audit)),
+       (404, 400, ("", True), 200, "override", True, True, True))
+
+
+def _s1_tunnel_and_migration(st):
+    tun = _Remote332(name="p332-tun", host="127.0.0.2", port=22, username="u", auth_method="key", auth_credential="",
+                     is_local=False)
+    _db332.session.add(tun)
+    _db332.session.commit()
+    _ROWS332["remotes"].append(tun.id)
+    _db332.session.add(_Proxy332(remote_id=tun.id, exposure_mode="tunnel"))
+    site = _site332(st, "p332t", domain=False, remote=tun)
+    for name, proof in (("p332t-new.example.org", ""), ("p332t-shown.example.org", "txt"),
+                        ("p332t-old.example.org", "old")):
+        _db332.session.add(_Dom332(website_id=site.id, domain=name, owner_proof=proof))
+    pub = _site332(st, "p332m", domain=False)
+    pub.domain_proof = ""
+    _db332.session.add(_Dom332(website_id=pub.id, domain="p332m-on.example.org", owner_proof="old",
+                               verified_at=_utcnow332(), dns_state="matching"))
+    _db332.session.add(_Dom332(website_id=pub.id, domain="p332m-off.example.org", owner_proof="old"))
+    _db332.session.commit()
+    served = _wp332.site_domains(_db332.session.get(_Site332, site.id), "tunnel")
+    eq("domain ownership (tunnel mode, the proxy's render): a domain nobody showed is the site's is not served (it "
+       "once was, checked or not); one shown by its record is",
+       (sorted(served)), ["p332t-shown.example.org"])
+    _models332.domains_verified_before_records()
+    _db332.session.commit()
+    first = {d: _dom332(d).owner_proof for d in ("p332m-on.example.org", "p332m-off.example.org",
+                                                 "p332t-old.example.org")}
+    value = _db332.session.get(_Site332, pub.id).domain_proof
+    _models332.domains_verified_before_records()
+    _db332.session.commit()
+    again = {d: _dom332(d).owner_proof for d in first}
+    eq("domain ownership (data migration 6): a domain verified before records existed, or on a tunnel host, keeps "
+       "being served (legacy); an unverified one waits for its record; a site from before gets its value; running it "
+       "again changes nothing",
+       (first, len(value or ""), again == first, _db332.session.get(_Site332, pub.id).domain_proof == value,
+        sorted(_wp332.site_domains(_db332.session.get(_Site332, site.id), "tunnel"))),
+       ({"p332m-on.example.org": "legacy", "p332m-off.example.org": "", "p332t-old.example.org": "legacy"}, 32, True,
+        True, ["p332t-old.example.org", "p332t-shown.example.org"]))
+    eq("domain ownership (data migration 6 is listed, numbered after the ones before it)",
+       [m.__name__ for m, _mark in _models332._DATA_MIGRATIONS][-1:] + [_models332._DATA_MIGRATIONS[-1][1]],
+       ["domains_verified_before_records", "PRAGMA user_version = 6"])
+
+
+def _dns_answer332(query, texts, rcode=0, tc=False, qid=None):
+    """A DNS answer to wire `query`: its id (or `qid`) and question echoed, one TXT record per text, names compressed."""
+    rid = _struct332.unpack(">H", query[:2])[0] if qid is None else qid
+    flags = 0x8180 | rcode | (0x0200 if tc else 0)
+    question = query[12:]
+    out = _struct332.pack(">HHHHHH", rid, flags, 1, len(texts), 0, 0) + question
+    for text in texts:
+        parts = [text[i:i + 255].encode() for i in range(0, len(text), 255)] or [b""]
+        rdata = b"".join(bytes([len(p)]) + p for p in parts)
+        out += b"\xc0\x0c" + _struct332.pack(">HHIH", 16, 1, 60, len(rdata)) + rdata
+    return out
+
+
+def _udp_server332(answer):
+    """A one-shot UDP name server on 127.0.0.1 answering with answer(query); -> (port, thread)."""
+    s = _socket332.socket(_socket332.AF_INET, _socket332.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    s.settimeout(5)
+
+    def run():
+        try:
+            data, peer = s.recvfrom(4096)
+            s.sendto(answer(data), peer)
+        except OSError:
+            pass
+        finally:
+            s.close()
+    t = _thr332.Thread(target=run, daemon=True)
+    t.start()
+    return s.getsockname()[1], t
+
+
+def _s1_txt_wire():
+    name = "_lgsm-verify.p332.example.org"
+    long_text = "v" * 300                     # two character-strings, joined
+    port, t = _udp_server332(lambda q: _dns_answer332(q, ["abc123", long_text]))
+    got = _txt332.lookup(name, servers=["127.0.0.1"], port=port)
+    t.join(5)
+    port, t = _udp_server332(lambda q: _dns_answer332(q, ["abc123"], qid=(_struct332.unpack(">H", q[:2])[0] + 1) % 65536))
+    wrong = _txt332.lookup(name, servers=["127.0.0.1"], port=port)
+    t.join(5)
+    port, t = _udp_server332(lambda q: _dns_answer332(q, [], rcode=3))
+    nxdomain = _txt332.lookup(name, servers=["127.0.0.1"], port=port)
+    t.join(5)
+    eq("TXT records (website_txt.lookup over a real UDP answer from 127.0.0.1): the records' texts, a long one's "
+       "strings joined; an answer with another id is no answer; no such name is no record",
+       (got, wrong, nxdomain), (["abc123", long_text], None, []))
+    q = _txt332.query("p332.example.org", 7)
+    bad = []
+    for msg in (_dns_answer332(q, ["x"])[:20], q[:2] + b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00" + q[12:],
+                b"\x00\x07\x81\x80\x00\x01\x00\x01" + b"\x00" * 4 + b"\xc0\x0c\x00\x10\x00\x01"):
+        try:
+            _txt332.parse(msg, 7, "p332.example.org")
+            bad.append("parsed")
+        except ValueError:
+            bad.append("refused")
+    eq("TXT records (website_txt.parse): a cut answer, one with no records where it says one, and a name that points "
+       "at itself are refused, never read past their end", bad, ["refused", "refused", "refused"])
 
 
 # ── 2. Unblock across tenants ────────────────────────────────────────────────────────────────────────
@@ -476,7 +683,7 @@ def _ran332(step, *args):
 
 _ran332.last = ""
 _trips332 = len(_P9_TRIPPED)
-for _sec332 in (_s2_helper,):
+for _sec332 in (_s1_txt_wire, _s2_helper):
     check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332), _ran332.last)
 with _p9.app_context():
     try:
@@ -484,7 +691,13 @@ with _p9.app_context():
         _seams332()
         _st332 = _rows332()
 
-        for _sec332 in (_s2_routes, _s3_render, _s4_tenants, _s5_markers, _s5_customer_group,):
+        def _s1_all(st):
+            site, cust = _s1_customer_cdn(st)
+            _s1_operator(st)
+            _s1_related(st, cust)
+            _s1_override(st, site, cust)
+        for _sec332 in (_s1_all, _s1_tunnel_and_migration, _s2_routes, _s3_render, _s4_tenants, _s5_markers,
+                        _s5_customer_group):
             check("part332: %s ran to the end" % _sec332.__name__, _ran332(_sec332, _st332), _ran332.last)
         eq("part332: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips332:], [])
     finally:

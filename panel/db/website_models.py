@@ -6,6 +6,7 @@ nothing else. Every value a shell, the proxy or the firewall will read is held t
 no code path can store a name, account, port, domain or network the routes would have refused.
 """
 import json
+import secrets
 
 from sqlalchemy.orm import validates
 
@@ -132,6 +133,10 @@ class Website(db.Model):
     # cert_mode 'site'); "" while the site's domains get automatic certificates.
     own_cert_pem = db.Column(db.Text, default="")
     own_key_secret = db.Column(db.Text, default="")
+    # The value the TXT record at _lgsm-verify.<domain> holds to show a domain is this site's (services/
+    # website_ownership): random, made with the row (a site from before it, by migration 6), published in DNS (so
+    # not a secret).
+    domain_proof = db.Column(db.String(64), default=lambda: secrets.token_hex(16))
     app_recipe = db.Column(db.String(32), default="")
     app_version = db.Column(db.String(32), default="")
     install_step = db.Column(db.String(32), default="")
@@ -282,6 +287,10 @@ class WebsiteDomain(db.Model):
     cert_mode = db.Column(db.String(8), default="acme")          # 'acme' | 'site' | 'own'
     own_cert_pem = db.Column(db.Text, default="")                # a certificate chain is public
     own_key_secret = db.Column(db.Text, default="")              # encrypt_secret(private key PEM)
+    # How the domain was shown to be its site's before it is served (services/website_ownership): txt | host |
+    # legacy | override, "" not yet; owner_note is a superadmin's reason for an override.
+    owner_proof = db.Column(db.String(12), default="", server_default="", nullable=False)
+    owner_note = db.Column(db.String(200), default="")
     created_at = db.Column(db.DateTime, default=utcnow)
     created_by = db.Column(db.String(80), default="")
     website = db.relationship("Website", back_populates="domains")
@@ -404,6 +413,23 @@ def _own_by_site():
         if d.own_cert_pem and d.own_key_secret:
             out.setdefault(d.website_id, []).append(d)
     return out
+
+
+def domains_verified_before_records():
+    """Migration 6: the domains served before ownership records existed keep being served (no outage on the update).
+
+    The column was added holding 'old' on every row that existed then (its ALTER's default; a row made since holds
+    '' from the model). Each such row verified by its DNS, or on a host in tunnel mode (where every domain was served
+    unchecked), is 'legacy' (services/website_ownership: served, its record asked at its next change); any other is
+    '' (not served until shown). Each site from before gets its ownership records' value. Safe to repeat: no row
+    holds 'old' after the first run, none is made with it, and a site with a value keeps it.
+    """
+    for site in Website.query.filter(db.or_(Website.domain_proof.is_(None), Website.domain_proof == "")):
+        site.domain_proof = secrets.token_hex(16)
+    tunnel = {r.remote_id for r in WebsiteProxy.query.filter_by(exposure_mode="tunnel")}
+    for row in WebsiteDomain.query.filter_by(owner_proof="old"):
+        on_tunnel = row.website is not None and row.website.remote_id in tunnel
+        row.owner_proof = "legacy" if row.verified_at is not None or on_tunnel else ""
 
 
 def site_certs_from_domains():
