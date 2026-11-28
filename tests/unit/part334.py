@@ -128,7 +128,7 @@ def _ssh_write334(chan, fails):
     _p9_patch(_core334, "get_connection", lambda _server: client)
     remote = _NS334(is_local=False, auth_method="password", sudo_enabled=False, id=334)
     try:
-        return _files334.write_file(remote, "p334u", "serverfiles/a.cfg", "x" * (200 * 1024)), client.stdin.writes
+        return _files334.write_file(remote, "p334u", "serverfiles/a.cfg", "x" * (200 * 1024)), client.stdin.writes, ""
     except Exception as e:  # noqa: BLE001 - which exception is what the check reads
         return type(e).__name__, client.stdin.writes, str(e)[:300]
     finally:
@@ -142,7 +142,7 @@ def _stdin_checks334():
           timed_out[:2] == ("ConnectionError", 2), repr(timed_out))
     ended = _ssh_write334(_Chan334(ended=True, rc=1), OSError("Socket is closed"))
     check("stdin (direct SSH): ...while a command that exited without reading its stdin (a host-side refusal) "
-          "still answers with its own status, no exception (control)", ended == ((False, ""), 2), repr(ended))
+          "still answers with its own status, no exception (control)", ended == ((False, ""), 2, ""), repr(ended))
 
 
 _HOME334 = os.path.join(_TMP334, "home", "p334u")
@@ -1013,20 +1013,42 @@ def _b64_334(text):
     return _b334.b64encode(text.encode()).decode()
 
 
+def _apps334(sites):
+    """(app, site id) of the four app sites (the plain PHP site left out)."""
+    return [(app, sid) for app, sid in sites.items() if app]
+
+
+def _list_shell_ok334(answer):
+    """Whether a list answer came from one call: the site's image running `php -r`, no log driver, no wp-cli."""
+    calls = answer[2]
+    sh = calls[0][1] if len(calls) == 1 else ""
+    return all(w in sh for w in ("--entrypoint php ", " -r ", "--log-driver=none")) and "wpcli" not in sh
+
+
+def _one_reset334(su, sid, typed):
+    """One typed reset: (status, success, password sent back, typed in the shell, name in the shell, both on stdin)."""
+    code, body, calls = _app_post334(su, sid, "reset", {"user": "Ädmin One", "password": typed}, "APPADMIN_DONE\n")
+    sh, stdin = (calls[0][1], calls[0][2]) if calls else ("", "")
+    on_stdin = all("val %s %s" % (k, _b64_334(v)) in stdin for k, v in (("ADMIN_PASSWORD", typed), ("ADMIN_USER", "Ädmin One")))
+    return code, body.get("success"), body.get("password"), typed in sh, "Ädmin" in sh, on_stdin
+
+
+def _audit_ok334(rows, typed):
+    """Whether one reset left one done audit row naming the administrator, never the password."""
+    return len(rows) == 1 and rows[0][1] and "Ädmin One" in rows[0][0] and typed not in rows[0][0]
+
+
 def _app_list_checks334(su, sites):
     name = "Ädmin One"
     out = "PHP Notice: something\nAPPADMIN=%s\nAPPADMIN=%s\nAPPADMIN=zz\nAPPADMIN=%s\n" % (
         name.encode().hex(), "bob".encode().hex(), name.encode().hex())
-    got = {app: _app_post334(su, sid, "users", {}, out) for app, sid in sites.items() if app}
+    got = {app: _app_post334(su, sid, "users", {}, out) for app, sid in _apps334(sites)}
     check("app admin (list): phpBB, Drupal, MyBB and Simple Machines Forum each list their administrators, every name "
           "whole (hex-coded by the step: any character the app allows), once each, nothing else the container printed",
-          all(v[0] == 200 and v[1].get("users") == [name, "bob"] for v in got.values()), repr(got)[:600])
-    shells = {app: v[2][0][1] if v[2] else "" for app, v in got.items()}
+          all((v[0], v[1].get("users")) == (200, [name, "bob"]) for v in got.values()), repr(got)[:600])
     check("app admin (list's shell): one call each, a one-off container of the site's own image running `php -r`, its "
-          "log driver off, no wp-cli",
-          all(len(v[2]) == 1 for v in got.values()) and all("--entrypoint php " in sh and " -r " in sh and "--log-driver=none" in sh
-                                                              and "wpcli" not in sh for sh in shells.values()),
-          repr({k: v[:200] for k, v in shells.items()}))
+          "log driver off, no wp-cli", all(map(_list_shell_ok334, got.values())),
+          repr({k: (v[2][0][1] if v[2] else "")[:200] for k, v in got.items()}))
     plain = _app_post334(su, sites[""], "users", {}, out)
     check("app admin (list, control): a PHP site with no app the panel knows is refused 409 and no host is asked",
           (plain[0], len(plain[2])) == (409, 0), repr(plain[:2]))
@@ -1034,24 +1056,14 @@ def _app_list_checks334(su, sites):
 
 def _app_reset_checks334(su, sites):
     typed = "Typed-Pass-word-334-xyz"
-    rows, stdin_ok = {}, {}
-    for app, sid in sites.items():
-        if not app:
-            continue
-        code, body, calls = _app_post334(su, sid, "reset", {"user": "Ädmin One", "password": typed}, "APPADMIN_DONE\n")
-        sh, stdin = (calls[0][1], calls[0][2]) if calls else ("", "")
-        rows[app] = (code, body.get("success"), body.get("password"), typed in sh, "Ädmin" in sh)
-        stdin_ok[app] = ("val ADMIN_PASSWORD %s" % _b64_334(typed) in stdin and "val ADMIN_USER %s" % _b64_334("Ädmin One")
-                         in stdin)
+    rows = {app: _one_reset334(su, sid, typed) for app, sid in _apps334(sites)}
     check("app admin (reset): each of the four apps sets the typed password, which is not sent back and is nowhere in "
           "the shell text (the name neither); both reach the step on stdin only",
-          all(v == (200, True, "", False, False) for v in rows.values()) and all(stdin_ok.values()),
-          repr((rows, stdin_ok)))
-    audits = {app: _app_audit334(sid)[-1:] for app, sid in sites.items() if app}
+          all(v == (200, True, "", False, False, True) for v in rows.values()), repr(rows))
+    audits = {app: _app_audit334(sid)[-1:] for app, sid in _apps334(sites)}
+    named = ("phpBB administrator" in audits["phpbb"][0][0], "Simple Machines Forum" in audits["smf"][0][0])
     check("app admin (audit): one row per reset naming the app and the administrator, never the password",
-          all(len(v) == 1 and v[0][1] and "Ädmin One" in v[0][0] and typed not in v[0][0] for v in audits.values())
-          and "phpBB administrator" in audits["phpbb"][0][0] and "Simple Machines Forum" in audits["smf"][0][0],
-          repr(audits))
+          all(_audit_ok334(v, typed) for v in audits.values()) and named == (True, True), repr(audits))
     gen = _app_post334(su, sites["mybb"], "reset", {"user": "bob"}, "APPADMIN_DONE\n")
     check("app admin (reset, none typed): a generated 24-character password, shown once", (gen[0], gen[1].get("generated"),
           len(gen[1].get("password") or "")) == (200, True, 24), repr(gen[:2]))
@@ -1080,6 +1092,13 @@ def _app_refusal_checks334(su, sites):
     check("app admin (no done mark): not reported as done", quiet[1].get("success") is False, repr(quiet[:2]))
 
 
+def _step_bound334(step):
+    """Whether a reset step runs in the site's image and reads exactly the name and the password from its values folder."""
+    names = ("ADMIN_USER", "admin_user", "ADMIN_PASSWORD", "admin_password")
+    return (sorted(sum(step["values"].items(), ())) == sorted(names) and step["image"] == "site"
+            and "/run/panel-values/" in step["argv"][-1])
+
+
 def _app_step_checks334():
     from panel.services import website_app_admin as _adm334
     from panel.services import website_app_admin_php as _php334
@@ -1097,8 +1116,7 @@ def _app_step_checks334():
     check("app admin (the steps): each app's own password scheme and session end, for an administrator only (phpBB "
           "founders and ADMINISTRATORS, Drupal user 1 and is_admin roles, MyBB Admin CP groups, SMF group 1)",
           not any(missing.values()), repr(missing))
-    bound = all(st["values"] == {"ADMIN_USER": "admin_user", "ADMIN_PASSWORD": "admin_password"} and st["image"] == "site"
-                and "/run/panel-values/" in code[app] for app, st in steps.items())
+    bound = all(_step_bound334(st) for st in steps.values())
     check("app admin (the steps): the name and the password are read from the read-only values folder, in the site's "
           "own image, and every SQL value is bound (no value in a query's text)",
           bound and all("prepare(" in _php334.STEPS[a][1] for a in ("phpbb", "mybb", "smf")), repr(steps)[:300])

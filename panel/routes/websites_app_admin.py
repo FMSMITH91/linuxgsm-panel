@@ -59,19 +59,34 @@ def _db_port(site):
 
 def _fields(app, data):
     """(user, typed password or "", email or "", the refusal sentence or None) from the form."""
-    user = data.get("user") if isinstance(data.get("user"), str) else ""
-    typed = data.get("password") if isinstance(data.get("password"), str) else ""
-    email = _w.field(data, "email")
+    user, typed, email = _text(data, "user"), _text(data, "password"), _w.field(data, "email")
+    return user, typed, email, _field_problem(app, user, typed, email)
+
+
+def _text(data, name):
+    value = data.get(name)
+    return value if isinstance(value, str) else ""
+
+
+def _field_problem(app, user, typed, email):
+    """The refusal of the form's administrator, typed password and email for `app`, or None."""
     if not _adm.name_ok(app, user):
-        return user, typed, email, S_USER
-    why = _apps._typed_password_problem(typed) or (S_TOO_LONG if typed and _adm.too_long(app, user, typed) else None)
+        return S_USER
+    why = _apps._typed_password_problem(typed)
     if why:
-        return user, typed, email, why
-    if email and app != "wordpress":
-        return user, typed, email, S_EMAIL_WP
-    if email and (len(email) > 254 or not _apps._EMAIL_RE.fullmatch(email)):
-        return user, typed, email, S_EMAIL
-    return user, typed, email, None
+        return why
+    if typed and _adm.too_long(app, user, typed):
+        return S_TOO_LONG
+    return _email_problem(app, email)
+
+
+def _email_problem(app, email):
+    """The refusal of a new email: WordPress only, and an address of at most 254 characters."""
+    if not email:
+        return None
+    if app != "wordpress":
+        return S_EMAIL_WP
+    return S_EMAIL if len(email) > 254 or not _apps._EMAIL_RE.fullmatch(email) else None
 
 
 def _generated(app, user):

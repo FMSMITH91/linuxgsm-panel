@@ -294,6 +294,11 @@ def _row_change_done(gs, r, t, change, ans):
         return _say(502, S_UNREAD)
     if op != "update":
         forget(r.id)
+    return _row_changed(op, affected, ans)
+
+
+def _row_changed(op, affected, ans):
+    """The answer to a row change the database ran: done, nothing to change (an update), or no row changed."""
     if not affected and op == "update" and _row_still_there(ans):
         return jsonify({"success": True, "affected": 0, "message": i18n.tr(S_UNCHANGED)})
     msg = (_ROW_DONE[op] if affected else

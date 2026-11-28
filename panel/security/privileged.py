@@ -1206,8 +1206,8 @@ def remote_root_crontab_write_command(content, expected):
     b64 = base64.b64encode(content.encode("utf-8", "surrogateescape")).decode()
     # The hash check and the install under one exclusive flock on cron's spool folder, as the helper's
     # (two writes at once both passed the check, and the second dropped the first one's change).
-    return ("{ exec 9</var/spool/cron && { ! command -v flock >/dev/null || flock 9; }; } 2>/dev/null; "
-            "cur=$(crontab -u root -l 2>/dev/null | sha256sum | cut -d' ' -f1); "
+    return ("{ exec 9</var/spool/cron && { ! command -v flock >/dev/null || flock 9; }; } 2>/dev/null; cur=$(crontab -u root -l 2>/dev/null "
+            "| sha256sum | cut -d' ' -f1); "
             "if [ \"$cur\" != %s ]; then echo \"root's crontab changed since it was read\"; exit 3; fi; "
             "echo %s | base64 -d | crontab -u root - 2>&1"
             % (shlex.quote(expected), shlex.quote(b64)))
@@ -2234,14 +2234,10 @@ _REMOTE_ACTIONS = {
     # removes the file it made (a failed swapon left 2 GB behind and the next try "succeeded"). In a
     # subshell, so its exits end this verb and nothing a caller runs after it.
     "create-swapfile": lambda a: (
-        "( if [ -e %s ] || [ -L %s ]; then awk '{print $1}' /proc/swaps | grep -qxF %s && exit 0; "
-        "echo '%s is there but is not in use as swap; remove it, or turn it on with swapon, then try again' >&2; "
-        "exit 1; fi; "
-        "{ fallocate -l 2G %s && chmod 600 %s && mkswap %s && swapon %s; } "
-        "|| { r=$?; swapoff %s 2>/dev/null; rm -f %s; exit $r; }; "
-        "{ grep -q %s %s || echo %s >> %s ; } )"
-        % (SWAPFILE, SWAPFILE, shlex.quote(SWAPFILE), SWAPFILE, SWAPFILE, SWAPFILE, SWAPFILE, SWAPFILE,
-           SWAPFILE, SWAPFILE, shlex.quote(SWAPFILE), FSTAB, shlex.quote(SWAP_FSTAB_LINE), FSTAB)),
+        "( if [ -e {f} ] || [ -L {f} ]; then awk '{{print $1}}' /proc/swaps | grep -qxF {q} && exit 0; echo '{f} is there but is not "
+        "in use as swap; remove it, or turn it on with swapon, then try again' >&2; exit 1; fi; {{ fallocate -l 2G {f} && chmod 600 {f} "
+        "&& mkswap {f} && swapon {f}; }} || {{ r=$?; swapoff {f} 2>/dev/null; rm -f {f}; exit $r; }}; {{ grep -q {q} {t} || echo {l} >> {t} ; }} )"
+        .format(f=SWAPFILE, q=shlex.quote(SWAPFILE), t=FSTAB, l=shlex.quote(SWAP_FSTAB_LINE))),
     # Each home is looked at AS ITS ACCOUNT (runuser), as do_content_scan does through _probe_as:
     # as root, `[ -d ]` follows a link the account made, so `~/serverfiles -> /root` answered
     # whether /root/<game> exists. A /home entry no account has, or a uid-0 one, is skipped.
@@ -3368,20 +3364,17 @@ def remote_write_command(name, content):
     return "mkdir -p -m 755 %s && %s" % (shlex.quote(os.path.dirname(path)), _r40_replace_sh(path, mode, content))
 
 
+# `base64 -d > path` wrote over the file in place, so a write cut off part-way (the SSH session dropped, the
+# command timed out, the disk filled) left jail.local, an sshd or ssh.socket drop-in or a cron file empty or half
+# written. The temp is a dot-name in the same directory, which none of those readers (fail2ban's *.local, sshd's
+# and systemd's *.conf, cron's dotless names) takes up, and it is removed when any step fails. The rename is atomic
+# within the directory.
 def _r40_replace_sh(path, mode, content):
-    """Shell that replaces root file `path` whole: a temp beside it, written, chmod'ed, synced, then renamed.
-
-    `base64 -d > path` wrote over the file in place, so a write cut off part-way (the SSH session
-    dropped, the command timed out, the disk filled) left jail.local, an sshd or ssh.socket drop-in or
-    a cron file empty or half written. The temp is a dot-name in the same directory, which none of
-    those readers (fail2ban's *.local, sshd's and systemd's *.conf, cron's dotless names) takes up,
-    and it is removed when any step fails. The rename is atomic within the directory.
-    """
-    b64 = base64.b64encode(content.encode()).decode()
+    """Shell that replaces root file `path` whole: a temp beside it, written, chmod'ed, synced, then renamed."""
     tmpl = os.path.join(os.path.dirname(path), ".%s.panel-XXXXXX" % os.path.basename(path))
     return ('t=$(mktemp %s) && { echo %s | base64 -d > "$t" && chmod %o "$t" && { sync -- "$t" 2>/dev/null || true; } '
             '&& mv -f -T "$t" %s || { rm -f -- "$t"; false; }; }'
-            % (shlex.quote(tmpl), shlex.quote(b64), mode, shlex.quote(path)))
+            % (shlex.quote(tmpl), shlex.quote(base64.b64encode(content.encode()).decode()), mode, shlex.quote(path)))
 
 
 def remote_content_cron_command(user, content):
