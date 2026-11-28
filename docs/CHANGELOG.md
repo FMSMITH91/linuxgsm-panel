@@ -39,6 +39,18 @@ dated section below lists what that day's releases changed, newest first; the nu
   stays the safer choice, because browsers keep its sign-ins apart; the page says so beside the option.
 - **Reset a website app's admin password from the panel.** A WordPress site's Overview resets an
   administrator's password, and can set its email so WordPress's own "Lost your password?" works again.
+- **Reset admin password for phpBB, Drupal, MyBB and Simple Machines Forum.** The Overview's Reset admin
+  password now works for these apps too, each the app's own way, and signs the administrator out everywhere.
+- **Move a WordPress site into a folder, or out of one.** Give a WordPress site with no address a new one and
+  the panel backs it up, rewrites WordPress's address and links, and puts the backup back if anything fails.
+- **A "Jump to" list on Settings and Websites.** Long pages open with a list of their sections that stays at
+  the top, so Save settings is one tap away on a phone.
+- **Websites on your other hosts.** The Add a website dialog now lists every host the panel manages, and a
+  site runs there with its own web proxy, blocked-visitor jails and ports 80/443. A host that cannot run
+  websites (no root, an unsupported system, its own panel) is refused with the reason and the fix before
+  anything is made.
+- **Administrators can add websites on their hosts.** An administrator whose group manages websites on a host
+  (not the panel's own) can now add sites there, and seeing a host is no longer enough to add one.
 
 ### Changed
 
@@ -81,6 +93,41 @@ dated section below lists what that day's releases changed, newest first; the nu
   running instead of running beside it.
 - **Adding a customer no longer freezes the panel.** The invite code is prepared before anything is saved, so
   other pages keep working while it is made.
+- **Backup uploads a restart cut off are cleaned up.** Their leftover pieces are removed after two hours
+  instead of waiting for the next upload.
+- **Editing a user changes only what you changed.** A request that leaves a switch out no longer turns the
+  account off or takes away its groups.
+- **Restores, root file writes and swap files fail cleanly.** A panel restore is now all or nothing, a root
+  file written to a remote host is never left half written, and a swap file that could not be turned on is
+  removed.
+- **Database restores report a damaged dump.** A dump that is cut short fails the restore instead of saying it
+  was restored, and a stuck import or dump is stopped.
+- **Drupal stays on https after sign-in.** New Drupal sites trust the panel's web proxy.
+- **Saving a database row unchanged says so.** The row editor answers "Nothing changed" instead of an error.
+- **SFTP sign-ins no longer lock out a busy address.** Each successful password-and-code sign-in used to count
+  toward the address's daily failure limit, so after 100 in a day SFTP and the panel's own sign-in were
+  refused from that address. Only failures count now.
+- **SFTP settings apply at once.** Changing the SFTP port, password sign-in or turning the service off right
+  after turning it on could leave it running on the old settings until it crashed.
+- **SFTP transfers in both directions no longer stall.** A client uploading and downloading on one connection
+  at the same time could hang that session for good.
+- **SFTP honours "create new".** Creating a file that must not already exist now fails when it does, only one
+  of two clients creating the same new file succeeds, and opening a missing file without creating it fails.
+- **Every game server has its SFTP folder.** A server named like another server's bracketed folder name no
+  longer hides that server from SFTP.
+- **Website folders over SFTP.** A website's own `log` folder, `.bashrc`-named file or `lgsm` entry can now be
+  made, renamed and deleted over SFTP; the game servers' protected names no longer apply there.
+- **Long SFTP file names upload.** A file name near the 255-byte limit written in non-Latin characters no
+  longer fails as too long.
+- **B3 warnings say what is missing.** A warning whose reason is only spaces now says it needs a reason.
+- **B3 alerts keep going.** One server's failed alert no longer stops the alerts of the other servers that
+  minute.
+- **A single address on a Restricted allow list stays allowed.** A /32 or /128 entry is no longer removed from
+  the firewall on every second apply.
+- **The Websites card says when the firewall is off.** With UFW off, taking the last site offline or switching
+  to Tunnel says the stored rules were not changed instead of saying ports 80 and 443 are closed.
+- **Rate limiting skips the websites' own 80/443 rule.** The Firewall page refuses to rate limit a port the
+  websites opened, which used to leave it open after the last site went offline.
 
 ### Security
 
@@ -100,6 +147,15 @@ dated section below lists what that day's releases changed, newest first; the nu
 - **Limits on revealing and resetting website passwords and on Unblock.** Each user and each website may run
   10 of each a minute by default (Settings, Sensitive website actions per minute); every Unblock is in the
   audit log.
+- **Websites never take over the panel's port 80/443 rule.** Putting a site online now leaves a firewall rule
+  of yours for 80 or 443 as it is and names it, and taking the last site offline removes only the websites'
+  own rules. Where the panel or SSH uses 80 or 443, sites cannot go online; behind a reverse proxy the
+  websites leave those ports to you.
+- **Prepare & Secure no longer opens SSH to the internet.** It keeps SSH reachable the way it is now (the
+  tailnet, one address) unless you tick "Also let SSH in from anywhere", and it switches UFW on only when the
+  Firewall page's own check says that would not lock you out.
+- **Moving the panel's port keeps it tailnet-only.** A panel served over Tailscale gets no public rule for its
+  new port, and a rule you already have on the new port is never overwritten.
 
 ## [2026.11.27] — 2026-11-27
 
