@@ -1572,8 +1572,8 @@ def _owned_checks334():
 
 
 def _served_needs_proof334():
-    from types import SimpleNamespace as _SN334
     from panel.services import websites_proxy as _wpx334
+    _SN334 = _NS334
     rows = [_SN334(domain="a.example.org", is_primary=True, id=1, verified_at=1, owner_proof=""),
             _SN334(domain="b.example.org", is_primary=False, id=2, verified_at=1, owner_proof="txt")]
     got = [d.domain for d in _wpx334._served(_SN334(domains=rows))]

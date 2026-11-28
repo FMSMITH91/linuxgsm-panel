@@ -122,9 +122,12 @@ def _site_refusal(site, path):
     own = {d.path or "" for d in site.domains or []}
     if own and own != {path}:
         return 409, i18n.Sentence(S_ONE_FOLDER, where=_where(sorted(own)[0]))
-    if not own and path and site.app_recipe and site.app_recipe != "wordpress" and site.state != "creating":
-        return 409, S_APP_FOLDER
-    return None
+    return (409, S_APP_FOLDER) if not own and path and _keeps_address(site) else None
+
+
+def _keeps_address(site):
+    """Whether `site` is an installed one-click app that keeps its address (every app but WordPress, wp_moves)."""
+    return bool(site.app_recipe) and site.app_recipe != "wordpress" and site.state != "creating"
 
 
 def tenant(site):
