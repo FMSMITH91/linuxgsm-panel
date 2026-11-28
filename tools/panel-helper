@@ -6314,26 +6314,48 @@ def _copy_one_regular(src, dst, src_dir_fd=None, dst_dir_fd=None):
     non-root service cannot even read, so its next save quietly replaced the restore with defaults.
     Every restored member is now 0600 and owned by the data directory's owner.
     """
+    tmp = _stage_one_regular(src, dst, src_dir_fd, dst_dir_fd)
+    if tmp is None:
+        return False
+    try:
+        os.rename(tmp, dst, src_dir_fd=dst_dir_fd, dst_dir_fd=dst_dir_fd)
+    except OSError:
+        _r40_unlink_quiet(tmp, dst_dir_fd)
+        raise
+    return True
+
+
+def _r40_unlink_quiet(name, dir_fd):
+    """Unlink `name` (relative to `dir_fd`) if it is there; nothing when it is not."""
+    try:
+        os.unlink(name, dir_fd=dir_fd)
+    except OSError:
+        pass                    # a leftover dot-temp in the panel's own data dir; nothing reads it
+
+
+def _stage_one_regular(src, dst, src_dir_fd=None, dst_dir_fd=None):
+    """_copy_one_regular's copy, stopped short of the rename: the temp's name beside `dst`, or None.
+
+    None when `src` is not there or is refused (a link, not a regular file, a second hard link);
+    an OSError when the copy itself failed (the disk filled, the owner could not be set), with
+    nothing left behind.
+    """
     try:
         sfd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=src_dir_fd)
     except OSError:
         # ENOENT (nothing staged for this member) and ELOOP (it is a symlink) are both "do not
         # copy this one", and neither is worth failing the whole restore over.
-        return False
+        return None
     try:
         st = os.fstat(sfd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-            return False
+            return None
         if dst_dir_fd is not None:
             owner = os.fstat(dst_dir_fd)
         else:
             owner = os.stat(os.path.dirname(os.path.abspath(dst)))
         tmp = ".%s.restoring-%s" % (os.path.basename(dst), os.urandom(6).hex())
-        try:
-            dfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
-                          dir_fd=dst_dir_fd)
-        except OSError:
-            return False            # the temp name could not be created fresh
+        dfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dst_dir_fd)
         placed = False
         try:
             with open(sfd, "rb", closefd=False) as fsrc, open(dfd, "wb", closefd=False) as fdst:
@@ -6346,19 +6368,14 @@ def _copy_one_regular(src, dst, src_dir_fd=None, dst_dir_fd=None):
                 if os.geteuid() == 0:
                     raise
             os.fsync(dfd)
-            os.rename(tmp, dst, src_dir_fd=dst_dir_fd, dst_dir_fd=dst_dir_fd)
             placed = True
         finally:
             os.close(dfd)
             if not placed:
-                try:
-                    os.unlink(tmp, dir_fd=dst_dir_fd)
-                except OSError:
-                    # A leftover dot-temp in the panel's own data dir; nothing reads it.
-                    pass
+                _r40_unlink_quiet(tmp, dst_dir_fd)
     finally:
         os.close(sfd)
-    return True
+    return tmp
 
 
 def restore_copy_members(stage, data_dir):
@@ -6387,15 +6404,72 @@ def restore_copy_members(stage, data_dir):
         except OSError:
             return copied
         try:
-            for member in RESTORE_MEMBERS:
-                dst = "panel.db" if member == "panel.db" else member
-                if _copy_one_regular(member, dst, src_dir_fd=sdir, dst_dir_fd=ddir):
-                    copied.append(member)
+            copied = _r40_place_as_set(sdir, ddir)
         finally:
             os.close(ddir)
     finally:
         os.close(sdir)
     return copied
+
+
+def _r40_place_as_set(sdir, ddir):
+    """Every staged member copied beside its live name, then all renamed into place; the names placed.
+
+    One at a time, a copy that failed part-way (the disk filled on the database) left a MIXED restore: an
+    earlier member already replaced, say a new panel.db beside the old cred_key, and every stored SSH
+    credential then failed to decrypt. Now nothing is renamed until every copy has succeeded, and when
+    a rename fails the members already renamed get their old files back (kept as hard links until the
+    set is in place). A failure raises, with the live files as they were.
+    """
+    staged = []
+    try:
+        for member in RESTORE_MEMBERS:
+            tmp = _stage_one_regular(member, member, src_dir_fd=sdir, dst_dir_fd=ddir)
+            if tmp is not None:
+                staged.append((member, tmp))
+    except OSError:
+        for _member, tmp in staged:
+            _r40_unlink_quiet(tmp, ddir)
+        raise
+    kept, placed = _r40_keep_old(staged, ddir), []
+    try:
+        for member, tmp in staged:
+            os.rename(tmp, member, src_dir_fd=ddir, dst_dir_fd=ddir)
+            placed.append(member)
+    except OSError:
+        _r40_put_back(placed, kept, ddir)
+        for _member, tmp in staged:
+            _r40_unlink_quiet(tmp, ddir)
+        raise
+    finally:
+        for old in kept.values():
+            _r40_unlink_quiet(old, ddir)
+    return placed
+
+
+def _r40_keep_old(staged, ddir):
+    """{member: a hard link to its live file} for each staged member that has one (the link itself, never followed)."""
+    kept = {}
+    for member, _tmp in staged:
+        old = ".%s.before-restore-%s" % (member, os.urandom(6).hex())
+        try:
+            os.link(member, old, src_dir_fd=ddir, dst_dir_fd=ddir, follow_symlinks=False)
+        except FileNotFoundError:
+            continue            # no live file: nothing to put back
+        kept[member] = old
+    return kept
+
+
+def _r40_put_back(placed, kept, ddir):
+    """Undo the renames already made: each placed member gets its old file back, or goes when it had none."""
+    for member in placed:
+        try:
+            if member in kept:
+                os.rename(kept.pop(member), member, src_dir_fd=ddir, dst_dir_fd=ddir)
+            else:
+                os.unlink(member, dir_fd=ddir)
+        except OSError:
+            pass                # a failed restore's undo, with nobody to tell: the next member is still tried
 
 
 def _restore_detached(data_dir):
@@ -6421,12 +6495,18 @@ def _restore_run(data_dir):
         systemctl = resolve("systemctl")
         subprocess.run([systemctl, "stop", PANEL_UNIT],  # nosec B603 - fixed argv
                        check=False, timeout=120)
-        restore_copy_members(stage, data_dir)
-        # The restored database is authoritative; a stale WAL/SHM pair beside it is not.
-        # Unlinked relative to data_dir opened O_NOFOLLOW, as the copy above is: by PATH, a data/
-        # swapped for a link after _restore_target's check (which covers its parent) had root
-        # unlink panel.db-wal/-shm in whatever directory the link named.
-        _r11b_drop_sidecars(data_dir)
+        placed = ()
+        try:
+            placed = restore_copy_members(stage, data_dir)
+        finally:
+            # The restored database is authoritative; a stale WAL/SHM pair beside it is not. In a
+            # finally: a copy that raised skipped it. Only when the database was replaced, as a set
+            # that failed leaves the old database, and its sidecars are its own.
+            # Unlinked relative to data_dir opened O_NOFOLLOW, as the copy above is: by PATH, a data/
+            # swapped for a link after _restore_target's check (which covers its parent) had root
+            # unlink panel.db-wal/-shm in whatever directory the link named.
+            if "panel.db" in placed:
+                _r11b_drop_sidecars(data_dir)
     except Exception:
         # Swallowed so the finally below ALWAYS runs: after a half-finished restore the one thing
         # that matters is that the panel comes back up. A raise here would skip that.

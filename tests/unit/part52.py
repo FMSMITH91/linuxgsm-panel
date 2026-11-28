@@ -452,7 +452,7 @@ def _sidecars52():
         try:
             _helper.resolve = lambda name: "/bin/true"
             _helper.subprocess = NS(run=lambda *a, **k: NS(returncode=0))
-            _helper.restore_copy_members = lambda stage, data_dir: []
+            _helper.restore_copy_members = lambda stage, data_dir: ["panel.db"]     # a new database: its sidecars go
             _helper._restore_run(os.path.join(tmp, "data"))
             _helper._restore_run(real)
         finally:

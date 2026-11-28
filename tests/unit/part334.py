@@ -16,6 +16,9 @@
    not at the next upload; never beside a running upload or as an account the host has not confirmed.
 6. Editing a user (POST /users/<id>/edit) changes only the switches and lists the request carries: the form names
    them in hidden `fields` inputs, and one a scripted POST leaves out keeps the account's value.
+7. The helper's restore swap (tools/panel-helper restore_copy_members, _restore_run): every member is copied before
+   any is renamed, and a failed rename puts the renamed ones back, so a restore is never half old, half new; the
+   old WAL/SHM pair goes only when the new database is in place.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -455,6 +458,118 @@ def _edit_checks334():
 
 
 _SECTIONS334 += [_edit_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 7. The helper's restore swap: every member or none, the sidecars dropped only with a new database
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _helper334():
+    """A fresh copy of tools/panel-helper (its module state is this section's to change)."""
+    import importlib.machinery as _mach334
+    import importlib.util as _ilu334
+    from unit.part01 import _root
+    spec = _ilu334.spec_from_loader("ph334", _mach334.SourceFileLoader("ph334", os.path.join(_root, "tools", "panel-helper")))
+    mod = _ilu334.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _restore_tree334(h):
+    """A live folder with the members (OLD) and a WAL/SHM pair, and a stage in it with every member (NEW)."""
+    live = _tempfile334.mkdtemp(prefix="p334-restore-", dir=_TMP334)
+    stage = os.path.join(live, h.RESTORE_STAGE)
+    os.makedirs(stage)
+    for m in h.RESTORE_MEMBERS:
+        for folder, text in ((live, "OLD " + m), (stage, "NEW " + m)):
+            with open(os.path.join(folder, m), "w", encoding="utf-8") as fh:
+                fh.write(text)
+    for side in ("panel.db-wal", "panel.db-shm"):
+        with open(os.path.join(live, side), "w", encoding="utf-8") as fh:
+            fh.write("old sidecar")
+    return live, stage
+
+
+def _restore_state334(h, live):
+    """(each live member's first word, the sidecars left, any temp or kept file left)."""
+    words = {}
+    for m in h.RESTORE_MEMBERS:
+        with open(os.path.join(live, m), encoding="utf-8") as fh:
+            words[m] = fh.read().split()[0]
+    names = os.listdir(live)
+    return (words, sorted(n for n in names if n.startswith("panel.db-")),
+            sorted(n for n in names if ".restoring-" in n or ".before-restore-" in n))
+
+
+def _restore_case334(fail):
+    """restore_copy_members over a fresh tree, `fail` making one step raise: (raised, state after)."""
+    from unit.part01 import _R20dOver
+    h = _helper334()
+    live, stage = _restore_tree334(h)
+    calls = {"copy": 0, "rename": 0}
+    real_copy, real_rename = h.shutil.copyfileobj, h.os.rename
+
+    def _copy(a, b, *x):
+        calls["copy"] += 1
+        if fail == "copy" and calls["copy"] == 2:
+            raise OSError(28, "No space left on device")
+        return real_copy(a, b, *x)
+
+    def _rename(src, dst, **kw):
+        if ".restoring-" in str(src):
+            calls["rename"] += 1
+            if fail == "rename" and calls["rename"] == 3:
+                raise OSError(5, "Input/output error")
+        return real_rename(src, dst, **kw)
+    h.shutil = _R20dOver(h.shutil, copyfileobj=_copy)
+    h.os = _R20dOver(h.os, rename=_rename)
+    try:
+        h.restore_copy_members(stage, live)
+        raised = False
+    except OSError:
+        raised = True
+    return raised, _restore_state334(h, live)
+
+
+def _restore_run334(fail):
+    """_restore_run (systemctl stood in for) over a fresh tree: (systemctl verbs, state after)."""
+    from unit.part01 import _R20dOver
+    h = _helper334()
+    live, _stage = _restore_tree334(h)
+    verbs, seen = [], []
+    real_copy = h.shutil.copyfileobj
+
+    def _copy(a, b, *x):
+        seen.append(1)
+        if fail and len(seen) == 3:
+            raise OSError(28, "No space left on device")
+        return real_copy(a, b, *x)
+    h.resolve = lambda prog: "/bin/true"
+    h.subprocess = _R20dOver(h.subprocess, run=lambda argv, **k: verbs.append(argv[1]))
+    h.shutil = _R20dOver(h.shutil, copyfileobj=_copy)
+    h._restore_run(live)
+    return verbs, _restore_state334(h, live)
+
+
+def _restore_checks334():
+    old = {m: "OLD" for m in ("panel.db", "config.json", "secret_key", "cred_key")}
+    new = {m: "NEW" for m in old}
+    sides = ["panel.db-shm", "panel.db-wal"]
+    got = {k: _restore_case334(k) for k in ("copy", "rename", None)}
+    check("helper restore: a copy that fails part-way (the disk full on the second member) replaces no member, so "
+          "the new database never sits beside the old keys, and leaves no temp behind",
+          got["copy"] == (True, (old, sides, [])), repr(got["copy"]))
+    check("helper restore: ...a rename that fails part-way puts the members already renamed back",
+          got["rename"] == (True, (old, sides, [])), repr(got["rename"]))
+    check("helper restore: ...and a set that copies whole replaces every member (control)",
+          got[None] == (False, (new, sides, [])), repr(got[None]))
+    run = {k: _restore_run334(k) for k in (True, False)}
+    check("helper restore run: a failed set keeps the old database AND its WAL/SHM, and the panel is started again",
+          run[True] == (["stop", "start"], (old, sides, [])), repr(run[True]))
+    check("helper restore run: ...a whole set drops the old sidecars beside the new database (control)",
+          run[False] == (["stop", "start"], (new, [], [])), repr(run[False]))
+
+
+_SECTIONS334 += [_restore_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
