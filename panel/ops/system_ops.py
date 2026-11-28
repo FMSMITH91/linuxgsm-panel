@@ -5891,12 +5891,18 @@ def _redact_emails(text, hit=None):
 # lookahead that stops at the first); the run is then taken once. `\b[\w-]*(?:words)[\w-]*` tried every
 # split of the run around every word and every hyphen in it, which took time growing with the cube of
 # a long hyphenated run of them with no `=` (8 KB of `password-` took 52 s). The key keeps whatever it
-# held before: the replacement writes it back unchanged.
+# held before: the replacement writes it back unchanged. An UNQUOTED value runs on past its first blank, word
+# by word, until a word that is itself a key (`x=`, `x:`): `password=correct horse battery` printed "horse
+# battery". The words and the blanks between them cannot overlap, so the scan stays linear.
 _SECRET_KV_RE = re.compile(r"(?i)(?<![\w-])(?=[\w-]*?(?:password|passwd|passphrase|secret|token|api[_-]?key|"
                            r"auth[_-]?key|cred(?:ential)?|cookie|bearer))([\w-]+)(\\?[\"']?\s*[=:]\s*)"
                            r"(\"(?:[^\"\\\n]|\\.){0,1024}\"|'(?:[^'\\\n]|\\.){0,1024}'"
                            r"|\\\"(?:[^\\\n]|\\[^\"\n]){0,1024}\\\"|\\'(?:[^\\\n]|\\[^'\n]){0,1024}\\'"
-                           r"|\\?[\"'][^\n]*|\S+)")
+                           r"|\\?[\"'][^\n]*|\S+(?:[ \t]+(?![\w-]+\s*[=:])\S+){0,64})")
+# An HTTP Authorization (or Proxy-Authorization) header's value, whatever its scheme and length: the
+# key=value rule needs a secret word in the key, and `Bearer abc` / `Basic dXNlcjpwYXNz` under the
+# long-token rule's 28 characters printed whole.
+_AUTH_HEADER_RE = re.compile(r"(?i)(?<![\w-])((?:proxy-)?authorization\\?[\"']?\s*[=:]\s*)([^\r\n]+)")
 
 
 def _redact(text, hit=None):
@@ -5914,6 +5920,12 @@ def _redact(text, hit=None):
         if hit is not None and m.group(3) != "[redacted]":   # not an earlier pass's own marker
             hit("secret", m.group(3))
         return m.group(1) + m.group(2) + "[redacted]"
+
+    def _auth(m):
+        if hit is not None and m.group(2) != "[redacted]":
+            hit("secret", m.group(2))
+        return m.group(1) + "[redacted]"
+    text = _AUTH_HEADER_RE.sub(_auth, text)
     return _redact_long_tokens(_SECRET_KV_RE.sub(_kv, text), hit)
 
 

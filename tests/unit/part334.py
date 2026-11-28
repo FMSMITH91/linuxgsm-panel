@@ -24,6 +24,8 @@
 9. The panel's own host's CPU% (system_ops._local_cpu_percent) counts I/O wait as busy, as every remote sampler does.
 10. Root's crontab write (the helper's root-crontab-write, and the remote rendering) holds one flock on cron's spool
     folder across its hash check and its install.
+11. The debug report's redaction (system_ops._redact, through privacy.scrub_text): any Authorization header value,
+    and an unquoted secret's value past its first word.
 
 HOW IT RUNS. The direct-SSH transport over a stand-in client (no network); the file writer's command by bash over a
 temporary home of this part's own, with the stdin it would have read. Nothing reaches a host.
@@ -721,6 +723,31 @@ def _cron_lock_checks334():
 
 
 _SECTIONS334 += [_cron_lock_checks334]
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+# 11. The debug report hides an Authorization header's value, and an unquoted secret past its first word
+# ════════════════════════════════════════════════════════════════════════════════════════════════
+def _redaction_checks334():
+    from panel.ops.debug_report import privacy as _pv334
+    from panel.ops.debug_report._base import Ctx as _Ctx334
+    ctx = _Ctx334()
+    ctx._memo["privacy"] = (True, _pv334._State())
+    lines = {"bearer": "GET /x Authorization: Bearer s3cr3tShort", "basic": "proxy said authorization=Basic dXNlcjpwYXNz",
+             "proxy": "Proxy-Authorization: Basic Zm9vOmJhcg", "words": "password=correct horse battery user=bob",
+             "control": "passed: 3 tests; x-authorization-mode: none; token=abc next=1"}
+    out = {k: _pv334.scrub_text(ctx, v) for k, v in lines.items()}
+    leaked = [k for k, word in (("bearer", "s3cr3tShort"), ("basic", "dXNlcjpwYXNz"), ("proxy", "Zm9vOmJhcg"),
+                                ("words", "horse"), ("words", "battery")) if word in out[k]]
+    check("debug report: an Authorization header's value is hidden whatever its scheme and length, and an unquoted "
+          "secret's value is hidden past its first word (short Bearer/Basic values and `horse battery` printed)",
+          not leaked and "user=bob" in out["words"], repr((leaked, out)))
+    check("debug report: ...while a test count, a header merely named like one and the key after a secret print as "
+          "before (control)", out["control"] == "passed: 3 tests; x-authorization-mode: none; token=[redacted] next=1",
+          repr(out["control"]))
+
+
+_SECTIONS334 += [_redaction_checks334]
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

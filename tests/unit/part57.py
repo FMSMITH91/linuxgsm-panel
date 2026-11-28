@@ -250,10 +250,10 @@ check("redact: a quoted value with an escaped quote is redacted whole (`c de fg\
 check("redact: a quoted value past the bound is redacted to the end of the line (the `\\S+` fallback "
       "printed everything after its first blank)",
       _red57["long"] == "token: [redacted]", repr(_red57["long"][:80]))
-check("redact: ...the same for a single-quoted value with an escaped quote, and a plain or a short "
-      "quoted value is redacted exactly as before (control)",
+check("redact: ...the same for a single-quoted value with an escaped quote, a short quoted value is redacted "
+      "exactly as before (control), and a plain one to the next key or the end of the line",
       (_red57["single"], _red57["plain"], _red57["two"])
-      == ("token=[redacted] ok", "password=[redacted] next", '{"password": [redacted], "user": "bob"}'),
+      == ("token=[redacted] ok", "password=[redacted]", '{"password": [redacted], "user": "bob"}'),
       repr(_red57))
 
 # ── A03: a rule admitting every port reaches sshd; a UDP rule does not; the tailnet needs sshd ───
