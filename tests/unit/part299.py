@@ -390,10 +390,11 @@ def _s299_quadlet():
         "pasta:-4,-o,127.0.0.1,-T,3306:3306"))
     wp = _ws299.network(_site299(kind="wordpress"), db_port=3306)
     full = _ws299.network(_site299(kind="php", full_egress=True), db_port=3306)
-    eq("site network: WordPress reaches its egress proxy (3128 inside) and nothing else; the superadmin's full "
-       "egress switch drops the loopback lock and DNS block (the egress guard still applies)",
+    eq("site network: WordPress reaches its egress proxy (3128 inside) and its name service (53/udp, the same host "
+       "port) and nothing else; the superadmin's full egress switch drops the loopback lock and DNS block (the egress "
+       "guard still applies)",
        (wp, full, "--dns=none" in _ws299.quadlet(_site299(full_egress=True), (1, 1), full, image="x/y@sha256:" + "b" * 64)),
-       ("pasta:-4,-o,127.0.0.1,-T,3306:3306,-T,3128:22005", "pasta:-4,-T,3306:3306", False))
+       ("pasta:-4,-o,127.0.0.1,-T,3306:3306,-T,3128:22005,-U,53:22005", "pasta:-4,-T,3306:3306", False))
     static = _ws299.quadlet(_site299(kind="static"), (1005, 1005), "pasta:-4,-o,127.0.0.1", image="x/y@sha256:" + "c" * 64)
     eq("static site: its files mounted read-only, no interpreter (nginx), tmpfs for nginx's own temp files",
        _lines299(static, ("Volume=", "Tmpfs=")),

@@ -176,18 +176,15 @@ def _ids(remote, site):
 
 
 def _egress_hosts(site):
-    """The hosts the site's egress proxy may reach: an app's build hosts; WordPress's update hosts and its recipe's.
+    """The hosts the site's egress proxy may reach: an app's build hosts; a PHP app's own (websites.egress_hosts).
 
-    WordPress always gets WP_EGRESS_HOSTS, so a signed catalog published before a host was added there (its recipe
-    lists fewer) still lets WordPress core's own checks through.
+    A PHP app always gets its APP_EGRESS_HOSTS, so a signed catalog published before a host was added there (its
+    recipe lists fewer) still lets the app's own checks through.
     """
     from panel.services import websites_catalog as _wc
     if site.kind == "app":
         return _wc.runtimes().get(site.runtime, {}).get("egress", [])
-    if not _ws().needs_egress(site):
-        return []
-    listed = (_wc.recipe(site.app_recipe) or {}).get("egress") or []
-    return sorted(set(listed) | set(_ws().WP_EGRESS_HOSTS))
+    return _ws().egress_hosts(site)
 
 
 def _site_bundle(site, ids, probe, db=None):
@@ -1085,7 +1082,7 @@ def php_apply(remote, site):
     """Write the site's php.ini and restart its container gracefully."""
     if site.kind not in _ws().KINDS_PHP:
         return False, REFUSED
-    ok, out = _rewrite_and_restart(remote, site, {_ws().CONF + "/php.ini": _ws().php_ini(site)})
+    ok, out = _rewrite_and_restart(remote, site, _ws().php_files(site))
     return (True, OK_PHP) if ok else (False, _mark(out))
 
 

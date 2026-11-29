@@ -625,14 +625,25 @@ left as it was.
 ## No outbound access, by default
 
 A site's container reaches its own database and nothing else: it cannot call out to the internet or
-reach the host's other services. This keeps a compromised site from attacking anything else. WordPress
-is the one exception: it may reach WordPress's own update servers, so its security updates work. It goes
-through a small proxy that connects only to those servers on port 443, trying each of their checked addresses
-in turn; when it refuses or cannot connect, its journal (the site account's `lgsm-site-egress` unit) says
-which host and why, and nothing more. An
+reach the host's other services. This keeps a compromised site from attacking anything else. The one-click
+apps are the exception: each may reach its own project's update servers, so its update checks work:
+
+| App | Hosts | What reaches them |
+|---|---|---|
+| WordPress | api.wordpress.org, downloads.wordpress.org, downloads.w.org, developer.wordpress.org | updates, Site Health |
+| MyBB | mybb.com | the version check, File Verification (needs `allow_url_fopen` on) |
+| phpBB | version.phpbb.com | the version check (asked over plain HTTP: the proxy fetches it over HTTPS) |
+| Simple Machines Forum | www.simplemachines.org | the admin centre's version and news files |
+| Drupal | updates.drupal.org | Update Status, when you turn that module on |
+
+It goes through a small proxy that connects only to those servers on port 443, trying each of their checked
+addresses in turn, and answers name lookups for those servers only; every other name and host is refused. When it
+refuses or cannot connect, its journal (the site account's `lgsm-site-egress` unit) says which host and why, and
+nothing more. A plain PHP site has no proxy. Downloads of plugins, themes and extensions from other hosts (a
+forum's extension catalogue, for one) are refused: upload them through Files. An
 administrator can give one site full internet access on its Settings tab, with a warning; saving the switch
-installs the site again, and WordPress then connects directly instead of through the proxy. Even then it
-never reaches the host's other services. Plugins and themes for other apps are uploaded through Files.
+installs the site again, and the app then connects directly instead of through the proxy. Even then it
+never reaches the host's other services.
 
 WordPress also calls its own address (Site Health's REST API and loopback tests, the editor's checks). Inside
 the container that address leads nowhere, so the panel writes a small must-use plugin,
