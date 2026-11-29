@@ -680,7 +680,7 @@ apps are the exception: each may reach its own project's update servers, so its 
 | WordPress | api.wordpress.org, downloads.wordpress.org, downloads.w.org, developer.wordpress.org | updates, Site Health |
 | MyBB | mybb.com | the version check, File Verification (needs `allow_url_fopen` on) |
 | phpBB | version.phpbb.com | the version check (asked over plain HTTP: the proxy fetches it over HTTPS) |
-| Simple Machines Forum | www.simplemachines.org | the admin centre's version and news files |
+| Simple Machines Forum | `www.simplemachines.org` | the admin centre's version and news files |
 | Drupal | updates.drupal.org | Update Status, when you turn that module on |
 
 It goes through a small proxy that connects only to those servers on port 443, trying each of their checked

@@ -69,7 +69,7 @@ WordPress site with full egress has no proxy, and the plugin then sends nothing 
 
 The other one-click PHP apps reach their own project's update hosts the same way, each its own list (the
 panel's `APP_EGRESS_HOSTS` and the recipe's `egress` in the signed catalog, exact names only): MyBB mybb.com,
-phpBB version.phpbb.com, Simple Machines Forum www.simplemachines.org, Drupal updates.drupal.org. Their code
+phpBB `version.phpbb.com`, Simple Machines Forum `www.simplemachines.org`, Drupal `updates.drupal.org`. Their code
 does not know about the proxy, so the panel tells PHP about it:
 
 - the container's environment names it (`https_proxy`, `HTTPS_PROXY`, `http_proxy`; never `HTTP_PROXY`, which a
