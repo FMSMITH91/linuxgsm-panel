@@ -93,7 +93,7 @@ def _site338(st, name, address=None, proof="", dns="cdn", verified=False, **kw):
                  proxy_secret=_cfg338.encrypt_secret(_TOKEN338), **kw)
     _db338.session.add(s)
     _db338.session.flush()
-    s.account, s.port = "ws%d" % s.id, 20900 + s.id % 400
+    s.account, s.port = "ws%d" % s.id, 20100 + s.id % 800
     if address:
         domain, _sl, folder = address.partition("/")
         _db338.session.add(_Dom338(website_id=s.id, domain=domain, path="/" + folder if folder else "", is_primary=True,

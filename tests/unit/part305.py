@@ -278,7 +278,7 @@ def _s1_php_versions(st):
 
 def _s1_version_change(st, site):
     calls = []
-    _p9_patch(_sw305, "install", lambda remote, s, db=None: calls.append(("install", s.php_version)) or (True, "ok"))
+    _p9_patch(_sw305, "install", lambda remote, s, *_a, **_k: calls.append(("install", s.php_version)) or (True, "ok"))
     _p9_patch(_sw305, "php_apply", lambda remote, s: calls.append(("php_apply", s.php_version)) or (True, "ok"))
     old = _wc305.php_versions()[0]
     su = _Client305(st.su.id)
@@ -380,7 +380,7 @@ def _s5_restart(st, seen, site):
 def _s4_apps_forward(st):
     """The app job: the site is installed again with its new database forwarded before the installer steps run."""
     seen = []
-    _p9_patch(_sw305, "install", lambda remote, s, db=None: seen.append(db) or (True, "ok"))
+    _p9_patch(_sw305, "install", lambda remote, s, db=None, start_it=True, restart=True, progress=None: seen.append(db) or (True, "ok"))
     _p9_patch(_sw305, "app_install_step", lambda remote, s, step: (True, "ok"))
     from panel.routes import databases_sites as _ds305
 

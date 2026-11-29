@@ -489,7 +489,7 @@ def _b5_database(st):
     from panel.routes import databases_sites as _ds315
     calls = []
     _p9_patch(_ds315, "create_for", _b5_create_for)
-    _p9_patch(_sw315, "install", lambda remote, site, db=None, start_it=True, restart=True: calls.append(
+    _p9_patch(_sw315, "install", lambda remote, site, db=None, start_it=True, restart=True, progress=None: calls.append(
         (site.name, db, start_it)) or (True, _sw315.OK_STARTED))
     su = _Client315(st.su.id)
     run = _site315(st, "p315-db", kind="php")
