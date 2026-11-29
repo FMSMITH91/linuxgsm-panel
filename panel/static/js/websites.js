@@ -251,16 +251,16 @@
     if (problem) { WS.say('ws-add-msg', problem, 'err'); return; }
     // Put it online when it is installed: the password it may need is asked now, before Create, never as a
     // surprise when the install finishes (asked again then only if the sign-in grew old meanwhile).
-    if ((WS.el('ws-add-online') || {}).checked) WS.stepUp(function () { createSite(body); }); else createSite(body);
+    var go = function () {
+      WS.say('ws-add-msg', WS.T('Creating…'));
+      if (st.kind === 'install') holdPass(body.admin_password);
+      WS.post(st.kind === 'install' ? WS.R.installApp : WS.R.add, body).then(function (d) {
+        if (!d || !d.id) { refused(d); return; }
+        startProgress(Number(d.id), d.password || '');
+      });
+    };
+    if ((WS.el('ws-add-online') || {}).checked) WS.stepUp(go); else go();
   };
-  function createSite(body) {
-    WS.say('ws-add-msg', WS.T('Creating…'));
-    if (st.kind === 'install') holdPass(body.admin_password);
-    WS.post(st.kind === 'install' ? WS.R.installApp : WS.R.add, body).then(function (d) {
-      if (!d || !d.id) { refused(d); return; }
-      startProgress(Number(d.id), d.password || '');
-    });
-  }
 
   // Create refused. Before anything was made for a missing precondition (no database server for an app), the
   // answer carries the dialog's entry: its first line then says so, with the button that fixes it.
