@@ -112,7 +112,8 @@ def _reset(site, data):
     detail = "new password for %s administrator %s%s" % (_adm.APP_NAMES[app], user, " and a new email" if email else "")
     _w.audit(site, "website_app_admin_password", detail if ok else "%s failed: %s" % (detail, i18n.tr(said)), ok)
     if not ok:
-        return _w.done(False, said)
+        status = _adm.refused_status(said)
+        return _w.say(status, said) if status else _w.done(False, said)
     return _no_store(jsonify({"success": True, "message": i18n.tr(said), "user": user,
                               "password": "" if typed else password, "generated": not typed}))
 

@@ -123,6 +123,9 @@
       "drupal": {
         "admin_path": "/user/login",
         "database": true,
+        "egress": [
+          "updates.drupal.org"
+        ],
         "kind": "php",
         "name": "Drupal",
         "php": [
@@ -191,6 +194,9 @@
       "mybb": {
         "admin_path": "/admin/",
         "database": true,
+        "egress": [
+          "mybb.com"
+        ],
         "installer_path": "/install/",
         "kind": "php",
         "name": "MyBB",
@@ -336,6 +342,9 @@
       "phpbb": {
         "admin_path": "/adm/",
         "database": true,
+        "egress": [
+          "version.phpbb.com"
+        ],
         "installer_path": "/install/",
         "kind": "php",
         "name": "phpBB",

@@ -19,7 +19,9 @@ and **Available:** the one it moves to. A version the panel does not know is sai
 its old and new version, as apt gives them. Then the row says what the update changes, what it costs, whether it is
 a **security update**, and when it installs by itself. **Update now** runs the item's own update (the same as its own page's button, with the same password
 confirmation where that asks for one); for the panel and a host's packages it opens that card, which asks you to
-confirm. The pages that had their own Update buttons keep them, with a link here.
+confirm. The panel's card asks only while its update is still waiting: after the panel's restart, a refresh, or an
+old tab or bookmark, it shows "You're up to date" instead. The pages that had their own Update buttons keep them,
+with a link here.
 
 **Update everything safe now** updates, one at a time, every listed item that kicks no player and needs no reboot:
 websites, add-ons on servers with no players on, and LinuxGSM. It asks for your password first. When nothing listed

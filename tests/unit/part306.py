@@ -352,7 +352,7 @@ def _f25_app_job(st, name, drop_ok):
         _db306.session.commit()
         return True, "dropped"
     _p9_patch(_ds306, "drop", drop)
-    _p9_patch(_sw306, "install", lambda remote, site, db=None: (True, _sw306.OK_STARTED))
+    _p9_patch(_sw306, "install", lambda remote, site, db=None, start_it=True, restart=True, progress=None: (True, _sw306.OK_STARTED))
     _p9_patch(_sw306, "remove", lambda remote, site: (True, _sw306.OK_REMOVED))
     _p9_patch(_sw306, "app_undo_step", lambda remote, site, step: (True, _sw306.OK_STEP))
     _p9_patch(_sw306, "app_install_step", lambda remote, site, step: (

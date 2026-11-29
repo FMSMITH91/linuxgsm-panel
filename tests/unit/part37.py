@@ -100,6 +100,8 @@ _HTTP_REVIEWED37 = {
     ("panel/core/breached_passwords.py", "_fetch_range", "build_opener"),
     ("panel/core/breached_passwords.py", "_fetch_range", "opener.open"),
     ("panel/services/webpush.py", "_post", "_PushConnection"),
+    ("panel/services/dns_providers/cloudflare.py", "<module>", "build_opener"),
+    ("panel/services/dns_providers/cloudflare.py", "_send", "_OPENER.open"),
 }
 
 
@@ -283,6 +285,7 @@ _SOCK_REVIEWED37 = {
     ("tools/panel-helper", "_web_admin_purge", "socket.socket"),               # the web proxy's admin unix socket
     ("tools/panel-helper", "_web_admin_load", "socket.socket"),                # the same socket: a reload's /load
     ("panel/services/website_txt.py", "_udp", "socket.socket"),                # a DNS query to the host's resolver
+    ("panel/services/websites_egress.py", "_start_dns", "socket.socket"),      # a site's name service: UDP on 127.0.0.1
 }
 
 

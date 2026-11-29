@@ -46,6 +46,10 @@ MARKS = {
     "WPADMIN_EMAIL_TAKEN": "Another account of this WordPress site already has that email address.",
 }
 S_NOT_SET_UP = "WordPress did not answer: is it installed on this site? Its database must be reachable too."
+# The app's own refusals of what the form named: the request's fault (4xx), never the host's (502). An account that
+# is not an administrator, or an address the app refuses, is a bad request; an address another account has, a conflict.
+REFUSED = {APP_MARKS["APPADMIN_NO_SUCH"]: 400, MARKS["WPADMIN_NO_SUCH"]: 400, MARKS["WPADMIN_EMAIL_BAD"]: 400,
+           MARKS["WPADMIN_EMAIL_TAKEN"]: 409}
 # The step values folder's file names, each read from the placeholder of the same name in lower case.
 VALUES = {name.upper(): name for name in ("admin_user", "admin_password", "admin_email")}
 
@@ -104,6 +108,11 @@ def reset_answer(out):
     if MARK_DONE in lines:
         return True, "The administrator has a new password and was signed out everywhere."
     return False, S_NOT_SET_UP
+
+
+def refused_status(said):
+    """The 4xx status of a reset the app refused for what the form named (REFUSED), or None for a host's failure."""
+    return REFUSED.get(str(said)) if isinstance(said, str) else None
 
 
 def app_of(site):

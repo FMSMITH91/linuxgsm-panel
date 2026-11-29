@@ -5,7 +5,7 @@ Denylist", "Regular Expressions": fullmatch, length bounded first). PHP values a
 unit in a range, a time zone from the system's list, or On/Off; OWASP's PHP Configuration Cheat Sheet
 values ("PHP error handling", "PHP file upload handling", "Some more security paranoid checks") are
 returned beside each field for the page to print, with a note (never a refusal) when a value is
-outside them. The panel's own hardening lines (expose_php=Off, allow_url_include=Off) follow the
+outside them. The panel's own hardening lines (expose_php=Off, allow_url_include=Off, the CA bundle) follow the
 site's lines in the file the runtime layer writes (websites.php_ini), so no field can turn them off.
 
 Environment variables are a secret the app needs in plain text, so they are stored encrypted
@@ -37,6 +37,8 @@ PHP_FIELDS = {
     "max_input_vars": ("int", 100, 100000, "1000"),
     "date.timezone": ("zone", None, None, "UTC"),
     "display_errors": ("onoff", None, None, "Off"),
+    # "PHP general settings": Off keeps a local file inclusion from becoming a remote one so easily.
+    "allow_url_fopen": ("onoff", None, None, "Off"),
     # OPcache (on by default for PHP kinds): PHP's own defaults, as OWASP's page names none.
     "opcache.memory_consumption": ("int", 16, 1024, ""),
     "opcache.revalidate_freq": ("int", 0, 3600, ""),

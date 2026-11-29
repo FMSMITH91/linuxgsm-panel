@@ -673,8 +673,10 @@ def _install_worker(app, site_id):
 
 
 def _plain(site_id, step, state):
-    """Record a plain install's progress (PLAIN)."""
-    PLAIN[site_id] = {"step": step, "state": state}
+    """Record a plain install's progress (PLAIN), with the time its part began (website_progress)."""
+    was = PLAIN.get(site_id) or {}
+    at = was.get("at") if was.get("step") == step and was.get("at") else time.time()
+    PLAIN[site_id] = {"step": step, "state": state, "at": at}
 
 
 def _add_route(app):
@@ -781,10 +783,6 @@ def _ran(site, action, ok, said, state):
 
 
 # ── administering a site ────────────────────────────────────────────────────────────────────────
-S_NOT_SERVED = ("None of this website's domains would be served: {domains}. A domain is served once a DNS check "
-                "finds it pointing at this host or going through a CDN whose networks the panel knows. Check its DNS on "
-                "the Domains tab, then try again.")
-S_ONLINE_PART = "It does not answer on {domains} yet: their DNS does not point here."
 S_NO_PROXY_SUPER = ("The web proxy is not installed on this host yet. Install it on the Websites page (Web proxy and "
                     "public access), then put the website online.")
 S_NO_PROXY = "The web proxy is not installed on this host yet. Ask a superadmin to install it."
@@ -795,23 +793,17 @@ def _exposure(site):
     return "tunnel" if tunnel_mode(site.remote_id) else "public"
 
 
-def _unserved(site):
-    """The site's domains the web proxy would not serve, each with its DNS state ("x.org (mismatch)")."""
-    from panel.services import websites_proxy as _wp
-    served = set(_wp.site_domains(site, _exposure(site)))
-    return ["%s (%s)" % (d.address, d.dns_state or "unchecked") for d in site.domains or [] if d.address not in served]
-
-
 def online_refusal(site):
     """Why `site` may not go online now (a sentence), or None.
 
     It needs a domain and the host's web proxy, and every domain's DNS must point at the host or go
     through a known CDN (website_dns.VERIFIED) unless a superadmin puts it online anyway, which is audited
-    as such. Even then, a site the web proxy would serve on no domain at all (none verified yet) is
-    refused: it would say online and answer nothing. A host in tunnel mode has no DNS rule: its domains
-    point at the tunnel's provider, the tunnel is the way in, and the proxy serves every valid domain.
+    as such. Even then, a site the web proxy would serve on no address at all is refused: it would say
+    online and answer nothing. A host in tunnel mode has no DNS rule: its domains point at the tunnel's
+    provider, the tunnel is the way in, and the proxy serves every domain shown to be the site's. Each
+    refusal of an address says what stops it (services/website_online): its DNS, or the ownership record.
     """
-    from panel.services import website_dns
+    from panel.services import website_online as _on
     from panel.services import websites_proxy as _wp
     domains = list(site.domains or [])
     if not domains:
@@ -819,13 +811,33 @@ def online_refusal(site):
     if not proxy_row(site.remote_id).installed_version:
         return i18n.Sentence(S_NO_PROXY_SUPER if current_user.is_superadmin else S_NO_PROXY)
     mode = _exposure(site)
-    if mode != "tunnel" and not current_user.is_superadmin and any(
-            d.dns_state not in website_dns.VERIFIED for d in domains):
-        return i18n.Sentence("A domain of this website does not point at its host yet. Check its DNS on the "
-                             "Domains tab, then try again.")
+    off = _dns_first(site, mode, domains)
+    if off:
+        return _on.sentence(_on.S_DNS_FIRST, off)
     if not _wp.site_domains(site, mode):
-        return i18n.Sentence(S_NOT_SERVED, domains=", ".join(_unserved(site)))
+        return _on.sentence(_on.S_NONE, _on.problems(site, mode), current_user.is_superadmin)
     return None
+
+
+def _dns_first(site, mode, domains):
+    """The DNS problems that stop anyone below a superadmin (website_online.problems); none in tunnel mode."""
+    from panel.services import website_online as _on
+    if mode == "tunnel" or current_user.is_superadmin:
+        return []
+    return [p for p in _on.problems(site, mode, domains) if p["kind"] == "dns"]
+
+
+def online_ready():
+    """The check's answer for a site that may go online, saying whether Put it online asks for the password first."""
+    return {"success": True, "ready": True, "step_up": bool(step_up_needed())}
+
+
+def online_answer(site, why):
+    """The JSON fields of a refusal to put `site` online: where it is fixed, and each address's problem."""
+    from panel.services import website_online as _on
+    if getattr(why, "template", None) in (S_NO_PROXY_SUPER, S_NO_PROXY):
+        return {"fix": "proxy"}
+    return {"fix": "domains", "problems": _on.problems(site, _exposure(site))}
 
 
 def _admin_routes(app):
@@ -839,8 +851,7 @@ def _admin_routes(app):
         why = online_refusal(site)
         if why:
             audit(site, "website_refused", "not put online: %s" % why)
-            fix = "proxy" if why.template in (S_NO_PROXY_SUPER, S_NO_PROXY) else "domains"
-            return say(409, why, fix=fix)
+            return say(409, why, **online_answer(site, why))
         site.enabled = True
         db.session.commit()
         ok, said = reconcile_proxy(site.remote)
@@ -850,11 +861,26 @@ def _admin_routes(app):
             reconcile_proxy(site.remote)
         unchecked = [d.domain for d in site.domains if d.dns_state not in ("matching", "cdn")]
         said = said or "The website is online."
-        left = _unserved(site) if ok else []
+        from panel.services import website_online as _on
+        left = _on.problems(site, _exposure(site)) if ok else []
         if left:
-            said = i18n.Sentences(said, i18n.Sentence(S_ONLINE_PART, domains=", ".join(left)))
+            said = i18n.Sentences(said, _on.sentence(_on.S_SOME, left, current_user.is_superadmin))
         return acted(site, "website_enable", ok, said,
                      "put online" + (" with DNS not matching for %s" % ", ".join(unchecked) if unchecked else ""))
+
+    @app.route("/websites/<int:site_id>/enable/check", methods=["POST"])
+    @login_required
+    def website_enable_check(site_id):
+        # Put it online's question before its password check: whether it would go ahead now (its domains checked
+        # as they are), so a refusal is said before anyone types a password for nothing, and whether the password
+        # will be asked (step_up). It puts nothing online; the enable route asks everything again.
+        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
+        from panel.routes import websites_domains
+        websites_domains.check_all(site)
+        why = online_refusal(site)
+        if why:
+            return say(409, why, **online_answer(site, why))
+        return jsonify(online_ready())
 
     @app.route("/websites/<int:site_id>/disable", methods=["POST"])
     @login_required
@@ -946,13 +972,15 @@ def _delete(site):
         site.state, site.state_reason = "failed", i18n.tr(said)[:200]
         db.session.commit()
         return acted(site, "website_delete", False, said)
-    sid = site.id
+    sid, domains = site.id, [d.domain for d in site.domains or []]
     PLAIN.pop(sid, None)
     audit(site, "website_delete", "removed website %s, its databases and its account" % name)
     db.session.delete(site)
     db.session.commit()
+    from panel.routes import websites_dns, websites_domains
+    websites_domains.release_heirs(remote, domains)
     forget_status(sid)
-    return done(True, "Website removed.")
+    return done(True, i18n.Sentences("Website removed.", websites_dns.after_removal(sid, domains)))
 
 
 def _bad_limit(key, low, high):
@@ -1058,13 +1086,13 @@ def _settings(site, form):
 def register(app):
     """The Websites routes: these, and the sibling modules'."""
     from panel.routes import (databases_sites, websites_app_admin, websites_apps, websites_backups, websites_customers,
-                              websites_domains, websites_files, websites_guard, websites_proxy, websites_settings,
-                              websites_view)
+                              websites_dns, websites_domains, websites_files, websites_guard, websites_proxy,
+                              websites_settings, websites_view)
     app.jinja_env.globals["websites_nav"] = websites_view.nav_url
     _list_routes(app)
     _add_route(app)
     _run_routes(app)
     _admin_routes(app)
     for mod in (websites_domains, websites_files, websites_backups, websites_settings, websites_apps,
-                websites_customers, websites_proxy, websites_guard, databases_sites, websites_app_admin):
+                websites_customers, websites_proxy, websites_guard, databases_sites, websites_app_admin, websites_dns):
         mod.register(app)

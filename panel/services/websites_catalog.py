@@ -49,9 +49,11 @@ _CADDY_URL = "https://github.com/caddyserver/caddy/releases/download/v{v}/caddy_
 # (version, plugin, theme and translation checks, checksums, Site Health's PHP check), downloads.wordpress.org
 # (core, plugin, theme and translation packages, and their .sig signatures beside them), downloads.w.org (the
 # package host of the version check's background "autoupdate" offer) and developer.wordpress.org (where
-# https://api.wordpress.org itself redirects: Site Health's "Could not reach WordPress.org" test follows it).
+# https://api.wordpress.org itself redirects: Site Health's "Could not reach WordPress.org" test follows it). The other
+# apps' own update hosts (websites.APP_EGRESS_HOSTS says which request reaches which): mybb.com, version.phpbb.com
+# and updates.drupal.org.
 EGRESS_HOSTS = ("api.wordpress.org", "developer.wordpress.org", "downloads.w.org", "downloads.wordpress.org",
-                "registry.npmjs.org")
+                "registry.npmjs.org", "mybb.com", "version.phpbb.com", "updates.drupal.org")
 SITE_KEYS = ("caddy", "caddy_cache", "static", "php", "wordpress", "wpcli", "tunnel", "object_cache", "runtimes",
              "presets", "origin_pull", "recipes")
 # Optional: what the pages call each CDN preset and, for a CDN with its own origin certificates, their name and its

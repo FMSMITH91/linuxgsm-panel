@@ -21,4 +21,6 @@ LABEL org.opencontainers.image.title="WordPress for linuxgsm-panel websites"
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && { test -s /etc/ssl/certs/ca-certificates.crt \
+        || { echo "the CA bundle the panel's php.ini names (openssl.cafile) is missing" >&2; exit 1; }; }

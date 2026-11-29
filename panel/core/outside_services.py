@@ -24,6 +24,7 @@ PUBLIC_IP = "outside_public_ip"
 DBIP = "outside_dbip"
 WEBSITE_ALLOW_URL = "outside_website_allow_url"
 GAME_UPDATE_CHECK = "outside_game_update_check"
+CLOUDFLARE_DNS = "outside_cloudflare_dns"
 # The breached-password check (Have I Been Pwned's range API) keeps the key it was built with.
 BREACH_CHECK = "breach_check_online"
 
@@ -69,6 +70,9 @@ SERVICES = (
      "note": "Off: the panel no longer runs LinuxGSM's check-update by itself, so the nightly window updates no game; "
              "Check games now and the server page's check-update still ask when you press them.",
      "owasp": "OWASP recommends on."},
+    {"key": CLOUDFLARE_DNS, "label": "Cloudflare DNS (api.cloudflare.com)",
+     "note": "Only once Cloudflare is connected on the Websites page: the panel reads your zones' records and creates or "
+             "deletes the ones you confirm. Off: nothing is sent to Cloudflare; create DNS records by hand."},
 )
 KEYS = tuple(s["key"] for s in SERVICES)
 

@@ -71,6 +71,10 @@ so). The panel then:
    failing is undone like any other failed step;
 5. turns HTTPS on and shows **Open the site** and **Open the admin page** (the app's own admin address).
 
+The app's settings file (with its database password) is made read-only once it is installed, so a hole in the
+app cannot rewrite it. MyBB's own System Health page then says `inc/config.php` is not writable and asks for
+CHMOD 777; that is the panel's doing, and the site's Overview says so: leave it read-only.
+
 Every app needs a database server on the host. When it has none, the dialog says so before anything is made,
 with **Set up databases** for a superadmin (MariaDB, reached from this machine only, the same setup as the
 Databases tab of a game server). The dialog follows the setup and makes **Create** available once the server is
@@ -336,7 +340,8 @@ proxy is updated at once and the site answers on it; nothing has to be taken off
 who owns the name: a CDN's addresses serve millions of other domains, and a wildcard record points every
 subdomain at the host. So before the web proxy serves a domain, the panel asks for a TXT record that only the
 domain's owner can create: its name is `_lgsm-verify.` followed by the domain, its value is the website's own
-code, and the domain's line on the Domains tab says both exactly. Press **Check again** once it is in place
+code, and the domain's line on the Domains tab shows both in a box, each with a **Copy** button (copy them
+rather than selecting by hand, which can drop a character). Press **Check again** once it is in place
 (the panel asks the host's own resolver; it never contacts the domain). The record is needed whenever the
 domain is not an exact A/AAAA match of the host's addresses (behind a CDN, or in Tunnel mode), and always on
 a customer's website. A domain of one of your own websites whose A/AAAA records point straight at the host
@@ -347,17 +352,38 @@ served before the update keep being served; their line says the record will be a
 ever added again. (OWASP Subdomain Takeover Prevention Cheat Sheet, "Use Domain Verification Where
 Available".)
 
-**Put online** checks every domain's DNS again first. A website goes online only when at least one of its
-domains would be served. If none would be (none points here or goes through Cloudflare yet), it refuses
-and names each domain with its DNS state, with a link to the Domains tab, so a site is never shown online
-while it answers on nothing. It also refuses, in words, while the web proxy is not installed on the
+One record covers one owner. A website in a folder of a domain (example.org/forums), or at the root beside a
+folder, needs no record of its own when another website of the same owner on the host already shows that
+domain is theirs (by its record, by pointing straight at the host, as a domain served before the update, or
+by a superadmin's override): both your own websites (in no customer group), or both websites of the same
+customer group. The domain's line names the website it is shown by. If that website's domain is removed,
+the website is deleted or it changes owner, the folder is not served any more and its line asks for its own
+record. A website of another owner (another customer, or a customer's website on your domain) always needs
+its own record.
+
+**Put online** checks every domain's DNS and ownership record again first, before it asks for your
+password, so a site that cannot go online yet says why without a password typed for nothing. A website
+goes online only when at least one of its addresses would be served. If none would be, it refuses and says,
+address by address, what stops each one: its DNS (points somewhere else, which includes a CDN whose
+networks the panel does not know; no A or AAAA record; a private address; not checked yet), or the TXT
+record it still needs, with the record's exact name and value and a **Copy** button for each, and a link
+to the Domains tab. A superadmin is also reminded of **Serve without the record**. A site is never shown
+online while it answers on nothing. It also refuses, in words, while the web proxy is not installed on the
 host: a superadmin gets a link to install it, anyone else is told to ask one. A new site starts offline:
 when an app install finishes, the dialog's main button is **Put it online** (for an administrator of the
-site, who can also tick **Put it online when it is installed** before Create), and the site's Overview
-says it is offline with the same button. When some of its domains are served
-and others are not yet, the answer says which ones it does not answer on. On a host in Tunnel mode
-there is no DNS rule: every domain of the site is served through the tunnel (the web proxy must still
-be installed).
+site, who can also tick **Put it online when it is installed** before Create, which asks for the password
+then, if it will be needed, not when the install finishes), and the site's Overview says it is offline
+with the same button. Under the button the dialog says at once what would stop it, or that it will ask for
+your password first. When some of its addresses are served and others are not yet, the answer says what
+stops each of the others. On a host in Tunnel mode there is no DNS rule: every domain of the site shown to
+be its own is served through the tunnel (the web proxy must still be installed).
+
+While a website is being set up, the dialog (and the site's Overview) shows each step: the one running
+says **Running** with a spinner, how long it has run since its last progress, and what it is doing or
+waiting on (the site image being built, the database server, the app's installer); steps not reached yet
+say **Not started yet**. A step with no progress for 10 minutes says so and what to check (the host's
+free memory and disk for an image build, the database server for a database step). Nothing is stopped
+by that note: the step still ends on its own when it fails.
 
 Certificates come from Let's Encrypt automatically, for the domains you added and no others.
 Let's Encrypt sees your domain names, the host's address and, if you set one, the contact email. A
@@ -510,6 +536,53 @@ networks**. Cloudflare's "Flexible" mode sends visitors' traffic to the host une
 (strict). (OWASP Transport Layer Security Cheat Sheet: "Use an Appropriate Certification Authority for
 the Application's User Base", "Use Correct Domain Names".)
 
+#### Cloudflare DNS from the panel
+
+A superadmin can connect Cloudflare (Websites page → **Cloudflare DNS**) so the panel creates the DNS
+records itself instead of you copying them by hand:
+
+- **The A and AAAA records** that point a domain at its host: a domain's line on the Domains tab has
+  **Create the DNS record in Cloudflare**. It shows the records first (proxied, the orange cloud, by
+  default) and creates them only when you press Create.
+- **The ownership TXT record** (`_lgsm-verify.<domain>`): **Create the TXT record in Cloudflare** creates it
+  and checks the domain at once. Once the domain is proven, the panel deletes the record it made, and the
+  domain's line says so. A domain proven by a record you made yourself says you can delete it now; it is
+  only needed again if the domain is added again.
+- **Removing** a domain or a website offers (ticked) to delete the records the panel made for it. An
+  address record another website still uses (a folder of the same domain) is kept and named. Records left
+  behind are listed on the Cloudflare DNS card, each with Delete.
+- The Domains tab shows what Cloudflare has for each domain (type, content, proxied, and whether the panel
+  made it), with a warning when none of it points at the host.
+
+The panel never edits a record. A record already at the name that points somewhere else is listed as
+**in the way**, and nothing is created until you tick it to delete it (the password is asked again for
+that). Customers never see any of this: their domains still prove themselves with the TXT record, made by
+whoever runs their DNS.
+
+**The token.** Only an API token limited to your zones' DNS is accepted; the Global API Key is refused
+before anything is sent. To create one: in Cloudflare open My Profile → API Tokens → Create Token, use
+the **Edit zone DNS** template, and under Zone Resources choose Include → Specific zone → your domain (a
+line per domain, never All zones). Optionally limit it to the host's address (Client IP Address
+Filtering) and give it an end date. The panel checks it with Cloudflare, lists the zones it reaches, notes
+when it can do more than DNS, and keeps it encrypted with the panel's key ring. It is never shown again:
+the card offers Replace and Disconnect only, both asking for the password again and both audited without
+the token. After Disconnect, delete the token in Cloudflare too. (OWASP Secrets Management Cheat Sheet:
+"2.3 Access Control", "2.6 Auditing", "2.7.1 Creation", "2.7.2 Rotation", "2.7.3 Revocation", "7.1
+Encryption Types to Use".)
+
+**Requests.** Only to `https://api.cloudflare.com/client/v4`, with certificate checking, no redirect
+followed, a 10-second timeout per read and a 30-second deadline per answer. A 429 (Cloudflare's limit is
+1,200 requests per five minutes) stops every call until the time Cloudflare names; a read or a delete that
+got no answer or a 5xx is tried twice more, a create never. Settings → Outside services →
+*Cloudflare DNS* off sends nothing. The endpoints used, from Cloudflare's API reference (read
+2026-11-29): `GET /user/tokens/verify` (an account-owned token: `GET /accounts/{id}/tokens/verify`),
+`GET /user/tokens/{id}` (only to note extra permissions, when the token may read itself), `GET /zones`,
+`GET /zones/{zone}/dns_records?name.exact=`, `POST /zones/{zone}/dns_records` (TTL automatic) and
+`DELETE /zones/{zone}/dns_records/{id}`.
+
+The provider code is a small interface (`panel/services/dns_providers`): list zones, list, create and
+delete records. Cloudflare is the first; another DNS provider can be added beside it.
+
 ## Files
 
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
@@ -529,13 +602,19 @@ PHP sites and the PHP apps have a **PHP** tab:
   end of its support it leaves the catalog: a site still on it keeps it selected, marked "end of support", with a
   note to choose a newer one. Only an administrator of the site can change the version; others see it read-only.
 - The common `php.ini` values: `memory_limit`, `upload_max_filesize`, `post_max_size`,
-  `max_execution_time`, `max_input_time`, `max_input_vars`, `date.timezone` and `display_errors`. OWASP's
-  figure is shown beside each one it has a figure for; a value above it shows a note and is saved
-  anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
+  `max_execution_time`, `max_input_time`, `max_input_vars`, `date.timezone`, `display_errors` and
+  `allow_url_fopen`. OWASP's figure is shown beside each one it has a figure for; a value above it shows a note and
+  is saved anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
+- `allow_url_fopen` is Off by default, as OWASP recommends (it keeps a file inclusion from easily becoming a remote
+  one). Turn it on for an app that reads web addresses as files: MyBB's **File Verification** needs it. A note says
+  so while it is on; `allow_url_include` stays Off whatever you choose.
 - **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
   extension, prepending or appending a file, and the settings the panel manages are refused.
-- Always added after your settings, and cannot be removed: `expose_php = Off` and
-  `allow_url_include = Off`.
+- Always added after your settings, and cannot be removed: `expose_php = Off`,
+  `allow_url_include = Off`, and `openssl.cafile` and `curl.cainfo` naming the image's trusted certificate
+  authorities (`/etc/ssl/certs/ca-certificates.crt`). PHP then checks the certificate of every server a site's
+  code connects to; an app that asks PHP for that list and finds none (MyBB does) turned the check off and accepted
+  any certificate.
 - **Effective values**: what PHP inside the container really uses.
 
 Saving restarts the site's PHP gracefully.
@@ -593,14 +672,28 @@ left as it was.
 ## No outbound access, by default
 
 A site's container reaches its own database and nothing else: it cannot call out to the internet or
-reach the host's other services. This keeps a compromised site from attacking anything else. WordPress
-is the one exception: it may reach WordPress's own update servers, so its security updates work. It goes
-through a small proxy that connects only to those servers on port 443, trying each of their checked addresses
-in turn; when it refuses or cannot connect, its journal (the site account's `lgsm-site-egress` unit) says
-which host and why, and nothing more. An
+reach the host's other services. This keeps a compromised site from attacking anything else. The one-click
+apps are the exception: each may reach its own project's update servers, so its update checks work:
+
+| App | Hosts | What reaches them |
+|---|---|---|
+| WordPress | api.wordpress.org, downloads.wordpress.org, downloads.w.org, developer.wordpress.org | updates, Site Health |
+| MyBB | mybb.com | the version check, File Verification (needs `allow_url_fopen` on) |
+| phpBB | version.phpbb.com | the version check (asked over plain HTTP: the proxy fetches it over HTTPS) |
+| Drupal | updates.drupal.org | Update Status, when you turn that module on |
+
+Simple Machines Forum has no list: its admin centre checks that it connected straight to its own server and throws
+away any answer that came through a proxy, so its version and news boxes stay empty unless a superadmin gives the
+site full outbound. The site's own Update (the panel's) keeps SMF current either way.
+
+It goes through a small proxy that connects only to those servers on port 443, trying each of their checked
+addresses in turn, and answers name lookups for those servers only; every other name and host is refused. When it
+refuses or cannot connect, its journal (the site account's `lgsm-site-egress` unit) says which host and why, and
+nothing more. A plain PHP site has no proxy. Downloads of plugins, themes and extensions from other hosts (a
+forum's extension catalogue, for one) are refused: upload them through Files. An
 administrator can give one site full internet access on its Settings tab, with a warning; saving the switch
-installs the site again, and WordPress then connects directly instead of through the proxy. Even then it
-never reaches the host's other services. Plugins and themes for other apps are uploaded through Files.
+installs the site again, and the app then connects directly instead of through the proxy. Even then it
+never reaches the host's other services.
 
 WordPress also calls its own address (Site Health's REST API and loopback tests, the editor's checks). Inside
 the container that address leads nowhere, so the panel writes a small must-use plugin,

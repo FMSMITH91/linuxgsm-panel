@@ -2103,7 +2103,7 @@ _r16d_wrap_ts_handles()
 # part272 (the BlueMap add-on) drives part12's app with Mojang's answers as fixtures, bash with a stand-in curl, and
 # part257's node harness over server_addons.js; imports part01, 12 and 257.
 # part273 (the Add-ons tab's B3 players section: statements, routes, page) drives part12's app and node; imports
-# part01, 05, 12, 47, 221 and 261.
+# part01, 05, 12, 47, 221 and 261. part341 (the panel Update now link asks once, up to date is no error): 01, 12.
 # part278 (B3's service interface: check, reload, health, control socket, events alerts) drives part12's app, bash
 # with stand-in podman/systemctl, a Unix socket and node; imports part01, 05, 12, 47, 221, 257 and 273.
 # part279 (an add-on's web page through the panel) drives part12's app with a scripted tunnel, socketpairs, a loopback
@@ -2145,7 +2145,8 @@ _r16d_wrap_ts_handles()
 # part323 (game updates on the Updates page) imports part01, 12, 301 and 322. part324 (fixes a host's proof asked for) imports part01, 12, 301 and 322.
 # part325 (the part clock, shard weights, test impact selection, CI's use of it) imports part01, 06. part326: 01, 12. part327: 01, 29.
 # part328 (Updates rows): 01, 12, 301, 322. part329: 01, 12, 301. part330: 01, 12, 208, 301. part333: 01, 12. part334: 01, 12, 47.
-# part335: 01, 12. part336: 01, 12. part337: 01, 12.
+# part335: 01, 12. part336: 01, 12. part337: 01, 12. part338 (folder sites on a proven domain, honest refusals, install steps): 01, 12, 301. part339: 01, 12.
+# part340 (PHP verifies TLS, allow_url_fopen switch, each app's own update hosts): 01, 12, 301.
 _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", "part08", "part09", "part10", "part11", "part12", "part13", "part14", "part16",
     "part17", "part18", "part19", "part20", "part21", "part22", "part23", "part24", "part25", "part26", "part27", "part28", "part29", "part30", "part31",
     "part32", "part33", "part34", "part35", "part36", "part37", "part38", "part39", "part40", "part41", "part42", "part43", "part44", "part47", "part49",
@@ -2169,7 +2170,7 @@ _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", 
     "part298", "part299", "part300", "part301", "part302", "part305", "part306", "part294", "part297", "part296", "part295", "part303", "part307", "part308",
     "part309", "part310", "part311", "part317", "part313", "part314", "part315", "part316", "part318", "part319", "part320", "part321", "part322", "part323",
     "part324", "part325", "part326", "part327", "part328", "part329", "part330", "part331", "part332", "part333", "part334", "part335", "part336", "part337",
-    "part15")
+    "part338", "part339", "part340", "part341", "part15")
 
 
 # ── what each part leaves in the eventlet hub ────────────────────────────────────────────────────

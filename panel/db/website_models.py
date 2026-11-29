@@ -396,6 +396,42 @@ class WebsiteProxy(db.Model):
         return list(json.loads(self.allow_url_nets or "[]"))
 
 
+class WebsiteDnsRecord(db.Model):
+    """A DNS record the panel created at a DNS provider (services/dns_control), so it deletes only its own.
+
+    `record_ref` and `zone_ref` are the provider's ids (Cloudflare: 32 hexadecimal characters); `purpose` is
+    'address' (an A/AAAA record pointing a domain at its host) or 'ownership' (the _lgsm-verify TXT record).
+    website_id is a plain column, not a foreign key: the row outlives its site, so a record left behind when a site
+    or domain was removed is still listed and can be deleted later. `removed_at` is set once the panel deleted the
+    record (an ownership record after its domain was proven, so the Domains tab says so).
+    """
+
+    __tablename__ = "website_dns_record"
+    id = db.Column(db.Integer, primary_key=True)
+    website_id = db.Column(db.Integer, nullable=True, index=True)
+    domain = db.Column(db.String(253), nullable=False, default="")
+    provider = db.Column(db.String(16), nullable=False, default="cloudflare")
+    zone_ref = db.Column(db.String(64), nullable=False, default="")
+    zone_name = db.Column(db.String(253), nullable=False, default="")
+    record_ref = db.Column(db.String(64), nullable=False, default="")
+    name = db.Column(db.String(255), nullable=False, default="")
+    rtype = db.Column(db.String(8), nullable=False, default="A")
+    content = db.Column(db.String(300), nullable=False, default="")
+    proxied = db.Column(db.Boolean, nullable=False, default=False)
+    purpose = db.Column(db.String(12), nullable=False, default="address")
+    created_at = db.Column(db.DateTime, default=utcnow)
+    created_by = db.Column(db.String(80), default="")
+    removed_at = db.Column(db.DateTime, nullable=True)
+
+    @validates("purpose")
+    def _v_purpose(self, key, value):
+        return _website_choice(key, value, ("address", "ownership"))
+
+    @validates("rtype")
+    def _v_rtype(self, key, value):
+        return _website_choice(key, value, ("A", "AAAA", "TXT"))
+
+
 # ── data migration 5 (models._DATA_MIGRATIONS) ─────────────────────────────────────────────────────
 def _most_held(doms):
     """The chain most of `doms` hold (the first such domain's on a tie)."""

@@ -2848,6 +2848,11 @@ def panel_update_cached():
     return _update_cache["data"]
 
 
+# panel_self_update's answer when nothing is waiting: the Update button reads it as the card's "You're up to date"
+# state (api_panel_update's up_to_date), not as a failure.
+PANEL_UP_TO_DATE = "The panel is already up to date."
+
+
 def panel_self_update():
     """Update the panel with the SAME safety as the SSH installer.
 
@@ -2901,7 +2906,7 @@ def panel_self_update():
     # tip — which install.sh fetches AFTER this check, so it could be a commit that landed a moment
     # ago and was never verified at all. update_available is true exactly when an install is allowed.
     if not st.get("update_available"):
-        return False, (st.get("message") or "The panel is already up to date.")
+        return False, (st.get("message") or PANEL_UP_TO_DATE)
     target_ref = (st.get("target_sha") or "").strip()
     if not re.fullmatch(r"[0-9a-fA-F]{7,40}", target_ref):
         return False, "Couldn't tell which commit to update to, so the update wasn't started."

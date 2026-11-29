@@ -411,13 +411,26 @@ function _r21cLogNote(el, key){
     if (fallback) { show('overview'); }
   }
   openHash(true);
-  // The Updates page's Update now (routes/updates.py) lands here with ?update=os or ?update=panel: the card's own
-  // confirmation opens, once every script of the page has loaded (doPanelUpdate is remote_manage_host.js's).
-  window.addEventListener('load', function(){
-    var want = new URLSearchParams(location.search).get('update');
+  // The ?update= of this page's address, removed from it at once (the other parameters and the #tab kept). Left in
+  // place, every later load of that address asked again: the reload after the panel's restart, a refresh, Back.
+  function rmTakeUpdateParam(){
+    var params = new URLSearchParams(location.search), want = params.get('update');
+    if (want === null) return null;
+    params.delete('update');
+    var rest = params.toString();
+    try { history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } catch(e){}
+    return want;
+  }
+  // A link's request to update, taken once. ?update=panel asks offerPanelUpdate (remote_manage_host.js), which opens
+  // the confirmation only while the update check still offers one; ?update=os opens Install updates.
+  function rmUpdateFromLink(){
+    var want = rmTakeUpdateParam();
     if (want === 'os' && typeof window.runUpdates === 'function') window.runUpdates();
-    else if (want === 'panel' && typeof window.doPanelUpdate === 'function') window.doPanelUpdate();
-  });
+    else if (want === 'panel' && typeof window.offerPanelUpdate === 'function') window.offerPanelUpdate();
+  }
+  // The Updates page's Update now (routes/updates.py) lands here with ?update=os or ?update=panel: the card's own
+  // confirmation opens, once every script of the page has loaded (see rmUpdateFromLink).
+  window.addEventListener('load', rmUpdateFromLink);
   // Following a #card link while ALREADY on this page changes the hash without reloading, so the
   // banner's link would otherwise do nothing for the host you happen to be looking at.
   window.addEventListener('hashchange', function(){ openHash(false); });

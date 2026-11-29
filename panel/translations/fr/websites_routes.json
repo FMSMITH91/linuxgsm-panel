@@ -36,7 +36,6 @@
   "{field} must be a whole number from {low} to {high}.": "{field} doit être un nombre entier de {low} à {high}.",
   "Website removed.": "Site web supprimé.",
   "Add a domain to this website before putting it online.": "Ajoutez un domaine à ce site web avant de le mettre en ligne.",
-  "A domain of this website does not point at its host yet. Check its DNS on the Domains tab, then try again.": "Un domaine de ce site web ne pointe pas encore vers son hôte. Vérifiez son DNS dans l'onglet Domaines, puis réessayez.",
   "Choose what kind of website it is.": "Choisissez le type de site web.",
   "Website added. It is being set up.": "Site web ajouté. Il est en cours de configuration.",
   "This website does not run PHP.": "Ce site web n'exécute pas PHP.",

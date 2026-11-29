@@ -186,10 +186,10 @@ def _s1_refused(st):
        "that is not one, an email that is not one",
        refused, {k: (400, False, 0) for k in ("short", "long", "login", "email")})
     r, got, host = _reset330(st, "WPADMIN_NO_SUCH\nSITE_STEP_FAILED\n", {"user": "mallory"})
-    eq("reset admin password (WordPress: not an administrator): refused with that reason, no password sent back, "
-       "audited as not done",
+    eq("reset admin password (WordPress: not an administrator): refused with that reason as the request's fault "
+       "(400, not a host's 502), no password sent back, audited as not done",
        (r.status_code, got.get("success"), "password" in got, "not an administrator" in (got.get("message") or ""),
-        _audits330(st.wp)[-1][2]), (502, False, False, True, False))
+        _audits330(st.wp)[-1][2]), (400, False, False, True, False))
     r, got, host = _reset330(st, "WPADMIN_EMAIL_TAKEN\nSITE_STEP_FAILED\n", {"user": "alice", "email": _ADDR330})
     eq("reset admin password (WordPress: the email belongs to another account): refused with that reason",
        (got.get("success"), "already has that email" in (got.get("message") or "")), (False, True))

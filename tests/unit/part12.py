@@ -1121,7 +1121,7 @@ try:
     _p9_patch(_p9_so, "panel_self_update", _hl_rec("panel_self_update", (False, "not a git checkout")))
     _d = _p9_json(_A.post("/api/panel/update"))
     check("panel self-update: the outcome is returned as-is and audited with its success flag",
-          _d == {"success": False, "message": "not a git checkout"}
+          _d == {"success": False, "message": "not a git checkout", "up_to_date": False}
           and _p9_audit("panel_self_update").success is False, repr(_d))
     _hl_calls.clear()
     _p9_patch(_p9_so, "panel_switch_branch", _hl_rec("panel_switch_branch", (True, "on dev")))

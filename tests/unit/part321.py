@@ -126,6 +126,16 @@ def _apt_loop321(body):
     return "\n".join(lines[start:end + 1]) + "\n" if end is not None else ""
 
 
+def _s1_retries(code):
+    """The apt step's update and install both retry each download."""
+    apt = [ln for ln in code if "apt-get update" in ln or "apt-get install" in ln]
+    retry = next((ln.split("=", 1)[1].strip('"') for ln in code if ln.strip().startswith("APT_RETRY=")), "")
+    eq("CI (the apt step): its update and install both pass APT_RETRY, which retries each download 5 times with a "
+       "30 s timeout (a 503 from the Ubuntu security archive failed the leg twice in a row on 2026-11-29)",
+       (len(apt), all("$APT_RETRY" in ln for ln in apt), "Acquire::Retries=5" in retry, "Timeout=30" in retry),
+       (2, True, True, True))
+
+
 def _s1_ci():
     body = _apt_body321()
     code = [ln for ln in body.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
@@ -133,6 +143,7 @@ def _s1_ci():
     loop_at = next((i for i, ln in enumerate(code) if ln.startswith("for src in /etc/apt/sources.list.d/")), -1)
     eq("CI (ci.yml, the unit legs' apt step): a loop over apt's source files runs BEFORE `apt-get update`",
        (loop_at >= 0, upd >= 0, 0 <= loop_at < upd), (True, True, True))
+    _s1_retries(code)
     d = _tf321.mkdtemp(prefix="lgsm-unit-p321-apt-")
     try:
         src, aside = os.path.join(d, "sources.list.d"), os.path.join(d, "aside")
@@ -353,7 +364,7 @@ def _s4_plugin():
     eq("Site Health (the file the plugin reads): one of the files the panel writes for a site, and a new files "
        "revision so installed WordPress sites are offered Update for the new plugin",
        (_ws321.PAGE_CACHE_FILE in _ws321.FILE_NAMES, _ws321.PAGE_CACHE_FILE, _ws321.SITE_FILES_REV),
-       (True, "site/conf/panel/page-cache", "files-10"))
+       (True, "site/conf/panel/page-cache", "files-11"))
 
 
 # ── 5. One certificate per site ────────────────────────────────────────────────────────────────────

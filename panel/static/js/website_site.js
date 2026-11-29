@@ -148,6 +148,9 @@
     var sw = WS.el('ws-ov-software');
     if (sw) sw.title = img.name ? [img.name, img.version].filter(Boolean).join(' ') : '';
     setText('ws-ov-backup', backupText(s.last_backup));
+    // An app whose own health page warns about the settings file the panel keeps read-only says why, once.
+    setText('ws-ov-config-note', s.config_note || '');
+    WS.show('ws-ov-config-note', !!s.config_note);
     renderUpdate(img);
     renderUsage(u, s.limits || {}, why);
   }
@@ -228,7 +231,11 @@
     if (dm.shared_note) li.appendChild(WS.raw('div', 'small text-warning text-break', dm.shared_note));
     // Ownership (services/website_ownership): the TXT record to create before it is served, or how it was shown.
     if (dm.owner_note) li.appendChild(WS.raw('div', 'small text-break ' + (dm.owner_proof ? 'text-secondary' : 'text-warning'), dm.owner_note));
+    // The record still needed, each part with a Copy button (WS.recordBox): never only inside the sentence above.
+    if (dm.owner_record) WS.recordBox(li, dm.owner_record.name, dm.owner_record.value);
     domainNotes(li, dm);
+    // What Cloudflare has for it, and its Create buttons (js/website_dns.js; a superadmin with Cloudflare connected).
+    if (WS.dnsRow) WS.dnsRow(li, dm);
     if (WS.can.manage) li.appendChild(domainButtons(dm));
     return li;
   }
@@ -434,13 +441,18 @@
     });
   };
   window.wsDomain = function (verb, domainId) {
+    // Removing: the records the panel made in Cloudflare for it can go too (a box ticked by default, js/website_dns.js).
+    var dm = ((st.d && st.d.domains) || []).filter(function (x) { return Number(x.id) === Number(domainId); })[0];
+    var box = verb === 'remove' && dm && WS.dnsRemoveBox ? WS.dnsRemoveBox([dm.domain]) : null;
     var go = function () {
       WS.say('wd-msg', WS.T('Working…'));
-      WS.post(WS.R.act(ID, 'domains/' + verb), {id: domainId}).then(function (d) { if (WS.done(d, 'wd-msg')) WS.reload(); });
+      var body = {id: domainId};
+      if (box && box.on()) body.dns_delete = true;
+      WS.post(WS.R.act(ID, 'domains/' + verb), body).then(function (d) { if (WS.done(d, 'wd-msg')) WS.reload(); });
     };
     if (verb !== 'remove') { go(); return; }
     window.confirmDialog({title: WS.T('Remove this domain?'), icon: 'x-circle', confirmClass: 'btn-danger', confirmLabel: WS.T('Remove'),
-      bodyText: WS.T('The site stops answering on it and its certificate is no longer renewed.'), onConfirm: go});
+      bodyText: WS.T('The site stops answering on it and its certificate is no longer renewed.'), bodyNode: box ? box.node : null, onConfirm: go});
   };
 
   // A superadmin serves a domain without its ownership record: the reason is asked, kept and shown beside it.
@@ -662,19 +674,25 @@
     if (siteDbs) return WS.T('Its files, backups and account are removed for good. Type the website name to confirm.');
     return WS.T('Its files, databases, backups and account are removed for good. A copy of each database is kept on the host for 30 days. Type the website name to confirm.');
   }
+  var siteDomains = [];
   window.wsDelete = function () {
+    var box = WS.dnsRemoveBox ? WS.dnsRemoveBox(siteDomains) : null;
     window.confirmDialog({title: WS.T('Delete this website?'), icon: 'trash', confirmClass: 'btn-danger', confirmLabel: WS.T('Delete website'),
-      bodyText: deleteText(),
+      bodyText: deleteText(), bodyNode: box ? box.node : null,
       requireText: F.name, requireLabel: WS.T('Website name'), onConfirm: function () {
         WS.stepUp(function () {
-          WS.post('/websites/' + ID + '/delete', {confirm: F.name}).then(function (d) {
+          WS.post('/websites/' + ID + '/delete', {confirm: F.name, dns_delete: !!(box && box.on())}).then(function (d) {
             if (WS.done(d, 'wset-msg')) location.href = WS.safePath(F.listUrl) || WS.url('/');
           });
         });
       }});
   };
   WS.loadBackups = loadBackups;
-  WS.onSite(function (d) { renderSettings(d.site || {}); siteDbs = Array.isArray(d.databases) ? d.databases : null; });
+  WS.onSite(function (d) {
+    renderSettings(d.site || {});
+    siteDbs = Array.isArray(d.databases) ? d.databases : null;
+    siteDomains = (d.domains || []).map(function (x) { return String(x.domain || ''); });
+  });
 })();
 
 // Start: the panel the address names, then the site's state.

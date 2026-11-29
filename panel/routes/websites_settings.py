@@ -32,6 +32,8 @@ from panel.services import websites_access as _wa
 PHP_KINDS = ("php", "wordpress", "phpbb")
 S_NOT_PHP = "This website does not run PHP."
 S_NOT_APP = "This website is not an app."
+S_PHP_FIELDS = '{names}: not part of this form. The PHP settings go under "settings".'
+PHP_BODY_KEYS = ("settings", "custom", "version", "csrf_token")
 S_RULES_MAX = 50
 S_PAGE_CACHE_WAITS = ("Saved. The page cache starts once this host's web proxy has it: a superadmin turns on \"Page cache "
                       "in the web proxy\" in the Websites security settings.")
@@ -146,7 +148,20 @@ def _php_routes(app):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         if site.kind not in PHP_KINDS:
             return _w.say(409, S_NOT_PHP)
-        return _php_save(site, _w.body())
+        form = _w.body()
+        extra = _php_extra(form)
+        return _w.say(400, i18n.Sentence(S_PHP_FIELDS, names=extra)) if extra else _php_save(site, form)
+
+
+def _php_extra(form):
+    """The PHP form's fields outside PHP_BODY_KEYS, named in one line ("" when none).
+
+    Any other field is refused (400) before anything is written: one sent at the top level ({"allow_url_fopen": true})
+    was answered "written and restarted" while it changed nothing. OWASP Input Validation Cheat Sheet, "Allowlist vs
+    Denylist" and "Validate Structured Data" (unknown JSON fields are rejected only when that is set explicitly): the
+    choice to refuse rather than drop them is the panel's, so a caller learns its field did nothing.
+    """
+    return ", ".join(sorted(str(k) for k in form if k not in PHP_BODY_KEYS))[:200]
 
 
 def _opcache_values(form, site):

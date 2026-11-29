@@ -28,7 +28,8 @@
   {% if customers_card|default(site_admin|default(false)) %}{% set ws_jump = ws_jump + [("wc-box", "Add a customer")] %}{% endif %}
   {% if current_user.is_superadmin %}
   {% set ws_jump = ws_jump + [("wp-card", "Web proxy & security settings"), ("wp-mode-box", "How visitors reach your sites"),
-                              ("wp-guard-box", "Blocked visitors"), ("wp-opts-box", "Security settings")] %}
+                              ("wp-guard-box", "Blocked visitors"), ("wp-opts-box", "Security settings"),
+                              ("wcf-card", "Cloudflare DNS")] %}
   {% endif %}
   {% if ws_jump|length > 1 %}{% from "_jump_to.html" import jump_to %}{{ jump_to(ws_jump) }}{% endif %}
   <p id="ws-ports" class="small mb-1 ws-ports" role="status" hidden></p>
@@ -37,7 +38,7 @@
     <p class="small text-secondary mb-0">Loading websites…</p>
   </div>
   {% if customers_card|default(site_admin|default(false)) %}{% include "_website_customer.html" %}{% endif %}
-  {% if current_user.is_superadmin %}{% include "_website_proxy.html" %}{% endif %}
+  {% if current_user.is_superadmin %}{% include "_website_proxy.html" %}{% include "_website_dns_provider.html" %}{% endif %}
 </div>
 {% if can_add|default(false) %}{% include "_website_add.html" %}{% endif %}
 {% endblock %}
@@ -45,5 +46,6 @@
 <script nonce="{{ csp_nonce }}" src="{{ asset_url('js/websites_common.js') }}"></script>
 {% if can_add|default(false) %}<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/secret_field.js') }}"></script>{% endif %}
 <script nonce="{{ csp_nonce }}" src="{{ asset_url('js/websites.js') }}"></script>
-{% if current_user.is_superadmin %}<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/websites_proxy.js') }}"></script>{% endif %}
+{% if current_user.is_superadmin %}<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/websites_proxy.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/websites_dns.js') }}"></script>{% endif %}
 {% endblock %}

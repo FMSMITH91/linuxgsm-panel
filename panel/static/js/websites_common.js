@@ -102,27 +102,74 @@
   }
   var FIXES = {domains: {label: 'Open the Domains tab', path: function (id) { return WS.R.page(id) + '?tab=domains'; }},
     proxy: {label: 'Install the web proxy', path: function () { return '/websites#wp-card'; }}};
-  // Put site `id` online (POST /websites/<id>/enable, administrators of the site; the server decides).
-  // Its answer is said in `msgId`; a refusal the Domains tab fixes (fix: "domains") gets a link there.
-  // `then(ok)` runs after the answer.
+  // A TXT record to create, in a monospace box: its name and its value each on a line of its own with a Copy button,
+  // never only inside a sentence (selecting a long value by hand can lose a character). Appended to `parent`.
+  window.wsCopyText = function (text) { if (window.copyText) window.copyText(String(text || ''), WS.T('Copied.')); };
+  WS.recordBox = function (parent, name, value) {
+    var box = WS.node('div', 'ws-record mt-1');
+    [[WS.T('Record name'), name], [WS.T('Value'), value]].forEach(function (f) {
+      var row = WS.node('div', 'd-flex flex-wrap gap-1 align-items-center');
+      row.appendChild(WS.node('span', 'text-secondary', f[0]));
+      row.appendChild(WS.raw('code', 'text-break', String(f[1] || '')));
+      row.appendChild(WS.button(WS.T('Copy'), 'clipboard', 'wsCopyText', [String(f[1] || '')]));
+      box.appendChild(row);
+    });
+    parent.appendChild(box);
+    return box;
+  };
+  // The records a refusal's problems still need (services/website_online), under its sentence.
+  function recordRows(m, problems) {
+    (problems || []).forEach(function (p) {
+      if (p && p.kind === 'record') WS.recordBox(m, p.record, p.value);
+    });
+  }
+  // A refusal to put a site online, said in `msgId`: its sentence, the records to copy, and a link to the one place
+  // that fixes it (the Domains tab, or with no web proxy the proxy card on the list).
+  WS.onlineRefused = function (d, msgId, id) {
+    WS.done(d, msgId);
+    var m = WS.el(msgId);
+    if (!m || !d) return;
+    recordRows(m, d.problems);
+    var fix = WS.pick(FIXES, d.fix, null);
+    if (fix && (d.fix !== 'proxy' || isSuper())) {
+      var a = WS.node('a', 'ms-1', WS.T(fix.label));
+      a.href = WS.url(fix.path(Number(id)));
+      m.appendChild(a);
+    }
+  };
+  // Whether site `id` could go online now (POST /websites/<id>/enable/check: its domains checked, nothing changed),
+  // asked BEFORE the password: a refusal is said at once, nobody types a password for nothing. then(ok, answer).
+  WS.onlineCheck = function (id, msgId, then) {
+    WS.say(msgId, WS.T('Checking its domains…'));
+    WS.post('/websites/' + Number(id) + '/enable/check', {}).then(function (c) {
+      return {c: c, ok: !!(c && c.success)};
+    }).then(function (r) {
+      if (!r.ok) { WS.onlineRefused(r.c, msgId, id); then(false, r.c); return; }
+      WS.say(msgId, '');
+      then(true, r.c);
+    }, function () {
+      // An answer that could not be read is said, never left as an unhandled rejection.
+      WS.say(msgId, WS.T('That did not work. Nothing was changed.'), 'err');
+      then(false, null);
+    });
+  };
+  // Put site `id` online (POST /websites/<id>/enable, administrators of the site; the server decides): the check
+  // first, then the password when it is needed, then the change. Its answer is said in `msgId`; a refusal the Domains
+  // tab fixes (fix: "domains") gets a link there. `then(ok)` runs after the answer.
   WS.putOnline = function (id, msgId, then) {
-    WS.stepUp(function () {
-      WS.say(msgId, WS.T('Putting it online…'));
-      WS.post('/websites/' + Number(id) + '/enable', {}).then(function (d) {
-        var ok = WS.done(d, msgId);
-        var m = WS.el(msgId);
-        // The one place that fixes the refusal: the Domains tab, or (no web proxy) the proxy card on the list.
-        var fix = !ok && d ? WS.pick(FIXES, d.fix, null) : null;
-        if (fix && m && (d.fix !== 'proxy' || isSuper())) {
-          var a = WS.node('a', 'ms-1', WS.T(fix.label));
-          a.href = WS.url(fix.path(Number(id)));
-          m.appendChild(a);
-        }
-        if (then) then(ok, d);
-      }).catch(function () {
-        // A failure in the answer's handling is said, never left as an unhandled rejection.
-        WS.say(msgId, WS.T('That did not work. Nothing was changed.'), 'err');
-        if (then) then(false, null);
+    WS.onlineCheck(id, msgId, function (ready, c) {
+      if (!ready) { if (then) then(false, c); return; }
+      WS.stepUp(function () {
+        WS.say(msgId, WS.T('Putting it online…'));
+        WS.post('/websites/' + Number(id) + '/enable', {}).then(function (d) {
+          var ok = !!(d && d.success);
+          if (ok) WS.done(d, msgId); else WS.onlineRefused(d, msgId, id);
+          if (then) then(ok, d);
+        }).catch(function () {
+          // A failure in the answer's handling is said, never left as an unhandled rejection.
+          WS.say(msgId, WS.T('That did not work. Nothing was changed.'), 'err');
+          if (then) then(false, null);
+        });
       });
     });
   };
@@ -162,7 +209,8 @@
   var STEP_ICON = {done: 'check-circle-fill text-success', running: 'arrow-repeat ws-spin', failed: 'x-circle-fill text-danger',
     undone: 'arrow-counterclockwise text-secondary', left: 'exclamation-triangle-fill text-warning', pending: 'circle text-secondary'};
   // left: a step whose undo failed after the install failed (it is still in place; deleting the site tries again).
-  var STEP_WORD = {done: 'Done', running: 'Working…', failed: 'Failed', undone: 'Undone', left: 'Not undone', pending: 'Waiting'};
+  // pending: not started yet (it was "Waiting", read as a step stuck on something); one that does wait says on what.
+  var STEP_WORD = {done: 'Done', running: 'Running', failed: 'Failed', undone: 'Undone', left: 'Not undone', pending: 'Not started yet'};
   // The recipe engine's step types (and the setup of a plain site), in plain words; a step the page
   // does not know shows the label the server sent.
   var STEP_LABEL = {account: 'Create the site account', database: 'Create the database',
@@ -170,6 +218,20 @@
     installer: 'Run the app installer', 'web-installer': 'Run the app installer', permissions: 'Set file permissions',
     harden: 'Remove the app installer', https: 'Turn on HTTPS',
     image: 'Build or download the site image (a few minutes on a small host)'};
+  // How long a step has run: "45 s", "3 min 05 s" ('' for no number).
+  WS.elapsed = function (n) {
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '';
+    var m = Math.floor(n / 60), sec = Math.floor(n % 60);
+    return m ? WS.TF('{m} min {s} s', {m: String(m), s: (sec < 10 ? '0' : '') + sec}) : WS.TF('{s} s', {s: String(sec)});
+  };
+  // The running step's time since its last progress, what it waits on, and (no progress for a while) what to check
+  // (services/website_progress).
+  function stepProgress(li, s) {
+    var took = WS.elapsed(s.elapsed);
+    if (took) li.appendChild(WS.node('span', 'small text-secondary ws-step-time', took));
+    if (s.detail) li.appendChild(WS.raw('div', 'small text-secondary ws-step-detail', String(s.detail)));
+    if (s.stalled && s.hint) li.appendChild(WS.raw('div', 'small text-warning ws-step-stalled', String(s.hint)));
+  }
   WS.renderSteps = function (box, install) {
     WS.clear(box);
     var steps = (install && install.steps) || [];
@@ -181,6 +243,7 @@
       var known = Object.prototype.hasOwnProperty.call(STEP_LABEL, s.key) ? STEP_LABEL[s.key] : '';
       li.appendChild(known ? WS.node('span', 'ws-step-label', WS.T(known)) : WS.raw('span', 'ws-step-label', s.label || s.key || ''));
       li.appendChild(WS.node('span', 'small text-secondary ws-step-state', WS.T(STEP_WORD[st])));
+      if (st === 'running') stepProgress(li, s);
       ol.appendChild(li);
     });
     box.appendChild(ol);
@@ -191,7 +254,8 @@
   // has the last word). Returns [{line, problem}] — empty when every line is acceptable.
   var INI_MAX = 8192;
   var INI_REFUSED = {extension: 1, zend_extension: 1, auto_prepend_file: 1, auto_append_file: 1, include_path: 1,
-    open_basedir: 1, 'extension_dir': 1, expose_php: 1, allow_url_include: 1, 'sys_temp_dir': 1, 'upload_tmp_dir': 1};
+    open_basedir: 1, 'extension_dir': 1, expose_php: 1, allow_url_include: 1, 'sys_temp_dir': 1, 'upload_tmp_dir': 1,
+    'openssl.cafile': 1, 'curl.cainfo': 1};
   function iniLine(raw) {
     var line = raw.trim();
     if (!line || line.charAt(0) === ';') return '';

@@ -10,35 +10,16 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
-## [2026.11.28] — 2026-11-28
+## [2026.11.29] — 2026-11-29
 
 ### Added
 
-- **One Updates page for everything.** A new Updates entry in the sidebar lists every update waiting for the
-  panel, your hosts, LinuxGSM, add-ons and websites: what each changes, what it costs and when it happens by
-  itself. Update everything safe now applies every update that kicks no players and needs no reboot.
-
-- **Websites and add-ons update by themselves at night.** Between 04:00 and 05:00 on each host's clock they
-  update one at a time, waiting while a site has visitors or a game server has players; a failed update goes
-  back to what it ran before and sends an alert. You can switch it off per item, but security updates still go
-  in.
-
-- **Websites block attackers, even behind Cloudflare.** Visitors who try too many sign-ins or scan for secret
-  files are blocked for a while by the web proxy itself, so it works behind a CDN or a tunnel. Each site lists
-  its blocked visitors with Unblock, and the web proxy card has the limits with OWASP's guidance beside them.
-
-- **One certificate for the whole website.** Paste your own certificate once on the site's Domains tab and
-  every domain it covers uses it, including ones you add later; the others stay automatic, with the reason
-  shown.
-- **Game updates are on the Updates page.** Each game server shows when a newer build of its game is out, with
-  Update now (players are warned in chat first) or Update when empty. Steam games update by themselves at
-  night when nobody is on; Minecraft and a few others stay manual by default, because a new release can lock
-  out players on older versions, and the page says why.
-- **Websites can live in a folder of a domain.** Add a folder such as /forums to a domain you already have,
-  and install WordPress, phpBB, Drupal, MyBB, SMF or your own site there. A subdomain (forums.example.com)
-  stays the safer choice, because browsers keep its sign-ins apart; the page says so beside the option.
-- **Reset a website app's admin password from the panel.** A WordPress site's Overview resets an
-  administrator's password, and can set its email so WordPress's own "Lost your password?" works again.
+- **Cloudflare DNS from the Websites page.** Connect Cloudflare with an API token limited to your zones' DNS
+  and the panel creates your websites' A and TXT records there, shows each change first, and deletes the
+  ownership record once the domain is proven. The token is stored encrypted, never shown again, and Settings →
+  Outside services can turn it off.
+- **An allow_url_fopen switch on a website's PHP tab.** It is Off by default, as OWASP recommends; while it is
+  on, a note says so and that MyBB's File Verification needs it on.
 - **Reset admin password for phpBB, Drupal, MyBB and Simple Machines Forum.** The Overview's Reset admin
   password now works for these apps too, each the app's own way, and signs the administrator out everywhere.
 - **Move a WordPress site into a folder, or out of one.** Give a WordPress site with no address a new one and
@@ -54,45 +35,31 @@ dated section below lists what that day's releases changed, newest first; the nu
 
 ### Changed
 
-- **A website's Overview says what update is waiting.** It shows how many updates are ready and what they are,
-  an Update now button (a few seconds offline), and the time it updates by itself tonight.
-- **Each update on the Updates page says what it is and which version it moves to.** Every row starts with
-  what it updates (a game by its own name, LinuxGSM, the panel, an add-on or a website) and shows the
-  installed and the available version; a new Paper build of the same Minecraft version says players are not
-  locked out. The note beside Update everything safe now wraps instead of being cut off.
-- **Settings are shown open, never tucked away.** Every section that holds a setting now starts open, across
-  the panel; if you close one, your browser remembers it. A setting that does not apply to a site shows greyed
-  with the reason, and a website's Overview reads like "WordPress 7.1.5 · PHP 8.4".
-- **Database passwords are hidden until you press Show, and Reset password keeps the site working.** Stored
-  passwords show as dots with Show and Copy, and hide again by themselves. Resetting the database password of
-  an app the panel installed gives the app's settings the new password in the same step, and puts the old one
-  back if the site cannot use it.
-- **Putting two customers' websites on one domain asks first.** The confirmation names both customers, because
-  each could read the other's sign-ins on a shared domain.
+- **Put it online says exactly what stops it.** Each address names its DNS problem or the TXT record still
+  needed, with Copy buttons, and the reason is shown before any password is asked.
+- **The install dialog shows what is running.** The running step shows how long it has run and what it waits
+  on, and says what to check if nothing moves for 10 minutes.
+- **The ownership record is easy to copy.** The Domains tab shows the TXT record's name and value in a box,
+  each with a Copy button.
+- **MyBB's "inc/config.php not writable" warning is explained.** The site's Overview says the panel keeps the
+  file read-only on purpose.
+- **A proven domain says its TXT record can go.** Once a domain is shown to be yours by its `_lgsm-verify`
+  record, its line says you can delete the record; it is only needed again if the domain is added again.
 
 ### Fixed
 
-- **Tunnel mode always closes ports 80 and 443.** Switching a host's websites to a tunnel closes the public
-  web ports even when the tunnel's token is refused, and says so.
-
-- **A stopped database server is caught before Create.** Installing an app or creating a site database checks
-  the host again, so a stopped database server shows its Start button instead of failing halfway.
-
-- **WordPress Site Health sees the page cache.** Site Health now reports the panel's real page cache instead
-  of saying none was found, and cached pages no longer carry an empty Cache-Control header.
-- **Site Health sees the page cache on sites made before it could.** A WordPress site with the page cache on
-  could show "Page cache is not enabled" in Site Health until its proxy settings were applied again. The panel
-  now tells each WordPress site its page cache state shortly after it starts and when its Performance settings
-  are saved; until then Site Health says the state is not reported yet. WordPress sites are offered an Update
-  for that new Site Health text.
-- **WordPress pretty links survive a Permalinks save.** Saving WordPress's Permalinks settings no longer turns
-  every page except the home page into "not found". Existing WordPress sites are offered an Update on their
-  Overview that fixes it.
-- **Websites, their databases and game updates run one action at a time.** A second Update, Delete, restore or
-  password reset of the same site or database, or a second game update of a server, is refused with what is
-  running instead of running beside it.
-- **Adding a customer no longer freezes the panel.** The invite code is prepared before anything is saved, so
-  other pages keep working while it is made.
+- **A website in a folder of your own domain goes online without a second record.** When another website of
+  the same owner already shows the domain is yours, a folder site on it is shown too; another customer still
+  needs their own.
+- **Resetting a non-administrator's password gives a clear refusal.** The panel answers with a request error,
+  not a server error.
+- **MyBB, phpBB and Drupal reach their own update servers.** Each app can check for updates through its
+  site's egress proxy, which reaches only that project's own servers and answers name lookups for those alone;
+  everything else stays blocked. Sites already installed get it with their next Update. Simple Machines Forum's
+  own update check refuses any answer that comes through a proxy, so it still needs full internet to show news.
+- **The panel's Update now asks once.** After the panel updated itself from the Updates page, the reload no
+  longer opens the update confirmation again, and an old tab or bookmark shows "You're up to date" instead of
+  asking. A second click with nothing left to install shows the up-to-date state rather than a red error.
 - **Backup uploads a restart cut off are cleaned up.** Their leftover pieces are removed after two hours
   instead of waiting for the next upload.
 - **Editing a user changes only what you changed.** A request that leaves a switch out no longer turns the
@@ -131,6 +98,88 @@ dated section below lists what that day's releases changed, newest first; the nu
 
 ### Security
 
+- **PHP sites check the certificates of the servers they connect to.** The panel's PHP settings now name the
+  trusted certificate authorities, so apps such as MyBB, which turned the check off when PHP named none, no
+  longer accept any certificate for their version checks and other downloads.
+- **Websites never take over the panel's port 80/443 rule.** Putting a site online now leaves a firewall rule
+  of yours for 80 or 443 as it is and names it, and taking the last site offline removes only the websites'
+  own rules. Where the panel or SSH uses 80 or 443, sites cannot go online; behind a reverse proxy the
+  websites leave those ports to you.
+- **Prepare & Secure no longer opens SSH to the internet.** It keeps SSH reachable the way it is now (the
+  tailnet, one address) unless you tick "Also let SSH in from anywhere", and it switches UFW on only when the
+  Firewall page's own check says that would not lock you out.
+- **Moving the panel's port keeps it tailnet-only.** A panel served over Tailscale gets no public rule for its
+  new port, and a rule you already have on the new port is never overwritten.
+
+## [2026.11.28] — 2026-11-28
+
+### Added
+
+- **One Updates page for everything.** A new Updates entry in the sidebar lists every update waiting for the
+  panel, your hosts, LinuxGSM, add-ons and websites: what each changes, what it costs and when it happens by
+  itself. Update everything safe now applies every update that kicks no players and needs no reboot.
+- **Websites and add-ons update by themselves at night.** Between 04:00 and 05:00 on each host's clock they
+  update one at a time, waiting while a site has visitors or a game server has players; a failed update goes
+  back to what it ran before and sends an alert. You can switch it off per item, but security updates still go
+  in.
+- **Websites block attackers, even behind Cloudflare.** Visitors who try too many sign-ins or scan for secret
+  files are blocked for a while by the web proxy itself, so it works behind a CDN or a tunnel. Each site lists
+  its blocked visitors with Unblock, and the web proxy card has the limits with OWASP's guidance beside them.
+- **One certificate for the whole website.** Paste your own certificate once on the site's Domains tab and
+  every domain it covers uses it, including ones you add later; the others stay automatic, with the reason
+  shown.
+- **Game updates are on the Updates page.** Each game server shows when a newer build of its game is out, with
+  Update now (players are warned in chat first) or Update when empty. Steam games update by themselves at
+  night when nobody is on; Minecraft and a few others stay manual by default, because a new release can lock
+  out players on older versions, and the page says why.
+- **Websites can live in a folder of a domain.** Add a folder such as /forums to a domain you already have,
+  and install WordPress, phpBB, Drupal, MyBB, SMF or your own site there. A subdomain (forums.example.com)
+  stays the safer choice, because browsers keep its sign-ins apart; the page says so beside the option.
+- **Reset a website app's admin password from the panel.** A WordPress site's Overview resets an
+  administrator's password, and can set its email so WordPress's own "Lost your password?" works again.
+
+### Changed
+
+- **A website's Overview says what update is waiting.** It shows how many updates are ready and what they are,
+  an Update now button (a few seconds offline), and the time it updates by itself tonight.
+- **Each update on the Updates page says what it is and which version it moves to.** Every row starts with
+  what it updates (a game by its own name, LinuxGSM, the panel, an add-on or a website) and shows the
+  installed and the available version; a new Paper build of the same Minecraft version says players are not
+  locked out. The note beside Update everything safe now wraps instead of being cut off.
+- **Settings are shown open, never tucked away.** Every section that holds a setting now starts open, across
+  the panel; if you close one, your browser remembers it. A setting that does not apply to a site shows greyed
+  with the reason, and a website's Overview reads like "WordPress 7.1.5 · PHP 8.4".
+- **Database passwords are hidden until you press Show, and Reset password keeps the site working.** Stored
+  passwords show as dots with Show and Copy, and hide again by themselves. Resetting the database password of
+  an app the panel installed gives the app's settings the new password in the same step, and puts the old one
+  back if the site cannot use it.
+- **Putting two customers' websites on one domain asks first.** The confirmation names both customers, because
+  each could read the other's sign-ins on a shared domain.
+
+### Fixed
+
+- **Tunnel mode always closes ports 80 and 443.** Switching a host's websites to a tunnel closes the public
+  web ports even when the tunnel's token is refused, and says so.
+- **A stopped database server is caught before Create.** Installing an app or creating a site database checks
+  the host again, so a stopped database server shows its Start button instead of failing halfway.
+- **WordPress Site Health sees the page cache.** Site Health now reports the panel's real page cache instead
+  of saying none was found, and cached pages no longer carry an empty Cache-Control header.
+- **Site Health sees the page cache on sites made before it could.** A WordPress site with the page cache on
+  could show "Page cache is not enabled" in Site Health until its proxy settings were applied again. The panel
+  now tells each WordPress site its page cache state shortly after it starts and when its Performance settings
+  are saved; until then Site Health says the state is not reported yet. WordPress sites are offered an Update
+  for that new Site Health text.
+- **WordPress pretty links survive a Permalinks save.** Saving WordPress's Permalinks settings no longer turns
+  every page except the home page into "not found". Existing WordPress sites are offered an Update on their
+  Overview that fixes it.
+- **Websites, their databases and game updates run one action at a time.** A second Update, Delete, restore or
+  password reset of the same site or database, or a second game update of a server, is refused with what is
+  running instead of running beside it.
+- **Adding a customer no longer freezes the panel.** The invite code is prepared before anything is saved, so
+  other pages keep working while it is made.
+
+### Security
+
 - **Websites only serve a domain once it is shown to be the site's.** Before a domain behind a CDN or a
   tunnel, or any domain of a customer's website, is served, the Domains tab asks for a TXT record that only
   the domain's owner can create. Domains already online keep working, and a superadmin can serve one without
@@ -147,15 +196,6 @@ dated section below lists what that day's releases changed, newest first; the nu
 - **Limits on revealing and resetting website passwords and on Unblock.** Each user and each website may run
   10 of each a minute by default (Settings, Sensitive website actions per minute); every Unblock is in the
   audit log.
-- **Websites never take over the panel's port 80/443 rule.** Putting a site online now leaves a firewall rule
-  of yours for 80 or 443 as it is and names it, and taking the last site offline removes only the websites'
-  own rules. Where the panel or SSH uses 80 or 443, sites cannot go online; behind a reverse proxy the
-  websites leave those ports to you.
-- **Prepare & Secure no longer opens SSH to the internet.** It keeps SSH reachable the way it is now (the
-  tailnet, one address) unless you tick "Also let SSH in from anywhere", and it switches UFW on only when the
-  Firewall page's own check says that would not lock you out.
-- **Moving the panel's port keeps it tailnet-only.** A panel served over Tailscale gets no public rule for its
-  new port, and a rule you already have on the new port is never overwritten.
 
 ## [2026.11.27] — 2026-11-27
 

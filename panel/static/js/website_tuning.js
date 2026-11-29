@@ -1,6 +1,6 @@
 // A website's PHP, Performance, Rules and App panels (templates/_website_php.html, _website_performance.html,
 // _website_rules.html, _website_app.html), fed by website_site.js (WS.onSite) from GET /api/websites/<id>:
-//   php:  {versions: [{version, eol}], version, settings: {memory_limit, ..., display_errors}, custom}
+//   php:  {versions: [{version, eol}], version, settings: {memory_limit, ..., display_errors, allow_url_fopen}, custom}
 //   perf: {opcache, opcache_memory_mb, opcache_revalidate_s, object_cache, object_cache_host,
 //          object_cache_port, page_cache, page_cache_ttl, static_cache}
 //   rules: [{type: redirect, from, to, code} | {type: header, name, value} | {type: deny, path}], raw_rules
@@ -40,6 +40,10 @@
     });
     var de = WS.el('wphp-display_errors');
     if (de && de.checked) notes.push(WS.T('display_errors is on: visitors can see error details. OWASP recommends Off. It is still saved.'));
+    var uf = WS.el('wphp-allow_url_fopen');
+    if (uf && uf.checked) {
+      notes.push(WS.T("allow_url_fopen is on: PHP code can open web addresses as files. OWASP recommends Off. MyBB's File Verification needs it on. It is still saved."));
+    }
     return notes;
   };
   window.wsPhpCheck = function () {

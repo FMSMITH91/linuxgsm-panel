@@ -1022,3 +1022,15 @@ ba58ed61 Website folders over SFTP.
 31756544 Rate limiting skips the websites' own 80/443 rule.
 cd8f0df0 Websites on your other hosts.
 691c394c Administrators can add websites on their hosts.
+f1a8b5de A website in a folder of your own domain goes online without a second record.
+19410f8c Put it online says exactly what stops it.
+8abe177a The install dialog shows what is running.
+fa4f7d0f The ownership record is easy to copy.
+7976ec75 MyBB's "inc/config.php not writable" warning is explained.
+5b83c551 Resetting a non-administrator's password gives a clear refusal.
+ffc044a6 Cloudflare DNS from the Websites page.
+a3d33542 A proven domain says its TXT record can go.
+92644b5d PHP sites check the certificates of the servers they connect to.
+604391c3 An allow_url_fopen switch on a website's PHP tab.
+f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
+6f961c13 The panel's Update now asks once.
