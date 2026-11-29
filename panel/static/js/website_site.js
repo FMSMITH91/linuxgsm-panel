@@ -94,7 +94,7 @@
         if (s.state === 'done' || s.state === 'failed') { WS.say('ws-msg', s.message, s.state === 'done' ? 'ok' : 'err'); WS.reload(); return; }
         if (s.state === 'running') {
           misses = 0;
-          var n = Math.max(0, s.seconds | 0);
+          var n = Math.max(0, Math.trunc(Number(s.seconds) || 0));
           WS.say('ws-msg', WS.T('Updating…') + ' (' + Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2) + ')');
         } else if (s.success && !s.state) { WS.say('ws-msg', WS.T(NO_ANSWER), 'err'); return; }
         misses += 1;

@@ -327,7 +327,7 @@
         if (!ok) b.disabled = false;
         setTimeout(refreshAround, 1500);
       };
-      var clock = function (n) { n = Math.max(0, n | 0); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); };
+      var clock = function (n) { n = Math.max(0, Math.trunc(Number(n) || 0)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); };
       var tick = function () {
         fetch(url, {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
           misses = 0;
