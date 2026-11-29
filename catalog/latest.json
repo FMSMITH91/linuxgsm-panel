@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2026-12-28T15:13:37Z",
-  "issued": "2026-11-28T15:13:37Z",
+  "expires": "2026-12-29T01:11:51Z",
+  "issued": "2026-11-29T01:11:51Z",
   "schema": 1,
-  "seq": 4,
+  "seq": 5,
   "sites": {
     "caddy": {
       "assets": {
@@ -166,7 +166,7 @@
             "append": true,
             "dest": "sites/default/settings.php",
             "escape": "php",
-            "template": "\n$settings['trusted_host_patterns'] = [{trusted_hosts}];\n",
+            "template": "\n$settings['trusted_host_patterns'] = [{trusted_hosts}];\n/* Behind the panel's web proxy, which ends TLS and is the only thing that reaches this site's port: its\n   X-Forwarded-Proto, -Host and -For are trusted, so Drupal's own redirects (after sign-in) stay on https. */\n$settings['reverse_proxy'] = TRUE;\n$settings['reverse_proxy_addresses'] = [$_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'];\n",
             "type": "render-config"
           },
           {
