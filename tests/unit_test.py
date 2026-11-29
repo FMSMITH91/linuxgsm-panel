@@ -2103,7 +2103,7 @@ _r16d_wrap_ts_handles()
 # part272 (the BlueMap add-on) drives part12's app with Mojang's answers as fixtures, bash with a stand-in curl, and
 # part257's node harness over server_addons.js; imports part01, 12 and 257.
 # part273 (the Add-ons tab's B3 players section: statements, routes, page) drives part12's app and node; imports
-# part01, 05, 12, 47, 221 and 261.
+# part01, 05, 12, 47, 221 and 261. part341 (the panel Update now link asks once, up to date is no error): 01, 12.
 # part278 (B3's service interface: check, reload, health, control socket, events alerts) drives part12's app, bash
 # with stand-in podman/systemctl, a Unix socket and node; imports part01, 05, 12, 47, 221, 257 and 273.
 # part279 (an add-on's web page through the panel) drives part12's app with a scripted tunnel, socketpairs, a loopback
@@ -2169,7 +2169,7 @@ _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", 
     "part298", "part299", "part300", "part301", "part302", "part305", "part306", "part294", "part297", "part296", "part295", "part303", "part307", "part308",
     "part309", "part310", "part311", "part317", "part313", "part314", "part315", "part316", "part318", "part319", "part320", "part321", "part322", "part323",
     "part324", "part325", "part326", "part327", "part328", "part329", "part330", "part331", "part332", "part333", "part334", "part335", "part336", "part337",
-    "part338", "part15")
+    "part338", "part341", "part15")
 
 
 # ── what each part leaves in the eventlet hub ────────────────────────────────────────────────────
