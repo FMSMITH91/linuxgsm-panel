@@ -65,7 +65,33 @@ where api.wordpress.org redirects), through a small proxy that refuses any other
 resolving to a private or local address; each redirect is a new connection the proxy checks the same way. The
 panel's must-use plugin lets WordPress's HTTPS requests to those hosts past its own name lookup
 (the container has no name server, so update downloads failed), as the proxy checks the addresses itself. A
-WordPress site with full egress has no proxy, and the plugin then sends nothing to it. A Node.js app reaches npm's registry only while it is being built. The egress guard (an
+WordPress site with full egress has no proxy, and the plugin then sends nothing to it.
+
+The other one-click PHP apps reach their own project's update hosts the same way, each its own list (the
+panel's `APP_EGRESS_HOSTS` and the recipe's `egress` in the signed catalog, exact names only): MyBB mybb.com,
+phpBB version.phpbb.com, Simple Machines Forum www.simplemachines.org, Drupal updates.drupal.org. Their code
+does not know about the proxy, so the panel tells PHP about it:
+
+- the container's environment names it (`https_proxy`, `HTTPS_PROXY`, `http_proxy`; never `HTTP_PROXY`, which a
+  request's `Proxy:` header can fake under CGI), which libcurl reads: Drupal's and phpBB's Guzzle, SMF's and
+  MyBB's curl;
+- the `php.ini` prepends `/run/panel/egress-streams.php` (read-only, the panel's), which sets PHP's default stream
+  context to the proxy, so `file_get_contents("https://...")` goes through it once `allow_url_fopen` is on (MyBB's
+  File Verification). A site that sets its own `auto_prepend_file` replaces it, and its streams then have no way
+  out;
+- the proxy also answers name lookups (the container's resolver asks `127.0.0.1:53`, forwarded to the proxy's
+  port over UDP) for the listed hosts only, with the same checked global addresses it connects to, and REFUSED
+  for every other name: SMF and MyBB look a name up themselves and refuse to fetch without a public address;
+- MyBB then asks for a tunnel to the address it got rather than the name. The proxy lets a tunnel to an address
+  through only when its name service gave that address for a listed host in the last 5 minutes and the TLS hello
+  the client sends names that host, so an address a CDN shares with other sites reaches only the listed name;
+- phpBB asks for its version file over plain HTTP. The proxy fetches a GET or HEAD for that one host over HTTPS
+  instead (the certificate checked against the host's trusted authorities), and passes the answer back. Port 80
+  stays closed, and a redirect in the answer is a new request the proxy checks like any other.
+
+MyBB's news feed (a third party's plain-HTTP feed host) is not an update host and stays blocked. A site whose
+`php.ini` names no proxy (a plain PHP site) gets none of this. A Node.js app reaches npm's registry only while it
+is being built. The egress guard (an
 nftables table) keeps site accounts away from the host's other addresses (its LAN, tailnet and public
 addresses), so a site cannot reach the panel's port or SSH. Its rules apply only to packets that carry a
 site account's uid; a packet the kernel sends without a socket of its own (a reset for a closed port, a

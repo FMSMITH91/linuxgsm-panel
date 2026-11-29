@@ -602,13 +602,19 @@ PHP sites and the PHP apps have a **PHP** tab:
   end of its support it leaves the catalog: a site still on it keeps it selected, marked "end of support", with a
   note to choose a newer one. Only an administrator of the site can change the version; others see it read-only.
 - The common `php.ini` values: `memory_limit`, `upload_max_filesize`, `post_max_size`,
-  `max_execution_time`, `max_input_time`, `max_input_vars`, `date.timezone` and `display_errors`. OWASP's
-  figure is shown beside each one it has a figure for; a value above it shows a note and is saved
-  anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
+  `max_execution_time`, `max_input_time`, `max_input_vars`, `date.timezone`, `display_errors` and
+  `allow_url_fopen`. OWASP's figure is shown beside each one it has a figure for; a value above it shows a note and
+  is saved anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
+- `allow_url_fopen` is Off by default, as OWASP recommends (it keeps a file inclusion from easily becoming a remote
+  one). Turn it on for an app that reads web addresses as files: MyBB's **File Verification** needs it. A note says
+  so while it is on; `allow_url_include` stays Off whatever you choose.
 - **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
   extension, prepending or appending a file, and the settings the panel manages are refused.
-- Always added after your settings, and cannot be removed: `expose_php = Off` and
-  `allow_url_include = Off`.
+- Always added after your settings, and cannot be removed: `expose_php = Off`,
+  `allow_url_include = Off`, and `openssl.cafile` and `curl.cainfo` naming the image's trusted certificate
+  authorities (`/etc/ssl/certs/ca-certificates.crt`). PHP then checks the certificate of every server a site's
+  code connects to; an app that asks PHP for that list and finds none (MyBB does) turned the check off and accepted
+  any certificate.
 - **Effective values**: what PHP inside the container really uses.
 
 Saving restarts the site's PHP gracefully.
@@ -666,14 +672,25 @@ left as it was.
 ## No outbound access, by default
 
 A site's container reaches its own database and nothing else: it cannot call out to the internet or
-reach the host's other services. This keeps a compromised site from attacking anything else. WordPress
-is the one exception: it may reach WordPress's own update servers, so its security updates work. It goes
-through a small proxy that connects only to those servers on port 443, trying each of their checked addresses
-in turn; when it refuses or cannot connect, its journal (the site account's `lgsm-site-egress` unit) says
-which host and why, and nothing more. An
+reach the host's other services. This keeps a compromised site from attacking anything else. The one-click
+apps are the exception: each may reach its own project's update servers, so its update checks work:
+
+| App | Hosts | What reaches them |
+|---|---|---|
+| WordPress | api.wordpress.org, downloads.wordpress.org, downloads.w.org, developer.wordpress.org | updates, Site Health |
+| MyBB | mybb.com | the version check, File Verification (needs `allow_url_fopen` on) |
+| phpBB | version.phpbb.com | the version check (asked over plain HTTP: the proxy fetches it over HTTPS) |
+| Simple Machines Forum | www.simplemachines.org | the admin centre's version and news files |
+| Drupal | updates.drupal.org | Update Status, when you turn that module on |
+
+It goes through a small proxy that connects only to those servers on port 443, trying each of their checked
+addresses in turn, and answers name lookups for those servers only; every other name and host is refused. When it
+refuses or cannot connect, its journal (the site account's `lgsm-site-egress` unit) says which host and why, and
+nothing more. A plain PHP site has no proxy. Downloads of plugins, themes and extensions from other hosts (a
+forum's extension catalogue, for one) are refused: upload them through Files. An
 administrator can give one site full internet access on its Settings tab, with a warning; saving the switch
-installs the site again, and WordPress then connects directly instead of through the proxy. Even then it
-never reaches the host's other services. Plugins and themes for other apps are uploaded through Files.
+installs the site again, and the app then connects directly instead of through the proxy. Even then it
+never reaches the host's other services.
 
 WordPress also calls its own address (Site Health's REST API and loopback tests, the editor's checks). Inside
 the container that address leads nowhere, so the panel writes a small must-use plugin,

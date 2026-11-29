@@ -45,4 +45,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* /tmp/panel-manual \
     && mods="$(php -m)" && for m in gd intl mysqli pdo_mysql zip 'Zend OPcache'; do \
         printf '%s\n' "${mods}" | grep -ix "${m}" > /dev/null || { echo "the PHP extension ${m} is missing" >&2; \
-        exit 1; }; done
+        exit 1; }; done \
+    && { test -s /etc/ssl/certs/ca-certificates.crt \
+        || { echo "the CA bundle the panel's php.ini names (openssl.cafile) is missing" >&2; exit 1; }; }

@@ -285,6 +285,7 @@ _SOCK_REVIEWED37 = {
     ("tools/panel-helper", "_web_admin_purge", "socket.socket"),               # the web proxy's admin unix socket
     ("tools/panel-helper", "_web_admin_load", "socket.socket"),                # the same socket: a reload's /load
     ("panel/services/website_txt.py", "_udp", "socket.socket"),                # a DNS query to the host's resolver
+    ("panel/services/websites_egress.py", "_start_dns", "socket.socket"),      # a site's name service: UDP on 127.0.0.1
 }
 
 

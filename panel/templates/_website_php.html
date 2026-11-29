@@ -56,6 +56,14 @@
         </div>
         <div class="form-text">OWASP recommends Off.</div>
       </div>
+      <div class="col-6 col-sm-4 d-flex flex-column justify-content-end">
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" role="switch" id="wphp-allow_url_fopen" data-php="allow_url_fopen"
+                 data-action="wsPhpCheck" data-on="change">
+          <label class="form-check-label small" for="wphp-allow_url_fopen" data-no-i18n>allow_url_fopen</label>
+        </div>
+        <div class="form-text">OWASP recommends Off.</div>
+      </div>
     </div>
     <div id="wphp-notes" class="small text-warning mt-1" role="status"></div>
     <details id="wphp-adv" class="mt-2" open data-fold="wphp-adv">
@@ -67,7 +75,8 @@
       <div id="wphp-ini-help" class="form-text">One key = value per line, for this site only. Loading extensions, or files from outside the site, is refused.</div>
     </details>
     <div class="form-text mt-2">Always added after your settings, and cannot be removed:</div>
-    <ul class="small mb-2 ps-3"><li><code>expose_php = Off</code></li><li><code>allow_url_include = Off</code></li></ul>
+    <ul class="small mb-2 ps-3"><li><code>expose_php = Off</code></li><li><code>allow_url_include = Off</code></li>
+      <li><code>openssl.cafile = /etc/ssl/certs/ca-certificates.crt</code></li><li><code>curl.cainfo = /etc/ssl/certs/ca-certificates.crt</code></li></ul>
     <div class="d-flex flex-wrap gap-2 align-items-center">
       <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check-lg"></i> Save and restart PHP</button>
       <span id="wphp-msg" class="small" role="status"></span>

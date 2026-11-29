@@ -254,7 +254,8 @@
   // has the last word). Returns [{line, problem}] — empty when every line is acceptable.
   var INI_MAX = 8192;
   var INI_REFUSED = {extension: 1, zend_extension: 1, auto_prepend_file: 1, auto_append_file: 1, include_path: 1,
-    open_basedir: 1, 'extension_dir': 1, expose_php: 1, allow_url_include: 1, 'sys_temp_dir': 1, 'upload_tmp_dir': 1};
+    open_basedir: 1, 'extension_dir': 1, expose_php: 1, allow_url_include: 1, 'sys_temp_dir': 1, 'upload_tmp_dir': 1,
+    'openssl.cafile': 1, 'curl.cainfo': 1};
   function iniLine(raw) {
     var line = raw.trim();
     if (!line || line.charAt(0) === ';') return '';

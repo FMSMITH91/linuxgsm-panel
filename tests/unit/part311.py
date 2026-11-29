@@ -254,7 +254,8 @@ def _s1_resolv(st):
                      "--dns=none" in " ".join(_quadlet_lines311(site.account, "PodmanArgs=")))
         if kind == "wordpress":
             net = _quadlet_lines311(site.account, "Network=")
-            got["wordpress network"] = net == ["Network=pasta:--splice-only,-T,3128:%d" % (22000 + site.port - 20000)]
+            got["wordpress network"] = net == ["Network=pasta:--splice-only,-T,3128:%d,-U,53:%d" % (
+                (22000 + site.port - 20000,) * 2)]
     eq("F34 (POST /websites/<id>/update-image, every kind): the site's container gets the panel's no-name-server file "
        "read-only over /etc/resolv.conf (Podman's --dns=none had left the image's own file: WordPress's 1.1.1.1 and "
        "1.0.0.1, unreachable from a site, so every lookup waited about 20 s and one visit a minute stalled), and "

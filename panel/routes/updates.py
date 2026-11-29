@@ -233,6 +233,9 @@ def _addon_row(gs, k, seen, cfg, sec):
 # What each revision of a site's files (services/websites.SITE_FILES_REV) changes, for the kinds it changes; a site
 # behind on an older one, or on one that changes nothing it can see, reads the general line.
 FILES_NOTES = {
+    "files-11": (("php", "wordpress", "phpbb"), "Apps that check a server's certificate only when PHP names its trusted "
+                                                "authorities (MyBB, for one) now check every server they connect to, "
+                                                "and MyBB, phpBB, SMF and Drupal reach their own update servers."),
     "files-10": (("wordpress",), "Pretty links, robots.txt and the REST API keep working after WordPress's Permalinks "
                                  "settings are saved (they answered \"Not Found\")."),
     "files-9": (("php", "wordpress", "phpbb"), "A redirect its server makes keeps the visitor's https address instead "

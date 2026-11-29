@@ -390,10 +390,11 @@ def _s299_quadlet():
         "pasta:-4,-o,127.0.0.1,-T,3306:3306"))
     wp = _ws299.network(_site299(kind="wordpress"), db_port=3306)
     full = _ws299.network(_site299(kind="php", full_egress=True), db_port=3306)
-    eq("site network: WordPress reaches its egress proxy (3128 inside) and nothing else; the superadmin's full "
-       "egress switch drops the loopback lock and DNS block (the egress guard still applies)",
+    eq("site network: WordPress reaches its egress proxy (3128 inside) and its name service (53/udp, the same host "
+       "port) and nothing else; the superadmin's full egress switch drops the loopback lock and DNS block (the egress "
+       "guard still applies)",
        (wp, full, "--dns=none" in _ws299.quadlet(_site299(full_egress=True), (1, 1), full, image="x/y@sha256:" + "b" * 64)),
-       ("pasta:-4,-o,127.0.0.1,-T,3306:3306,-T,3128:22005", "pasta:-4,-T,3306:3306", False))
+       ("pasta:-4,-o,127.0.0.1,-T,3306:3306,-T,3128:22005,-U,53:22005", "pasta:-4,-T,3306:3306", False))
     static = _ws299.quadlet(_site299(kind="static"), (1005, 1005), "pasta:-4,-o,127.0.0.1", image="x/y@sha256:" + "c" * 64)
     eq("static site: its files mounted read-only, no interpreter (nginx), tmpfs for nginx's own temp files",
        _lines299(static, ("Volume=", "Tmpfs=")),
@@ -438,12 +439,15 @@ def _s299_php():
     site = _site299(php_settings=_json299.dumps({"memory_limit": "512M", "display_errors": "On", "max_input_vars": "9e9"}),
                     php_ini_custom="max_file_uploads = 5\nexpose_php = On\n")
     ini = _ws299.php_ini(site)
-    last = [ln for ln in ini.strip().split("\n")][-2:]
+    last = [ln for ln in ini.strip().split("\n")][-4:]
     eq("php.ini: the form's values written (a bad one falls back to the default), the panel's hardening always last "
-       "(expose_php Off, allow_url_include Off), and an Advanced text that fails its check is not written at all",
+       "(expose_php Off, allow_url_include Off, the image's CA bundle), and an Advanced text that fails its check is "
+       "not written at all",
        ("memory_limit = 512M" in ini, "display_errors = On" in ini, "max_input_vars = 3000" in ini, last,
         "max_file_uploads = 5" in ini),
-       (True, True, True, ["expose_php = Off", "allow_url_include = Off"], False))
+       (True, True, True, ["expose_php = Off", "allow_url_include = Off",
+                           "openssl.cafile = /etc/ssl/certs/ca-certificates.crt",
+                           "curl.cainfo = /etc/ssl/certs/ca-certificates.crt"], False))
     hostile = ["extension=/tmp/evil.so", "zend_extension = xdebug", "auto_prepend_file = /etc/passwd",
                "open_basedir = /var/www/html:/home", "sendmail_path = /bin/sh -c id", "allow_url_include = On",
                "include_path = ../../etc", "error_log = /home/ws5/.bashrc", "memory_limit = ${PANEL_KEY}",

@@ -41,10 +41,11 @@ THE PROXY TOKEN
 
 THE NETWORK (pasta; see addons.network)
     No route out: the container reaches only what pasta forwards to the host's loopback: its database
-    (3306 inside) and, for WordPress and an app's build, an egress proxy (3128 inside:
-    panel/services/websites_egress.py, run as the account) that connects to a fixed list of hosts on
-    443 only. The egress guard (helper verb website-egress-guard) keeps the site's uid off the host's
-    other local addresses, which pasta on Ubuntu 24.04 does not. An object cache (Valkey) and a runtime
+    (3306 inside) and, for a PHP app with update hosts of its own (WordPress, MyBB, phpBB, SMF, Drupal) and an
+    app's build, an egress proxy (3128 inside: panel/services/websites_egress.py, run as the account) that
+    connects to a fixed list of hosts on 443 only, and its name service (53/udp inside) for those hosts only.
+    The egress guard (helper verb website-egress-guard) keeps the site's uid off the host's other local
+    addresses, which pasta on Ubuntu 24.04 does not. An object cache (Valkey) and a runtime
     app's gate join the site's own network namespace (Network=container:), so they are private to it.
 
 EGRESS FOR WORDPRESS
@@ -57,6 +58,15 @@ EGRESS FOR WORDPRESS
     no hosts nothing is sent to the proxy (full egress connects directly); with hosts, an HTTPS request to
     one of them skips WordPress's lookup, as the proxy resolves the name, checks every address and
     connects for those hosts on 443 only. Switching full egress installs the site again (its network).
+
+EGRESS FOR OTHER APPS
+    Each one-click PHP app reaches its own update hosts (APP_EGRESS_HOSTS and its recipe's catalog list) through
+    the same proxy. Its container's environment names the proxy for libcurl (EGRESS_ENV: Drupal's and phpBB's
+    Guzzle, SMF's and MyBB's curl), and the php.ini prepends PREPEND_FILE, which sets PHP's default stream context
+    to the proxy (MyBB's File Verification reads its checksums with file_get_contents, once allow_url_fopen is on).
+    The proxy's name service answers the listed hosts' names (SMF and MyBB look the name up themselves first, and
+    refuse a private address), lets a tunnel to such an address through only for the host the TLS hello names
+    (MyBB asks for the address it found), and fetches phpBB's plain-HTTP version check over HTTPS.
 """
 import base64
 import hashlib
@@ -110,7 +120,10 @@ KINDS_PHP = ("php", "wordpress", "phpbb")
 # visitor's https address in the redirects it builds itself, never its inside port (http://<domain>:8080/...). 10:
 # WordPress's unknown paths go to its index.php without its .htaccess (FallbackResource), and its loopback plugin tells
 # it its server rewrites URLs: a Permalinks save that wrote an empty .htaccess block left every pretty link answering 404.
-SITE_FILES_REV = "files-10"
+# 11: the php.ini names the image's CA bundle (openssl.cafile, curl.cainfo: PHP_FORCED), so an app that asks PHP for
+# its bundle verifies certificates; every PHP app with update hosts of its own gets the egress proxy (its unit, its
+# name service's forward, the container's proxy environment and the php.ini's prepend file: EGRESS FOR OTHER APPS).
+SITE_FILES_REV = "files-11"
 DOCROOT = {"static": "/usr/share/nginx/html", "app": "/app"}
 DOCROOT_PHP = "/var/www/html"
 GATE_HEADER = "X-Panel-Proxy-Token"
@@ -137,6 +150,26 @@ PAGE_CACHE_FILE = RUN_DIR + "/page-cache"
 # request reaches which). Each redirect is a new CONNECT the proxy checks against the list on its own, so a redirect
 # to a host not listed here is refused like any other.
 WP_EGRESS_HOSTS = ("api.wordpress.org", "developer.wordpress.org", "downloads.w.org", "downloads.wordpress.org")
+# The hosts each one-click app's own update and verification requests reach (EGRESS FOR OTHER APPS), read from the
+# projects' source, whatever the signed catalog's recipe lists (a catalog published before a host was added lists
+# fewer): MyBB's version check and File Verification (mybb.com/version_check.php, mybb.com/checksums/), phpBB's
+# version check (version.phpbb.com/phpbb/versions.json, asked over plain HTTP: the proxy fetches it over HTTPS),
+# Simple Machines Forum's admin files (www.simplemachines.org/smf/: versions, news) and Drupal's Update Status
+# (updates.drupal.org/release-history/). Exact names, no wildcards. MyBB's news feed (feeds.feedburner.com, plain
+# HTTP on a third party's host) is not an update host and is left out.
+APP_EGRESS_HOSTS = {"wordpress": WP_EGRESS_HOSTS, "mybb": ("mybb.com",), "phpbb": ("version.phpbb.com",),
+                    "smf": ("www.simplemachines.org",), "drupal": ("updates.drupal.org",)}
+# What a PHP app other than WordPress reads to use the egress proxy: libcurl reads the environment (https_proxy for
+# HTTPS; http_proxy for plain HTTP, which the proxy fetches over HTTPS for a host it upgrades), and PHP's own URL
+# streams read the default stream context PREPEND_FILE sets. HTTP_PROXY in capitals is never set: a request's
+# "Proxy:" header can reach a CGI program under that name (httpoxy), and libcurl reads only the lowercase one.
+EGRESS_URL = "http://127.0.0.1:%d" % EGRESS_INNER_PORT
+EGRESS_ENV = (("https_proxy", EGRESS_URL), ("HTTPS_PROXY", EGRESS_URL), ("http_proxy", EGRESS_URL),
+              ("no_proxy", "localhost,127.0.0.1"), ("NO_PROXY", "localhost,127.0.0.1"))
+PREPEND_FILE = RUN_DIR + "/egress-streams.php"
+PREPEND_TEXT = ("<?php\n// Written by linuxgsm-panel: PHP's URL streams (file_get_contents of an https:// address, while\n"
+                "// allow_url_fopen is on) go through this website's egress proxy, which reaches only its app's own hosts.\n"
+                "stream_context_set_default(['http' => ['proxy' => 'tcp://127.0.0.1:%d']]);\n" % EGRESS_INNER_PORT)
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{32,128}\Z")
 _ACCOUNT_RE = re.compile(r"ws[1-9][0-9]{0,8}\Z")
 
@@ -240,6 +273,9 @@ PHP_FORM = (
     ("max_input_vars", "3000", _check_int(100, 100000)),
     ("date.timezone", "UTC", _check_tz),
     ("display_errors", "Off", _check_onoff),
+    # Off by default (PHP_DEFAULTS, OWASP's value); a site's own switch on its PHP tab for an app that opens web
+    # addresses as files (MyBB's File Verification). allow_url_include stays forced Off (PHP_FORCED).
+    ("allow_url_fopen", "Off", _check_onoff),
     ("opcache.memory_consumption", "128", _check_int(16, 1024)),
     ("opcache.revalidate_freq", "2", _check_int(0, 3600)),
 )
@@ -269,9 +305,18 @@ PHP_DEFAULTS = (
     ("session.save_path", "/tmp"),  # nosec B108 - the site container's own tmpfs, not the host's /tmp
     ("upload_tmp_dir", "/tmp"),  # nosec B108 - the site container's own tmpfs, not the host's /tmp
 )
+# The CA bundle of the site's image (Debian's ca-certificates, which the official PHP and WordPress images carry; the
+# panel's builds check it is there). With neither key set PHP's own default paths still verify a stream's certificate,
+# but an app that asks PHP where its bundle is (MyBB's get_ca_bundle_path reads openssl.cafile and curl.cainfo) and
+# finds none turns certificate checks off: its version check and other fetches accepted any certificate. OWASP
+# Transport Layer Security Cheat Sheet, "Client Certificates and Mutual TLS": a client that accepts an attacker's
+# certificate for the target domain lets the attacker read its traffic; "Use an Appropriate Certification Authority":
+# only certificates signed by a trusted CA are trusted.
+PHP_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 # ...and the hardening written after everything, which no setting of the site can undo (PHP reads
-# the last value of a key; the Advanced editor refuses both keys anyway).
-PHP_FORCED = (("expose_php", "Off"), ("allow_url_include", "Off"))
+# the last value of a key; the Advanced editor refuses these keys anyway).
+PHP_FORCED = (("expose_php", "Off"), ("allow_url_include", "Off"), ("openssl.cafile", PHP_CA_BUNDLE),
+              ("curl.cainfo", PHP_CA_BUNDLE))
 # Keys the Advanced editor refuses: they load code into PHP, run a program, or are the panel's.
 PHP_REFUSED = ("extension", "zend_extension", "extension_dir", "sendmail_path", "mail.log", "opcache.preload",
                "opcache.preload_user", "ffi.enable", "ffi.preload", "user_ini.filename", "cgi.fix_pathinfo",
@@ -345,7 +390,7 @@ def php_ini(site):
     """The site's conf.d/zz-panel.ini text: its form values, its Advanced lines, then the panel's hardening."""
     values = _settings(site)
     lines = ["; Written by linuxgsm-panel for this site. The panel rewrites it.", "; The panel's defaults"]
-    lines += ["%s = %s" % kv for kv in PHP_DEFAULTS]
+    lines += ["%s = %s" % kv for kv in PHP_DEFAULTS] + _prepend_lines(site)
     lines.append("; The site's settings")
     for key, default, check in PHP_FORM:
         if key.startswith("opcache."):
@@ -359,6 +404,23 @@ def php_ini(site):
     lines.append("; The panel's hardening: always last, never removable")
     lines += ["%s = %s" % kv for kv in PHP_FORCED]
     return "\n".join(lines) + "\n"
+
+
+def _prepend_lines(site):
+    """The php.ini line naming the egress prepend file (as the container sees it) while the site uses it, else none."""
+    return ["auto_prepend_file = %s%s" % (RUN_IN, PREPEND_FILE[len(RUN_DIR):])] if uses_prepend(site) else []
+
+
+def php_files(site):
+    """{path: text} of the site's php.ini and, while the php.ini names it (uses_prepend), its prepend file.
+
+    Always written together (the install and a PHP settings save alike): a php.ini naming a missing prepend file
+    would stop every request with a fatal error.
+    """
+    out = {CONF + "/php.ini": php_ini(site)}
+    if uses_prepend(site):
+        out[PREPEND_FILE] = PREPEND_TEXT
+    return out
 
 
 def _opcache_lines(site, values):
@@ -413,7 +475,7 @@ def parse_effective(out):
     got = {}
     for line in (out or "").splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in PHP_FORM_KEYS + ("expose_php", "allow_url_include", "opcache.enable"):
+        if sep and key in PHP_FORM_KEYS + tuple(k for k, _v in PHP_FORCED) + ("opcache.enable",):
             got[key] = value.strip().strip("'")
     return got
 
@@ -711,6 +773,10 @@ def network(site, db_port=None, relays=(), splice=False):
         rl.append(("egress", "127.0.0.1", EGRESS_INNER_PORT, EGRESS_PORT_BASE + int(site.port) - 20000,
                    "egress proxy"))
     net = _ad.network(None, db_port, rl, splice)
+    if needs_egress(site):
+        # The proxy's name service (UDP, the same port number): the container's resolver asks 127.0.0.1:53, as its
+        # resolv.conf names no server, and gets the listed hosts' addresses only.
+        net += ",-U,53:%d" % (EGRESS_PORT_BASE + int(site.port) - 20000)
     if site.full_egress:
         # The superadmin's per-site switch: outbound to the internet (and DNS), still never the host's
         # own other addresses (the egress guard). --splice-only would close the internet too.
@@ -718,9 +784,51 @@ def network(site, db_port=None, relays=(), splice=False):
     return net
 
 
+def egress_hosts(site):
+    """The hosts a PHP site's own code reaches through its egress proxy, sorted; [] with full egress or no app's.
+
+    Its app's APP_EGRESS_HOSTS (WordPress's for the wordpress kind) and the hosts its recipe in the signed catalog
+    lists (websites_catalog.EGRESS_HOSTS only: the catalog's check refuses any other).
+    """
+    if site.kind not in KINDS_PHP or getattr(site, "full_egress", False):
+        return []
+    return sorted(set(_app_floor(site)) | set(_recipe_listed(site)))
+
+
+def _app_floor(site):
+    return APP_EGRESS_HOSTS.get("wordpress" if site.kind == "wordpress" else getattr(site, "app_recipe", "") or "", ())
+
+
+def _recipe_listed(site):
+    """The hosts the site's recipe in the signed catalog lists ([] for a site of no recipe)."""
+    name = getattr(site, "app_recipe", "") or ""
+    if not name:
+        return []
+    from panel.services import websites_catalog as _wc     # imported here: the unit text is tested without it
+    return list((_wc.recipe(name) or {}).get("egress") or [])
+
+
 def needs_egress(site):
-    """Whether the running site gets the egress proxy: WordPress (its update hosts) without full egress."""
-    return site.kind == "wordpress" and not site.full_egress
+    """Whether the running site gets the egress proxy: a PHP app with hosts of its own (egress_hosts), without full egress.
+
+    An app the panel names (APP_EGRESS_HOSTS) needs no catalog read to say so.
+    """
+    if site.kind not in KINDS_PHP or getattr(site, "full_egress", False):
+        return False
+    return bool(_app_floor(site)) or bool(_recipe_listed(site))
+
+
+def uses_prepend(site):
+    """Whether the site's PHP reads the egress environment and stream context: an app other than WordPress with the proxy.
+
+    WordPress names the proxy in its own wp-config (WP_PROXY_HOST) and sends it only what it reaches.
+    """
+    return site.kind != "wordpress" and needs_egress(site)
+
+
+def egress_env_lines(site):
+    """The Environment= lines of the egress proxy for the site's container (uses_prepend), else none."""
+    return ["Environment=%s=%s" % kv for kv in EGRESS_ENV] if uses_prepend(site) else []
 
 
 def quadlet(site, ids, net, image=None, cpu=True):
@@ -748,7 +856,7 @@ def quadlet(site, ids, net, image=None, cpu=True):
                   "Volume=%s/%s/php.ini:/usr/local/etc/php/conf.d/zz-panel.ini:ro" % (home, CONF),
                   "Volume=%s/%s:%s:ro" % (home, RUN_DIR, RUN_IN),
                   "Tmpfs=/tmp:rw,mode=1777,size=256m", "Tmpfs=/run/apache2:rw,mode=1777,size=16m",
-                  "Tmpfs=/run/lock/apache2:rw,mode=1777,size=4m"]
+                  "Tmpfs=/run/lock/apache2:rw,mode=1777,size=4m"] + egress_env_lines(site)
     lines += _hardening(ids, site.pids) + ["PodmanArgs=%s" % " ".join(_limits(site, cpu))]
     if site.kind in KINDS_PHP:
         lines.append("Exec=apache2-foreground")
@@ -831,12 +939,13 @@ def tunnel_quadlet(proxy, ids, image=None):
 
 
 # Two threads per connection (one each way) at the proxy's connection cap (websites_egress.MAX_CONNECTIONS), its main
-# thread and a margin: the old 64 fell one short at the cap, and the proxy's accept loop then died for want of a thread.
+# thread, its name service's thread and a margin: the old 64 fell one short at the cap, and the proxy's accept loop
+# then died for want of a thread.
 EGRESS_TASKS = 2 * 32 + 8
 
 
 def egress_unit(site, hosts):
-    """The site's egress proxy user unit: CONNECT to `hosts` on 443 only, listening on 127.0.0.1."""
+    """The site's egress proxy user unit: CONNECT to `hosts` on 443 only, and their names, listening on 127.0.0.1."""
     from panel.services import websites_catalog as _wc
     bad = [h for h in hosts if h not in _wc.EGRESS_HOSTS]
     if bad or not hosts:
@@ -994,7 +1103,7 @@ FILE_NAMES = ("%s/%s.container" % (QUADLET_DIR, UNIT), "%s/%s.container" % (QUAD
               BUILD_FILE, WPCLI_FILE,
               CONF + "/ports.conf", CONF + "/php.ini", CONF + "/valkey.conf", CONF + "/app.env", CONF + "/start.sh",
               CONF + "/build.sh", RESOLV_FILE, HOME_DIR + "/" + META_FILE, HOME_DIR + "/egress_proxy.py", "tunnel/token",
-              TOKEN_FILE, CACHE_PASSWORD_FILE, EGRESS_HOSTS_FILE, PAGE_CACHE_FILE)
+              TOKEN_FILE, CACHE_PASSWORD_FILE, EGRESS_HOSTS_FILE, PAGE_CACHE_FILE, PREPEND_FILE)
 
 
 def bundle(files):
@@ -1060,7 +1169,7 @@ def site_files(site, ids, net, token, cache_password=None, image=None, egress_ho
     else:
         files[CONF + "/apache.conf"] = apache_conf(token, getattr(site, "base_path", ""), site.kind == "wordpress")
         files[CONF + "/ports.conf"] = APACHE_PORTS
-        files[CONF + "/php.ini"] = php_ini(site)
+        files.update(php_files(site))
         if uses_wpcli(site):
             files[WPCLI_FILE] = containerfile(WPCLI_FOLDER)     # its install steps' wp-cli, built when one runs
     b = site_build(site)
@@ -1115,7 +1224,8 @@ def install_sh(account, site, image=None):
         # An app with no files yet (a new site) is not started: its start command has nothing to run.
         pull += "[ -n \"$(ls -A %s 2>/dev/null)\" ] || echo %s; " % (_q(HTML), MARK_APP_EMPTY)
     if site.kind == "wordpress":
-        pull += loopback_sh() + no_egress_sh(site)
+        pull += loopback_sh()
+    pull += no_egress_sh(site)
     run_dir = "umask 077; mkdir -p %s || exit 1; " % _q(RUN_DIR) if site.kind in KINDS_PHP else ""
     return (_ENV + run_dir + write_files_sh(bool(b)) + "mkdir -p %s && chmod 0700 %s %s || exit 1; " % (
         _q(BACKUPS), _q(SITE), _q(BACKUPS)) + pull + "systemctl --user daemon-reload; echo %s" % _MARK_INSTALLED)
@@ -1332,10 +1442,14 @@ def loopback_sh():
 
 
 def no_egress_sh(site):
-    """Shell (as the account): a WordPress site with full egress has no proxy, so its unit and its hosts file go."""
-    if needs_egress(site):
+    """Shell (as the account): a PHP site without the proxy (full egress) loses its unit, hosts file and prepend file.
+
+    Nothing for a site that has the proxy, or is not a PHP site (an app's build has its own).
+    """
+    if site.kind not in KINDS_PHP or needs_egress(site):
         return ""
-    return "systemctl --user disable --now %s.service 2>/dev/null; rm -f %s; " % (EGRESS_UNIT, _q(EGRESS_HOSTS_FILE))
+    return "systemctl --user disable --now %s.service 2>/dev/null; rm -f %s%s; " % (
+        EGRESS_UNIT, _q(EGRESS_HOSTS_FILE), "" if site.kind == "wordpress" else " " + _q(PREPEND_FILE))
 
 
 def image_build_sh(b, path=BUILD_FILE):
