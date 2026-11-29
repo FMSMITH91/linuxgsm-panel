@@ -1,5 +1,4 @@
 {
-  "Websites run on the panel's own host for now: a managed host cannot run the panel's root helper, which websites need.": "Pour l'instant, les sites web tournent sur l'hôte du panneau lui-même : un hôte géré ne peut pas exécuter l'assistant root du panneau, dont les sites web ont besoin.",
   "This host's panel helper is missing or out of date. Run install.sh again as root, then try again.": "L'assistant du panneau manque sur cet hôte ou n'est pas à jour. Relancez install.sh en root, puis réessayez.",
   "This website has no proxy token yet. Save its settings again, then try again.": "Ce site web n'a pas encore de jeton du proxy. Enregistrez de nouveau ses réglages, puis réessayez.",
   "The signed catalog offers no image for this website's kind and version.": "Le catalogue signé ne propose aucune image pour le type et la version de ce site web.",

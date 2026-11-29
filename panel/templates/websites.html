@@ -24,6 +24,13 @@
   {% if no_add_host|default(false) %}
   <p id="ws-add-why" class="small text-secondary mb-2">Websites run on the panel's own host, which only a superadmin manages, so a superadmin adds them.</p>
   {% endif %}
+  {% set ws_jump = [("ws-list", "Websites")] %}
+  {% if customers_card|default(site_admin|default(false)) %}{% set ws_jump = ws_jump + [("wc-box", "Add a customer")] %}{% endif %}
+  {% if current_user.is_superadmin %}
+  {% set ws_jump = ws_jump + [("wp-card", "Web proxy & security settings"), ("wp-mode-box", "How visitors reach your sites"),
+                              ("wp-guard-box", "Blocked visitors"), ("wp-opts-box", "Security settings")] %}
+  {% endif %}
+  {% if ws_jump|length > 1 %}{% from "_jump_to.html" import jump_to %}{{ jump_to(ws_jump) }}{% endif %}
   <p id="ws-ports" class="small mb-1 ws-ports" role="status" hidden></p>
   <p id="ws-quota" class="small text-secondary mb-2" hidden></p>
   <div id="ws-list" class="ws-list" aria-live="polite">

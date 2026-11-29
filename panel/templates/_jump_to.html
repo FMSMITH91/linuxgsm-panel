@@ -1,0 +1,14 @@
+{# A compact "Jump to" list for a long page: one link per section, in page order, kept at the top as the page
+   scrolls (css .jump-to: sticky under the phone's top bar). Plain in-page links, so the keyboard reaches each
+   with Tab and Enter; a link whose section is a fold the viewer closed opens it (js/fold_memory.js). It hides
+   nothing: every section stays where it is, open. `items` is [(element id, label)]. #}
+{% macro jump_to(items) -%}
+<nav class="jump-to" aria-label="Jump to">
+  <span class="jump-to-label">Jump to</span>
+  <ul class="jump-to-list">
+    {%- for id, label in items %}
+    <li><a class="jump-to-link" href="#{{ id }}">{{ label }}</a></li>
+    {%- endfor %}
+  </ul>
+</nav>
+{%- endmacro %}

@@ -377,6 +377,9 @@
               this user out everywhere. They'll set their own the next time they sign in.</div>
           </div>
           <hr class="border-secondary">
+          {# Each checkbox list and switch the form carries, named: an unticked one posts nothing, and one the
+             request does not name keeps the account's value (routes/admin_notifications._edit_form). #}
+          <input type="hidden" name="fields" value="groups">
           <div class="mb-2" role="group" aria-labelledby="eu-groups-label">
             <span class="form-label mb-1 d-inline-block" id="eu-groups-label">Groups</span>
             <div class="form-text mt-0 mb-2">
@@ -399,6 +402,7 @@
             <hr class="border-secondary">
             <span class="form-label mb-1 d-inline-block" id="eu-acct-type-label">Account type</span>
             <div class="form-check form-switch">
+              <input type="hidden" name="fields" value="is_superadmin">
               <input type="checkbox" name="is_superadmin" class="form-check-input" role="switch" id="eu-superadmin">
               <label class="form-check-label" for="eu-superadmin">Super Administrator</label>
             </div>
@@ -411,6 +415,7 @@
             <hr class="border-secondary">
             <span class="form-label mb-1 d-inline-block" id="eu-status-label">Status</span>
             <div class="form-check form-switch">
+              <input type="hidden" name="fields" value="is_active">
               <input type="checkbox" name="is_active" class="form-check-input" role="switch" id="eu-active">
               <label class="form-check-label" for="eu-active">Active</label>
             </div>

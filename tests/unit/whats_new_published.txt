@@ -996,3 +996,29 @@ e0a99f98 Reset a website app's admin password from the panel.
 3257523f Websites, their databases and game updates run one action at a time.
 8739e2da Adding a customer no longer freezes the panel.
 57a41825 Putting two customers' websites on one domain asks first.
+36f1e9b7 Reset admin password for phpBB, Drupal, MyBB and Simple Machines Forum.
+a536f852 Move a WordPress site into a folder, or out of one.
+dde78d49 A "Jump to" list on Settings and Websites.
+9c4a478f Backup uploads a restart cut off are cleaned up.
+87722e7d Editing a user changes only what you changed.
+2c7229cc Restores, root file writes and swap files fail cleanly.
+a805bc45 Database restores report a damaged dump.
+01bf92b7 Drupal stays on https after sign-in.
+db8345a1 Saving a database row unchanged says so.
+1adfb300 SFTP sign-ins no longer lock out a busy address.
+f0b6c19e SFTP settings apply at once.
+aa653f19 SFTP transfers in both directions no longer stall.
+c72fd5f4 SFTP honours "create new".
+a1f260d0 Every game server has its SFTP folder.
+ba58ed61 Website folders over SFTP.
+5a4bc368 Long SFTP file names upload.
+2751291a B3 warnings say what is missing.
+320cbb2d B3 alerts keep going.
+4356b1c0 Websites never take over the panel's port 80/443 rule.
+4fd5e727 A single address on a Restricted allow list stays allowed.
+42281241 The Websites card says when the firewall is off.
+6d6394fe Prepare & Secure no longer opens SSH to the internet.
+6c7c0c8e Moving the panel's port keeps it tailnet-only.
+31756544 Rate limiting skips the websites' own 80/443 rule.
+cd8f0df0 Websites on your other hosts.
+691c394c Administrators can add websites on their hosts.

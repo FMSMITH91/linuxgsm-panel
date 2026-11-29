@@ -15,6 +15,15 @@ from panel.routes._shared import (_begin_bootstrap)
 from panel.ops import ssh_manager as _sm
 
 
+def _r6g_public_ssh(opts):
+    """Fold the request's public_ssh into enable_ufw ("public", recorded so in the audit row).
+
+    remote_bootstrap_vps takes no other key for it; UFW not asked for stays off whatever public_ssh says.
+    """
+    if opts.pop("public_ssh") and opts["enable_ufw"]:
+        opts["enable_ufw"] = "public"
+
+
 def register(app):
     @app.route("/api/remote/<int:remote_id>/bootstrap", methods=["POST"])
     @login_required
@@ -42,10 +51,12 @@ def register(app):
             "username": data.get("lgsm_user", ""),
             "install_fail2ban": _r12c_json_flag(data, "install_fail2ban", True),
             "do_reboot": _r12c_json_flag(data, "reboot", True),
+            # Off unless the operator ticks it: never SSH from anywhere unasked (OWASP Top 10:2025 A02).
+            "public_ssh": _r12c_json_flag(data, "public_ssh", False),
         }
         # Each switch is a JSON boolean or a 400: read by truthiness, {"reboot": "false"} rebooted
         # the host and {"enable_ufw": "no"} turned its firewall on.
-        _r12c_bad = [k for k in ("enable_ufw", "install_lgsm_deps", "install_fail2ban", "do_reboot")
+        _r12c_bad = [k for k in ("enable_ufw", "install_lgsm_deps", "install_fail2ban", "do_reboot", "public_ssh")
                      if opts[k] is None]
         if _r12c_bad:
             # Named as the request names them: `do_reboot` is the panel's key, read from "reboot".
@@ -53,6 +64,7 @@ def register(app):
             return jsonify({"success": False,
                             "message": i18n.tr("These options must be true or false: {names}.",
                                                names=", ".join(_sent))}), 400
+        _r6g_public_ssh(opts)
         # Refused HERE as well as in the worker: the worker's refusal came after the kick-off
         # audit row below, which then recorded whatever timezone and account text was posted.
         bad = _sm._bsval_refusal(opts["set_timezone"], opts["username"])

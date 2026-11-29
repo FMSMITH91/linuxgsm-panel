@@ -120,8 +120,8 @@ for _r30_what, (_r30_got, _r30_want) in _r30_grow.items():
 eq("lgsm output r30: the players-online line still reads with other tags before it on the same line",
    _lgp248.outcome("[ INFO ] a [ INFO ] Stopping x: 12 players are on the server: restart postponed", "restart"),
    {"code": "lgsm_postponed", "kind": "restart", "players": 12})
-eq("lgsm output r30: the key=value scrub still keeps a hyphen-led key and masks only its value",
-   _so248._redact("--db-password=" + _STANDIN248 + " next"), "--db-password=[redacted] next")
+eq("lgsm output r30: the key=value scrub still keeps a hyphen-led key and masks only its value (up to the next key)",
+   _so248._redact("--db-password=" + _STANDIN248 + " next --port=1"), "--db-password=[redacted] --port=1")
 
 
 # ── 2. the port check when the server's own account runs ─────────────────────────────────────────

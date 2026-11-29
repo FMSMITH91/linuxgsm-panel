@@ -397,7 +397,11 @@ def _write_one_shot(server, user, abspath, data_bytes, mk, selfname=None):
     # Staged beside the resolved target (_R22B_TARGET), so the rename stays inside one directory.
     # `base64 -d` is the one reader of stdin in the command; a refusal before it leaves it unread.
     t, st = _R22B_TARGET, _R22B_TARGET + ".paneltmp"
+    # The staged copy must hold every byte sent before it is renamed into place: a stdin cut short
+    # (the connection stalled, the panel stopped) ends the decode early with exit 0 at a 4-character
+    # boundary, and the part decoded so far replaced the file as "Saved".
     inner = (f"{mk} && {_R22B_MKDIR} && {{ base64 -d > {st} || {{ rm -f {st}; false; }}; }} "
+             f"&& {{ [ \"$(wc -c < {st})\" -eq {len(data_bytes)} ] || {{ rm -f {st}; false; }}; }} "
              f"&& {_keep_mode(t, st)} && {{ mv -f -T {st} {t} "
              f"|| {{ rm -f {st}; false; }}; }}")
     timeout = 60 + (len(data_bytes) * 4 // 3) // _WRITE_B64_RATE

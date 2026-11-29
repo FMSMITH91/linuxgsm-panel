@@ -204,6 +204,28 @@ def put(sid, entry):
     update_config(_mut)
 
 
+def swap(sid, build):
+    """Store `build(old)` as server `sid`'s entry (None removes it) in ONE write: (old, new).
+
+    `build` reads the stored entry and must not wait on anything: it runs under the config's write lock,
+    so a sweep's patch (a wipe finished) lands wholly before or wholly after it, never in between.
+    """
+    seen = {}
+
+    def _mut(cfg):
+        allw = _cmpd_all(cfg)
+        cfg[_CFG_KEY] = allw
+        old = allw.get(str(sid))
+        seen["old"] = old if isinstance(old, dict) else None
+        seen["new"] = build(seen["old"])
+        if seen["new"] is None:
+            allw.pop(str(sid), None)
+        else:
+            allw[str(sid)] = seen["new"]
+    update_config(_mut)
+    return seen["old"], seen["new"]
+
+
 def patch(sid, **fields):
     """Merge `fields` into server `sid`'s stored entry (nothing when there is none)."""
     def _mut(cfg):

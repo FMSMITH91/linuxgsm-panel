@@ -249,9 +249,10 @@ def _backups_unreadable55():
 def _redact_quoted55():
     red = _p9_so._redact('{"password": "correct horse battery", "user": "bob"} '
                          "{'token': 'zz9 yy8'} password=plain next")
-    check("redaction: a quoted secret value is redacted whole, not to its first blank",
-          not any(v in red for v in ("correct", "horse", "battery", "zz9", "yy8", "plain"))
-          and '"user": "bob"' in red and "next" in red, red)
+    check("redaction: a quoted secret value is redacted whole, not to its first blank (and an unquoted one past its "
+          "first word: `next` may be the value's own)",
+          not any(v in red for v in ("correct", "horse", "battery", "zz9", "yy8", "plain", "next"))
+          and '"user": "bob"' in red, red)
 
 
 # ── A07: who reaches root, as the helper reads sudoers ──────────────────────────────────────────

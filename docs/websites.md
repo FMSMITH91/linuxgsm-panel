@@ -27,9 +27,11 @@ processes, largest upload) takes the defaults from the web proxy card's Security
 
 If something the host needs is missing (for example the web proxy is not installed yet), the dialog
 says so on its first line, with one button that fixes it for a superadmin; anyone else is told to ask
-a superadmin. Websites run on the panel's own host for now, so the dialog offers no other host, and an
-administrator below a superadmin (who never manages that host) gets no **Add a website** button: the list says
-why instead. A missing web
+a superadmin. The dialog offers every host you may add a site on, the panel's own first (see
+[Where websites run](websites-runtime.md#where-websites-run)). An administrator below a superadmin gets the managed
+hosts their group holds `manage_websites` on; one whose group holds none gets no **Add a website** button, and
+the list says why instead. A host that cannot run websites is refused with the reason and the fix before anything
+is made. A missing web
 proxy does not hold **Create** back: a site can be made first and put online once
 the proxy is installed. A site that fails to start shows why, its last log lines and a **Retry** button. Retry sets
 the site up again (its account, files, image and container) and starts it, so it also recovers a site whose
@@ -93,20 +95,37 @@ signed catalog, like add-on updates: see [New app versions](#new-app-versions).
 
 ### Forgot the admin password
 
-A WordPress site's Overview has **Reset admin password** for whoever runs the site. After your panel password
-check it lists the site's WordPress administrators; pick one, and press **Set the new password**. Leave the
+The Overview of a WordPress, phpBB, Drupal, MyBB or Simple Machines Forum site has **Reset admin password** for
+whoever runs the site. After your panel password check it lists the app's administrators; pick one, and press
+**Set the new password**. Leave the
 password empty and the panel makes a 24-character one, shown once, as dots until you press Show (Copy copies it
 without showing it; a shown password hides again after 30 seconds, or when you leave the tab). A password you
-type needs 15 to 128 characters and is not shown back. You can set the administrator's email in the same step:
-an address that receives mail lets WordPress's own "Lost your password?" work later.
+type needs 15 to 128 characters and is not shown back. On WordPress you can set the administrator's email in the
+same step: an address that receives mail lets WordPress's own "Lost your password?" work later.
 
 The panel runs WordPress's own command-line tool (wp-cli) in a one-off locked-down container as the site's
 account, with plugins and themes not loaded: the administrator's name, the password and the email reach it as
 files only the site's account can read, never on a command line or in a log. Only an account with the
 administrator role can be changed, and it is signed out of WordPress everywhere. The panel never stores the
 password; the audit log records who reset which administrator of which site, and whether the email changed,
-never the password or the address. For phpBB, Drupal, MyBB and SMF the card says to use the app's own "Forgot
-password" link, which needs the site to send mail.
+never the password or the address.
+
+For the other four apps the panel runs PHP in a one-off container of the site's own image, reads the app's own
+settings file for its database, and stores the password the way the app does, so its own sign-in reads it:
+
+- **phpBB**: phpBB's default hash (Argon2id with phpBB's settings; bcrypt when PHP lacks Argon2). phpBB's
+  command-line tool has no command that sets a password. The administrator's sessions and "remember me" keys
+  are deleted. An administrator is a founder or a member of the Administrators group.
+- **Drupal**: Drupal's own user API, as `drush user:password` does (drush is not part of the site's files);
+  Drupal ends the account's sessions itself. An administrator is user 1 or has a role marked administrator.
+- **MyBB**: MyBB's own salted MD5 scheme, which is the only one its sign-in reads (the card says so); a new
+  login key ends every "remember me" cookie. An administrator is in a group with Admin CP access.
+- **Simple Machines Forum**: SMF's own bcrypt of the lower-cased name and the password; a new salt ends every
+  login cookie. An administrator is in the Administrator group.
+
+Drupal and SMF use bcrypt, which reads only the first 72 bytes: the panel refuses a longer typed password (for
+SMF the name counts too) and makes a generated one fit. The email field is offered on WordPress only. Other apps'
+cards say to use the app's own "Forgot password" link, which needs the site to send mail.
 
 ## New app versions
 
@@ -170,12 +189,19 @@ the Websites page:
   starting the connector and says it did not start when it stopped in that time (Cloudflare refuses a
   wrong token only once the connector has started). Switching to Tunnel closes ports 80 and 443 first, so
   the sites are never reachable straight at the host while the mode says Tunnel, even when the connector
-  fails; a failed apply says the ports were closed. **Check the web proxy** on the card shows the proxy's
+  fails; a failed apply says the ports were closed (or, with the host's firewall off, that its stored rules were not changed). **Check the web proxy** on the card shows the proxy's
   version and state and, in tunnel mode, the connector's; **Apply again** applies the host's settings again.
 
 In Public and Restricted mode, ports 80 and 443 are opened in the host's firewall when the first site
 goes online and closed again when the last one goes offline; the web proxy stops too, so nothing
-listens. When the host's firewall is off, the page says so: the ports are then reachable regardless. A
+listens. Only the websites' own rules (labelled `lgsmpanel-websites`) are ever closed: where a rule of
+yours already decides 80 or 443 (an allow for a reverse proxy, a deny), it is left as it is and the
+answer names it. Where 80 or 443 is also the panel's or SSH's port, sites cannot go online and those
+rules are left alone; where the panel sits behind a reverse proxy (`trust_proxy`), the websites add no
+rule on 80 or 443 and say so, so open them on the host's Network tab if the sites need them.
+When the host's firewall is off, the page says so: the ports are then reachable regardless, and the panel
+neither adds nor removes a rule for them (an inactive ufw lists none of its stored rules), so any stored
+allow applies again once the firewall is turned on. A
 cloud provider's own firewall is outside the panel's reach: open or close 80 and 443 there yourself.
 The panel's own address and port are never served through the web proxy.
 
@@ -397,8 +423,17 @@ How it works:
   address the visitor was refused on. **Purge cache** on a site in a folder empties the whole domain's cache
   (the other sites refill theirs on the next visit).
 - A static, PHP or Node.js site with no address yet moves into a folder when you add the folder: its own
-  server is written again (a running site restarts). A one-click app keeps the address it was installed with
-  in its own settings, so its folder is chosen when it is installed.
+  server is written again (a running site restarts).
+- A WordPress site with no address left moves to the first one you add: into a folder, out of one, or to
+  another domain. The panel backs the site up first (Backups tab), reads WordPress's current address, tries
+  wp-cli's `search-replace` of it with the new one as a dry run, then runs it for real (every link and setting,
+  serialized values included; post GUIDs are left as they are, as WordPress advises) and sets WordPress Address
+  and Site Address, then writes the site's own server for the folder. WordPress sets its cookie paths from its
+  address, so they follow. If a step fails before the rewrite nothing changes and the address is not added; if
+  the rewrite or the server fails, the backup is put back. Links to other sites on the same domain that start
+  with the old address are rewritten too, so check them after a move from a domain's root into its folder.
+- phpBB, Drupal, MyBB and Simple Machines Forum keep the address they were installed with in their own
+  settings, so their folder is chosen when they are installed.
 
 ### Your own certificate
 

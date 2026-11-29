@@ -193,7 +193,7 @@ def _s216_upgrade():
 # ── 2. untouchable through /users ───────────────────────────────────────────────────────────────
 def _edit216(actor, target, **form):
     data = {"username": form.pop("username", None) or _row216(target)[0], "is_active": "on",
-            "is_superadmin": "on", "display_name": "p216 edited"}
+            "is_superadmin": "on", "display_name": "p216 edited", "fields": ["groups", "is_active", "is_superadmin"]}
     data.update(form)
     data = {k: v for k, v in data.items() if v is not None}
     return _p9_client(actor).post("/users/%d/edit" % target, data=data, headers=_XHR216)

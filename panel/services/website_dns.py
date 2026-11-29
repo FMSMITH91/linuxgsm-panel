@@ -62,6 +62,7 @@ def resolve(domain, lookup=None):
 _TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 LOCAL_FRESH = 60                  # seconds the panel host's interface addresses are reused
 _LOCAL = {"at": None, "addrs": set()}
+_REMOTE = {}                      # (id, host, port) of a managed host -> (monotonic time read, its addresses)
 
 
 def _iface_addresses(text):
@@ -107,6 +108,35 @@ def local_addresses(now=None):
     return set(addrs)
 
 
+def _read_remote_ip(remote):
+    """`ip -o addr show` on a managed host, as the panel's sign-in there, in the C locale; "" when unread."""
+    from panel.ops.ssh_manager import _core
+    try:
+        out, _err, rc = _core.run_command(remote, "export LC_ALL=C.UTF-8 LANG=C.UTF-8; unset LANGUAGE; ip -o addr show",
+                                          timeout=15, sudo=False)
+    except Exception:  # noqa: BLE001 - unread is an answer: the stored public address is still used
+        return ""
+    return out if rc == 0 else ""
+
+
+def remote_addresses(remote, now=None):
+    """A managed host's own public addresses, IPv4 and IPv6, read from its interfaces (reused LOCAL_FRESH seconds).
+
+    The same filter as the panel host's (_iface_addresses), so a domain matches the host its site runs on, and an
+    address the host gained or lost is noticed. A read that fails is not kept: the next check asks again.
+    """
+    now = time.monotonic() if now is None else now
+    key = (getattr(remote, "id", None), getattr(remote, "host", None), getattr(remote, "port", None))
+    hit = _REMOTE.get(key)
+    if hit is not None and now - hit[0] < LOCAL_FRESH:
+        return set(hit[1])
+    text = _read_remote_ip(remote)
+    addrs = _iface_addresses(text)
+    if text:
+        _REMOTE[key] = (now, addrs)
+    return set(addrs)
+
+
 # A host's public address (RemoteServer.public_ip) was found once by the Servers page and kept for good. A DNS check
 # from the Websites page looks it up again, at most once per PUBLIC_IP_FRESH seconds per host, with the panel's own
 # lookup (ssh_manager remote_public_ip: the host's default-route address, and only behind NAT the one outside service
@@ -140,9 +170,10 @@ def refresh_public_ip(remote, now=None):
 def host_addresses(remote):
     """The host's public addresses a domain must point at.
 
-    Its cached public IP and its address when public, and for the panel's own host (where websites run) the
-    public IPv4 and IPv6 addresses on its interfaces, read again every LOCAL_FRESH seconds: a correct AAAA
-    record matches, and a changed address is noticed without the Servers page.
+    Its cached public IP and its address when public, and the public IPv4 and IPv6 addresses on ITS interfaces
+    (the panel's own host's read here, a managed host's over SSH), read again every LOCAL_FRESH seconds: a correct
+    AAAA record matches, a changed address is noticed without the Servers page, and a domain pointing at another
+    host the panel manages never counts as this site's.
     """
     out = set()
     for text in (getattr(remote, "public_ip", "") or "", getattr(remote, "host", "") or ""):
@@ -151,6 +182,8 @@ def host_addresses(remote):
             out.add(str(ip))
     if getattr(remote, "is_local", False) or getattr(remote, "auth_method", "") == "local":
         out |= local_addresses()
+    elif remote is not None:
+        out |= remote_addresses(remote)
     return out
 
 

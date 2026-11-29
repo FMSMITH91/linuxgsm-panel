@@ -22,6 +22,7 @@ import importlib.machinery as _mach299
 import importlib.util as _ilu299
 import io as _io299
 import json as _json299
+import logging as _logging299
 import os
 import re as _re299
 import stat as _stat299
@@ -29,6 +30,7 @@ import subprocess as _sp299  # nosec B404 - python3 -I over this part's own scra
 import sys as _sys299
 import tarfile as _tar299
 import tempfile as _tf299
+import threading as _thr299
 import zipfile as _zip299
 from datetime import datetime as _dt299
 from types import SimpleNamespace as _NS299
@@ -45,6 +47,7 @@ from panel.services import websites_egress as _eg299
 from panel.services import websites_proxy as _wp299
 from panel.services import websites_recipes as _wr299
 
+_log299 = _logging299.getLogger("part299")
 _FLOOR_PATH299 = os.path.join(_root, "panel", "addon_images", "catalog.json")
 with open(_FLOOR_PATH299, encoding="utf-8") as _fh299:
     _FLOOR_DOC299 = _json299.load(_fh299)
@@ -815,16 +818,37 @@ class _Core299:
 
     def run_privileged(self, _remote, verb, args=(), **_kw):
         self.calls.append((verb, list(args)))
+        if verb == "ufw-delete-num-if":
+            self._drop(int(args[0]))
         return (self.ufw_out, "", 0) if verb == "ufw-status" else ("", "", 0)
+
+    def _drop(self, num):
+        """Remove rule `num` from the listing and number the ones after it down, as ufw does."""
+        lines, n = [], 0
+        for line in self.ufw_out.splitlines():
+            m = _re299.match(r"\[\s*(\d+)\](.*)", line)
+            if m and int(m.group(1)) == num:
+                continue
+            if m:
+                n += 1
+                line = "[%2d]%s" % (n, m.group(2))
+            lines.append(line)
+        self.ufw_out = "\n".join(lines) + "\n"
+
+    def ufw_lock(self, _remote):
+        return _thr299.RLock()
+
+    _log = _log299
 
 
 def _with_core299(core, fn):
-    saved = _smw299._core
-    _smw299._core = core
+    """Run `fn` with `core` standing in for websites' _core, and neither SSH's nor the panel's port on 80/443."""
+    saved = _smw299._core, _smw299._own_web_ports, _smw299._behind_proxy
+    _smw299._core, _smw299._own_web_ports, _smw299._behind_proxy = core, lambda _r: set(), lambda _r: False
     try:
         return fn()
     finally:
-        _smw299._core = saved
+        _smw299._core, _smw299._own_web_ports, _smw299._behind_proxy = saved
 
 
 _UFW299 = """Status: active
@@ -845,20 +869,25 @@ def _s299_ports():
     eq("ports (ports_apply): switching to restricted adds the allow-list rules with the label and removes the open-to-"
        "all ones, IPv4 and IPv6 alike, never touching an unlabelled rule",
        (ok, [c for c in core.calls if c[0] != "ufw-status"]),
-       (True, [("ufw-allow-from-port", ["203.0.113.0/24", "443", "tcp", "lgsmpanel-websites"]),
-               ("ufw-allow-from-port", ["203.0.113.0/24", "80", "tcp", "lgsmpanel-websites"]),
-               ("ufw-delete-allow-proto-port", ["tcp", "443"]), ("ufw-delete-allow-proto-port", ["tcp", "80"])]))
+       (True, [("ufw-allow-from-port", ["203.0.113.0/24", "80", "tcp", "lgsmpanel-websites"]),
+               ("ufw-allow-from-port", ["203.0.113.0/24", "443", "tcp", "lgsmpanel-websites"])] + _DELS299))
+
+
+# The labelled rules of _UFW299, deleted highest number first, each by number naming the rule it means.
+_DELS299 = [("ufw-delete-num-if", [5, "80/tcp (v6) ALLOW IN Anywhere (v6) # lgsmpanel-websites"]),
+            ("ufw-delete-num-if", [3, "443/tcp ALLOW IN Anywhere # lgsmpanel-websites"]),
+            ("ufw-delete-num-if", [2, "80/tcp ALLOW IN Anywhere # lgsmpanel-websites"])]
 
 
 def _s299_ports1b():
     core = _Core299(_UFW299)
     _with_core299(core, lambda: _smw299.ports_apply(None, _proxy299("public"), False))
     eq("ports (ports_apply): the last site disabled removes both labelled rules", [c for c in core.calls if c[0] != "ufw-status"],
-       [("ufw-delete-allow-proto-port", ["tcp", "443"]), ("ufw-delete-allow-proto-port", ["tcp", "80"])])
+       _DELS299)
     core = _Core299(_UFW299)
     _with_core299(core, lambda: _smw299.ports_apply(None, _proxy299("tunnel", provider="cloudflare"), True))
     eq("ports (ports_apply): tunnel mode opens nothing and closes what was open",
-       len([c for c in core.calls if c[0].startswith("ufw-delete")]) == 2 and not [c for c in core.calls if
+       len([c for c in core.calls if c[0].startswith("ufw-delete")]) == 3 and not [c for c in core.calls if
                                                                                     c[0].startswith("ufw-allow")], True)
     core = _Core299(_UFW299)
     _with_core299(core, lambda: _smw299.ports_apply(None, _proxy299("public"), True))
@@ -867,11 +896,12 @@ def _s299_ports1b():
 
 
 def _s299_ports2():
-    core = _Core299(_UFW299, local=False)
-    eq("ssh layer: a managed host is refused in words before anything is sent",
-       (_with_core299(core, lambda: _smw299.ports_apply(None, _proxy299("public"), True)),
-        _with_core299(core, lambda: _smw299.egress_guard(None)), core.calls),
-       ((False, _smw299.ONLY_LOCAL), (False, _smw299.ONLY_LOCAL), []))
+    here, there = _Core299(_UFW299), _Core299(_UFW299, local=False)
+    restricted = _proxy299("restricted", ["203.0.113.0/24"])
+    eq("ssh layer: a managed host's ports 80/443 are set by the same labelled rules as the panel host's (its own ufw, "
+       "through run_privileged's rendering for that host)",
+       (_with_core299(there, lambda: _smw299.ports_apply(None, restricted, True)), there.calls),
+       (_with_core299(here, lambda: _smw299.ports_apply(None, restricted, True)), here.calls))
     groups = [{"comment": "lgsmpanel-websites", "port_num": "443", "proto_label": "TCP", "action": "ALLOW"},
               {"comment": "lgsmpanel-websites", "port_num": "22", "proto_label": "TCP", "action": "ALLOW"},
               {"comment": "something", "port_num": "80", "proto_label": "TCP", "action": "ALLOW"}]

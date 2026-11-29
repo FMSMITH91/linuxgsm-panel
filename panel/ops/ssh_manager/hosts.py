@@ -311,10 +311,14 @@ def _fwa_open_verb(port, proto, family, cmt):
     return "ufw-allow-proto-port", [proto, str(port), cmt], f"{port}/{proto}"
 
 
-def remote_ufw_open_port(server, port, protocol="tcp", comment="", family="both"):
+def remote_ufw_open_port(server, port, protocol="tcp", comment="", family="both", like=None, tailnet=False):
     """Open a port on the remote server via UFW. protocol 'both'/'any' opens TCP+UDP
     in a single rule (a bare `ufw allow <port>` covers both). `family` v4 or v6 keeps the rule to
-    that address family (ufw-allow-port-family); both, the default, is the rule it always was."""
+    that address family (ufw-allow-port-family); both, the default, is the rule it always was.
+
+    `like` (a port): open `port` over TCP only as port `like` is reached now, read and written under one
+    hold of the host's ufw lock (_r6g_open_like; `tailnet`: the panel is served over Tailscale) -> (ok,
+    message, whether a rule was added)."""
     try:
         port = _ufw_port_int(port)
     except (TypeError, ValueError):
@@ -325,11 +329,96 @@ def remote_ufw_open_port(server, port, protocol="tcp", comment="", family="both"
     if family not in ("both", "v4", "v6"):
         return False, "Invalid address family"
     cmt = re.sub(r"[^A-Za-z0-9 _.-]", "", comment or "")[:60]
+    if like is not None:
+        with _core.ufw_lock(server):
+            return _r6g_open_like(server, port, int(like), tailnet, cmt)
     verb, vargs, label = _fwa_open_verb(port, proto, family, cmt)
     out, err, rc = _core.run_privileged(server, verb, vargs, timeout=15)
     if rc == 0:
         return True, i18n.Sentence("Port {port} opened on remote", port=label)
     return False, err or out or "Unknown error"
+
+
+def _r6g_open_like(server, port, like, tailnet, cmt):
+    """Open `port`/tcp for the panel where port `like` is open to everyone now -> (ok, message, rule added).
+
+    The panel's port move opened the new port from Anywhere in both families whatever reached the panel: a
+    panel kept to the tailnet ("Close public panel port", Tailscale Serve) went public again, and an
+    operator's DENY on the new port was replaced in place by the allow (ufw rewrites a rule that differs
+    only in its action or comment). Now, on an active firewall:
+      * served over Tailscale (`tailnet`): nothing public is added, and said;
+      * otherwise only the families whose first public rule for `like` lets everyone in get the allow, and
+        only where no rule decides `port` yet: one that lets it in needs nothing, one that blocks it refuses
+        (named, never written over);
+      * `like` open to everyone in no family: refused (which rule `port` needs is not known), unless the
+        default incoming policy lets every port in.
+    A firewall that cannot be read refuses; with UFW off or not installed nothing is added, and said.
+    The caller holds the host's ufw lock.
+    """
+    st = _r6g_rule_read(server)
+    stop = _r6g_open_stop(st, port, tailnet)
+    if stop is not None:
+        return stop
+    groups = st.get("groups") or []
+    fams = ["IPv4"] + (["IPv6"] if any("IPv6" in (g.get("families") or ()) for g in groups) else [])
+    public = [f for f in fams if _r6g_open_to_all(groups, like, [f])]
+    if not public:
+        if firewall.remote_ufw_default_allows_in(server):
+            return True, i18n.Sentence("Firewall: every port is let in by default, so no rule was added for {port}.",
+                                       port=port), False
+        return False, i18n.Sentence("Port {cur}/tcp is not open to everyone, so the panel can't tell which rule port "
+                                    "{port} needs. Add the same rule for port {port}/tcp first.",
+                                    cur=like, port=port), False
+    return _r6g_open_families(server, groups, port, public, cmt)
+
+
+def _r6g_open_stop(st, port, tailnet):
+    """_r6g_open_like's answer before any rule is read for it (`st`: _r6g_rule_read's), or None to go on."""
+    if st.get("unreachable"):
+        return False, i18n.Sentence("Couldn't read the firewall, so port {port} was not opened.", port=port), False
+    if not st.get("installed") or not st.get("enabled"):
+        return True, i18n.Sentence("Firewall: UFW is not on, so no rule was added for {port}. Add one before turning "
+                                   "UFW on.", port=port), False
+    if tailnet:
+        return True, i18n.Sentence("Firewall: port {port} kept tailnet-only, as the panel is served over Tailscale: no "
+                                   "public rule was added.", port=port), False
+    return None
+
+
+def _r6g_rule_read(server):
+    """`ufw status numbered` as {installed, enabled, groups} (unannotated), or {unreachable: True} when unread."""
+    out, _err, rc = _core.run_privileged(server, "ufw-status", ["numbered"], timeout=15)
+    if rc == 127:
+        return {"installed": False, "enabled": False, "groups": []}
+    if rc != 0 or not (out or "").strip():
+        return {"unreachable": True}
+    rules = []
+    for line in out.splitlines():
+        m = firewall._UFW_NUMBERED_RE.match(line)
+        if m:
+            rules.append({"num": m.group(1), "detail": re.sub(r"\s{2,}", "  ", m.group(2).strip())})
+    return {"installed": True, "enabled": firewall._ufw_is_active(out), "groups": firewall._group_ufw_rules(rules)}
+
+
+def _r6g_open_families(server, groups, port, public, cmt):
+    """_r6g_open_like's write: the allow for `port`/tcp in each family of `public` no rule decides yet."""
+    todo = []
+    for fam in public:
+        first = _r6g_first_public(groups, port, fam)
+        if first is None:
+            todo.append(fam)
+        elif first.get("action") not in ("ALLOW", "LIMIT"):
+            return False, i18n.Sentence("Port {port}/tcp is blocked by the firewall rule `{rule}`, so the panel would be "
+                                        "unreachable there. Remove or change that rule first.",
+                                        port=port, rule=_rule_label(first)), False
+    if not todo:
+        return True, i18n.Sentence("Firewall: port {port} is already open.", port=port), False
+    family = "both" if len(todo) == 2 else ("v4" if todo == ["IPv4"] else "v6")
+    verb, vargs, label = _fwa_open_verb(port, "tcp", family, cmt)
+    out, err, rc = _core.run_privileged(server, verb, vargs, timeout=15)
+    if rc == 0:
+        return True, i18n.Sentence("Port {port} opened on remote", port=label), True
+    return False, err or out or "Unknown error", False
 
 
 # What ufw accepts after `port`: one port, or a lo:hi range. The verb's own _portspec is the
@@ -521,6 +610,9 @@ def _r42f_limit_held(server, port, proto, limit):
     spec = "%d/%s" % (port, proto)
     before, _, brc = _core.run_privileged(server, "ufw-status", ["numbered"], timeout=15)
     before = (before or "") if brc == 0 else ""
+    labelled = _r6g_labelled_refusal(before, port, proto)
+    if labelled is not None:
+        return False, labelled
     if not limit:
         return _r42f_unlimit(server, spec, before, brc)
     refusal = _r42f_limit_refusal(server, before if brc == 0 else None, port, proto)
@@ -531,6 +623,23 @@ def _r42f_limit_held(server, port, proto, limit):
         return False, err or out or "Unknown error"
     other, split, unsplit = _r42f_split_bare(server, port, proto, before)
     return _r42f_limit_read_back(server, port, proto, before, (other, split, unsplit))
+
+
+def _r6g_labelled_refusal(before, port, proto):
+    """Why a rate limit, or lifting one, must leave `port`/`proto` alone, or None: the websites' own rule holds it.
+
+    `ufw limit` (and "remove the rate limit", an `ufw allow` with no comment) REPLACES a rule that differs only
+    in action or comment, label and all: the websites' `443/tcp ALLOW # lgsmpanel-websites` became an untagged
+    LIMIT, which the websites no longer knew as theirs, so 443 stayed open after the last site went offline.
+    """
+    for v6 in (False, True):
+        for r in _ufw_public_rules(before, v6=v6):
+            if r["comment"].strip() in firewall.INTENTIONAL_RULES and r["to"] in ("%d/%s" % (port, proto), str(port)):
+                return i18n.Sentence("{spec} is open through the websites' own firewall rule (`{rule}`), which the "
+                                     "panel opens and closes with the sites. A rate limit would replace it without its "
+                                     "label, and the port would stay open once no site is online. Nothing was changed.",
+                                     spec="%d/%s" % (port, proto), rule=r["detail"])
+    return None
 
 
 def _r42f_unlimit(server, spec, before, brc):
@@ -1151,6 +1260,22 @@ def _first_rule_for(groups, port, proto):
     match), or None when no rule names it."""
     hits = [g for g in groups if g.get("nums") and _rule_covers(g, port, proto)]
     return min(hits, key=lambda g: min(g["nums"])) if hits else None
+
+
+def _r6g_first_public(groups, port, fam):
+    """The rule group a TCP connection from anywhere to `port` meets first in family `fam` ("IPv4"/"IPv6"), or None.
+
+    ufw keeps one list per family and stops at the first match in it, so a group's place is its number in
+    that family (fam_nums). Inbound, on no interface, from anywhere, naming the port (_rule_covers).
+    """
+    hits = [(min((g.get("fam_nums") or {}).get(fam) or [1 << 20]), i, g) for i, g in enumerate(groups or ())
+            if fam in (g.get("families") or ()) and _rule_covers(g, int(port), "tcp")]
+    return min(hits)[2] if hits else None
+
+
+def _r6g_open_to_all(groups, port, fams):
+    """Whether, in every family of `fams`, the first public rule for `port`/tcp lets everyone in (ALLOW or LIMIT)."""
+    return all((_r6g_first_public(groups, port, f) or {}).get("action") in ("ALLOW", "LIMIT") for f in fams)
 
 
 def _rule_label(g):
@@ -2592,6 +2717,9 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     A caller that knows a game server it manages here was last seen online passes do_reboot=False:
     the reboot step then only reports a pending reboot, whatever the process probe says.
 
+    `enable_ufw` "public": as True, and the operator chose to let SSH in from anywhere (rate limited). Without
+    it no public SSH rule is added where SSH is not open to everyone already (_r6g_bootstrap_ufw).
+
     Returns (success, message, log).
     """
     # Both values arrive raw from the request and reach verbs whose validators RAISE. Checked here,
@@ -2723,54 +2851,13 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     # closed port — and its fail2ban jail banned on a port nothing listened on.
     ssh_ports = _bootstrap_ssh_ports(server) if (enable_ufw or install_fail2ban) else []
     if enable_ufw:
+        public_ssh = enable_ufw == "public"
         emit(i18n.Sentence("Configuring UFW firewall (deny incoming, rate-limit SSH on port {ports})",
-                           ports=", ".join(ssh_ports)))
-        # Rate-limit SSH by default — `ufw limit` allows SSH (so we never lock ourselves
-        # out) while throttling brute-force sources. We do NOT add a plain `allow 22`:
-        # a lower-numbered allow rule would match first and shadow the limit, leaving SSH
-        # effectively unthrottled. EVERY SSH port, and all of them before anything is removed or
-        # switched on: one that failed would be a port UFW is about to close.
-        _l_rc, _l_why = 0, ""
-        for _sp in ssh_ports:
-            _l_out, _l_err, _l_rc = _core.run_privileged(server, "ufw-limit-port", ["%s/tcp" % _sp],
-                                                         timeout=15)
-            if _l_rc != 0:
-                _l_why = i18n.Sentence("`ufw limit {port}/tcp` failed ({why})", port=_sp,
-                                       why=(_l_err or _l_out or "exit %s" % _l_rc).replace("\n", " ").strip()[:160])
-                break
-        if _l_rc == 0:
-            # The same goes for `ufw allow OpenSSH` / a bare `ufw allow 22` already on the host:
-            # to ufw neither is the `22/tcp` rule above, so the limit is appended AFTER them and
-            # never reached. Removed only now that the limit is in place, so SSH is never left
-            # unallowed — and only when 22 IS one of the ports just limited.
-            if "22" in ssh_ports:
-                for _verb, _args in _SSH22_SHADOWING:
-                    _core.run_privileged(server, _verb, _args, timeout=15)
-            # Read, both: a container-class VPS whose `ufw --force enable` fails ("problem running
-            # ufw-init") or times out was reported "VPS bootstrap complete" with its firewall off.
-            _dd = _core.run_privileged(server, "ufw-default", ["deny", "incoming"], timeout=15)
-            _core.run_privileged(server, "ufw-default", ["allow", "outgoing"], timeout=15)
-            _en = _core.run_privileged(server, "ufw-enable", [], timeout=15)
-            # Worded apart: a failed default with `ufw enable` at 0 leaves UFW ON, so "the
-            # firewall was NOT enabled" was false there; what failed is the incoming policy.
-            if _en[2] != 0:
-                ufw_enable_failed = i18n.Sentence("the firewall was NOT enabled: `ufw enable` failed ({why})",
-                                                  why=_r11a_why(_en))
-                note(i18n.Sentence("NOT DONE: {why} — the firewall is not protecting this host.",
-                                   why=ufw_enable_failed))
-            elif _dd[2] != 0:
-                ufw_enable_failed = i18n.Sentence("UFW is on, though its default incoming policy could not be set to "
-                                                  "deny: `ufw default deny incoming` failed ({why})", why=_r11a_why(_dd))
-                note(i18n.Sentence("NOT DONE: {why} — run `ufw status verbose` on the host to see the "
-                                   "policy in force.", why=ufw_enable_failed))
-        else:
-            # The limit's exit code was never read, so when it failed the rules that DO let SSH in
-            # were deleted "now that the limit is in place" and UFW was switched on at deny-incoming
-            # — a fresh host cut off from SSH mid-bootstrap. Nothing is removed and the firewall is
-            # left as it was; the job says so rather than "complete".
-            ufw_not_enabled = _l_why
-            note(i18n.Sentence("NOT DONE: {why}. UFW was left as it was — turning it on without a rule "
-                               "letting SSH in would lock this host out.", why=ufw_not_enabled))
+                           ports=", ".join(ssh_ports)) if public_ssh else
+             i18n.Sentence("Configuring UFW firewall (deny incoming; SSH on port {ports} kept to the way it is "
+                           "reached now)", ports=", ".join(ssh_ports)))
+        with _core.ufw_lock(server):
+            ufw_not_enabled, ufw_enable_failed = _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh)
 
     # ── 6. Basic SSH hardening ──
     emit("Hardening SSH configuration")
@@ -6002,6 +6089,109 @@ def change_ssh_port(server, new_port, bind_addr=""):
 # `22/tcp` leaves them in place — AHEAD of whatever was just appended, where every connection
 # meets them first. Removed wherever the panel sets what public SSH is.
 _SSH22_SHADOWING = (("ufw-delete-allow-app", ["OpenSSH"]), ("ufw-delete-allow-port", ["22"]))
+
+
+def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
+    """Bootstrap step 5, under the host's ufw lock -> (why UFW was left as it was, why switching it on failed).
+
+    It ran `ufw limit <port>/tcp` for every SSH port, which adds the rule from Anywhere in both families:
+    on a host whose SSH was tailnet-only or open to one source, Prepare & Secure turned public SSH back on
+    without anyone asking. Then it switched UFW on at deny-incoming without the Firewall page's enable
+    guard. Now:
+      * a port is rate limited only where every family already lets everyone in (the limit then rewrites
+        that rule in place), or where the operator chose public SSH (`public_ssh`);
+      * any other SSH port keeps the way it is reached now, and the panel's own SSH session gets a rule
+        from its own source only where no rule names that source and port yet (_r6g_session_rule);
+      * the default deny and the switch go through the same checks as the Firewall page
+        (firewall._fwa_policy_refusal: SSH in every family it is reached in, the panel's connections, a
+        family ufw would drop whole, a stored DENY above the limit), on the rules as they read afterwards.
+    A refusal leaves the incoming policy and the switch as they were, and says so before the reboot.
+    """
+    st, why = firewall._fwa_checked_settings(server)
+    groups = firewall._fwa_rule_groups(server, st) if st is not None else None
+    if groups is None:
+        why = why or firewall._FWA_UNREAD
+        note(i18n.Sentence("NOT DONE: {why} UFW was left as it was.", why=why))
+        return why, ""
+    limit = ssh_ports if public_ssh else _r6g_public_ssh_ports(groups, ssh_ports, st)
+    why = _r6g_bootstrap_limits(server, limit, note)
+    if why:
+        return why, ""
+    kept = [p for p in ssh_ports if p not in limit]
+    if kept:
+        note(i18n.Sentence("SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached "
+                           "(the tailnet, one source or one interface): no public rule was added.",
+                           ports=", ".join(kept)))
+        _r6g_session_rule(server, groups, kept, note)
+    return _r6g_bootstrap_switch(server, note)
+
+
+def _r6g_public_ssh_ports(groups, ssh_ports, st):
+    """The SSH ports every family lets everyone into now (IPv6 counted unless ufw's settings say IPV6=no)."""
+    fams = ["IPv4"] + (["IPv6"] if st.get("ipv6") is not False else [])
+    return [p for p in ssh_ports if _r6g_open_to_all(groups, p, fams)]
+
+
+def _r6g_bootstrap_limits(server, limit, note):
+    """Rate limit each SSH port of `limit`, then drop what shadows 22's limit: None, or why one limit failed."""
+    for port in limit:
+        out, err, rc = _core.run_privileged(server, "ufw-limit-port", ["%s/tcp" % port], timeout=15)
+        if rc != 0:
+            # The limit's exit code was never read, so when it failed the rules that DO let SSH in were
+            # deleted "now that the limit is in place" and UFW was switched on at deny-incoming.
+            why = i18n.Sentence("`ufw limit {port}/tcp` failed ({why})", port=port,
+                                why=(err or out or "exit %s" % rc).replace("\n", " ").strip()[:160])
+            note(i18n.Sentence("NOT DONE: {why}. UFW was left as it was — turning it on without a rule "
+                               "letting SSH in would lock this host out.", why=why))
+            return why
+    # `ufw allow OpenSSH` / a bare `ufw allow 22` is not the `22/tcp` rule above to ufw, so the limit is
+    # appended after it and never reached: removed now that the limit is in place, only when 22 was limited.
+    if "22" in limit:
+        for verb, args in _SSH22_SHADOWING:
+            _core.run_privileged(server, verb, args, timeout=15)
+    return None
+
+
+def _r6g_session_rule(server, groups, kept, note):
+    """Let the panel's own SSH session in on its port from its own source, where no rule names them yet."""
+    conn = _r38a_session_conn(server) if _r26b_dials_after_bind(server) else None
+    if conn is None or str(conn.dport) not in kept or conn.src is None:
+        return
+    src = str(conn.src)
+    if any(not g.get("is_iface") and _r15a_src_key(g.get("src")) == _r15a_src_key(src)
+           and _rule_covers(dict(g, scope="Any address"), int(conn.dport), "tcp") for g in groups):
+        return
+    _o, _e, rc = _core.run_privileged(server, "ufw-allow-from-port", [src, str(conn.dport), "tcp", "SSH panel"],
+                                      timeout=15)
+    if rc == 0:
+        note(i18n.Sentence("Added a firewall rule letting SSH in on port {port} from {source} only, the address the "
+                           "panel connects from.", port=conn.dport, source=src))
+
+
+def _r6g_bootstrap_switch(server, note):
+    """Default incoming deny, outgoing allow and UFW on, after the enable guard: (why left as it was, why it failed)."""
+    st, why = firewall._fwa_checked_settings(server)
+    why = why or firewall._fwa_policy_refusal(server, "incoming", "deny", False, st)
+    if why:
+        note(i18n.Sentence("NOT DONE: {why} UFW's incoming policy and its on/off switch were left as they were.",
+                           why=why))
+        return why, ""
+    dd = _core.run_privileged(server, "ufw-default", ["deny", "incoming"], timeout=15)
+    _core.run_privileged(server, "ufw-default", ["allow", "outgoing"], timeout=15)
+    en = _core.run_privileged(server, "ufw-enable", [], timeout=15)
+    # Worded apart: a failed default with `ufw enable` at 0 leaves UFW ON, so "the firewall was NOT
+    # enabled" was false there; what failed is the incoming policy.
+    if en[2] != 0:
+        failed = i18n.Sentence("the firewall was NOT enabled: `ufw enable` failed ({why})", why=_r11a_why(en))
+        note(i18n.Sentence("NOT DONE: {why} — the firewall is not protecting this host.", why=failed))
+        return None, failed
+    if dd[2] != 0:
+        failed = i18n.Sentence("UFW is on, though its default incoming policy could not be set to deny: `ufw "
+                               "default deny incoming` failed ({why})", why=_r11a_why(dd))
+        note(i18n.Sentence("NOT DONE: {why} — run `ufw status verbose` on the host to see the policy in force.",
+                           why=failed))
+        return None, failed
+    return None, ""
 
 
 _R22B_OPENNESS = {"off": 0, "limit": 1, "allow": 2}

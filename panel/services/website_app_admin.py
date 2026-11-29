@@ -1,4 +1,8 @@
-"""A WordPress site's administrators: list them, and give one a new password (and, if asked, a new email).
+"""A site app's administrators: list them, and give one a new password (and, for WordPress, a new email).
+
+WordPress below; phpBB, Drupal, MyBB and Simple Machines Forum in services.website_app_admin_php, which says
+how each app's own password scheme and sessions are handled. The four answer through APPADMIN marks, the
+administrators' names hex-coded (any character an app allows in a name comes back whole).
 
 The app install shows the generated admin password once and never stores it, and an admin installed with an
 address that receives no mail cannot use WordPress's own "Lost your password?". These steps do what that page
@@ -18,7 +22,21 @@ Each step prints its own marks (WPADMIN=<login>, WPADMIN_DONE and the WPADMIN_ r
 """
 import re
 
+from panel.services import website_app_admin_php as _php
+
 ADMINS_MAX = 30
+# The apps whose administrator password the panel resets: WordPress (site.kind), the others by app_recipe.
+APP_NAMES = {"wordpress": "WordPress", "phpbb": "phpBB", "drupal": "Drupal", "mybb": "MyBB",
+             "smf": "Simple Machines Forum"}
+# An administrator's name in the four other apps: any text without a control character, at most 100 characters
+# (phpBB, MyBB and SMF allow more than WordPress's alphabet; it travels only as a values file and a bound value).
+NAME_RE = re.compile(r"[^\x00-\x1f\x7f]{1,100}\Z")
+# The apps that store a password with bcrypt, which reads only its first 72 bytes (OWASP Password Storage Cheat
+# Sheet, "Input Limits of bcrypt"): SMF hashes the lower-cased name before the password.
+BCRYPT_APPS = ("drupal", "smf")
+BCRYPT_MAX = 72
+APP_MARKS = {"APPADMIN_NO_SUCH": "That account is not an administrator of this site's app."}
+S_APP_NOT_SET_UP = "The app did not answer: is it installed on this site? Its database must be reachable too."
 # A WordPress login: sanitize_user()'s strict alphabet (letters, digits, space, _ . - @), at most 60 characters.
 LOGIN_RE = re.compile(r"[A-Za-z0-9 _.@-]{1,60}\Z")
 MARK_DONE = "WPADMIN_DONE"
@@ -86,3 +104,70 @@ def reset_answer(out):
     if MARK_DONE in lines:
         return True, "The administrator has a new password and was signed out everywhere."
     return False, S_NOT_SET_UP
+
+
+def app_of(site):
+    """The app whose administrator this panel can reset on `site` (an APP_NAMES key), or ""."""
+    if getattr(site, "kind", "") == "wordpress":
+        return "wordpress"
+    app = getattr(site, "app_recipe", "") or ""
+    return app if app in _php.STEPS else ""
+
+
+def name_ok(app, name):
+    """Whether `name` is one this app's administrator name could be (the check before any host is asked)."""
+    return bool((LOGIN_RE if app == "wordpress" else NAME_RE).match(name or ""))
+
+
+def too_long(app, name, password):
+    """Whether `password` is past what the app's bcrypt reads (BCRYPT_MAX bytes, SMF's with the name before it)."""
+    if app not in BCRYPT_APPS:
+        return False
+    head = name.lower() if app == "smf" else ""
+    return len((head + password).encode("utf-8")) > BCRYPT_MAX
+
+
+def app_list_step(app):
+    """The step that prints `app`'s administrators (list_step for WordPress)."""
+    if app == "wordpress":
+        return list_step()
+    return {"name": "app-admins", "type": "run-in-container", "image": "site", "argv": ["php", "-r", _php.STEPS[app][0]]}
+
+
+def app_reset_step(app):
+    """The step that sets one of `app`'s administrators' password (reset_step for WordPress)."""
+    if app == "wordpress":
+        return reset_step()
+    return {"name": "app-admin-reset", "type": "run-in-container", "image": "site",
+            "argv": ["php", "-r", _php.STEPS[app][1]], "values": {k: v for k, v in VALUES.items() if k != "ADMIN_EMAIL"}}
+
+
+def app_logins(app, out):
+    """The administrators' names in a list step's output, in its order (logins for WordPress)."""
+    if app == "wordpress":
+        return logins(out)
+    got = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if not line.startswith("APPADMIN="):
+            continue
+        try:
+            name = bytes.fromhex(line[len("APPADMIN="):]).decode("utf-8")
+        except ValueError:
+            continue
+        if NAME_RE.match(name) and name not in got:
+            got.append(name)
+    return got[:ADMINS_MAX]
+
+
+def app_reset_answer(app, out):
+    """(ok, sentence) for a reset step's output (reset_answer for WordPress)."""
+    if app == "wordpress":
+        return reset_answer(out)
+    lines = {line.strip() for line in (out or "").splitlines()}
+    for mark, sentence in APP_MARKS.items():
+        if mark in lines:
+            return False, sentence
+    if "APPADMIN_DONE" in lines:
+        return True, "The administrator has a new password and was signed out everywhere."
+    return False, S_APP_NOT_SET_UP

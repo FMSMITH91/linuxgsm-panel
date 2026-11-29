@@ -1208,7 +1208,15 @@ def _mod_minecraft_cmd(action, target):
         return None, ("That player's name contains a space, which this game's console reads "
                       "as the start of the reason — kick or ban them from the server "
                       "console directly.")
+    if nm.startswith("@"):
+        # A target selector (@a every player, @e every entity, @r, @p, @s): `ban @a` banned everyone on.
+        # No Java name or Bedrock gamertag starts with '@'.
+        return None, R40_MC_SELECTOR
     return "%s %s" % ("kick" if action == "kick" else "ban", nm), None
+
+
+R40_MC_SELECTOR = ("That name starts with '@', which this game's console reads as a target selector (every "
+                   "player at once, for @a) — kick or ban them from the server console directly.")
 
 
 def moderate(server, user, game_type, action, target="", message="", selfname=None, **ident):

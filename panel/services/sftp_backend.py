@@ -23,9 +23,11 @@ file. This module is plain threads and blocking I/O; it runs only in the service
 """
 import logging
 import os
+import select
 import struct
 import subprocess  # nosec B404 - argv lists only, built here from validated parts
 import threading
+import time
 from collections import deque
 
 from paramiko.message import Message
@@ -47,6 +49,7 @@ READ_AHEAD_BYTES = 2 * 1024 * 1024      # ...and never more bytes than this
 READ_AHEAD_MAX_CHUNK = 256 * 1024       # the largest read passed on (sftp-server's own cap)
 MAX_PACKET = 512 * 1024     # the largest reply accepted from sftp-server (it sends at most 256 KiB of data)
 REPLY_TIMEOUT = 300         # seconds a request may wait for its reply (_core.STREAM_IDLE_TIMEOUT)
+HANDSHAKE_TIMEOUT = 30      # seconds a started sudo, ssh or sftp-server has to answer the version
 
 # Where sftp-server lives: Debian and Ubuntu, Fedora and RHEL, Arch, then the BSD-style path.
 SFTP_SERVER_PATHS = ("/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server",
@@ -126,10 +129,12 @@ class Backend:
     the transport. A reader thread hands each reply to the request waiting for it.
     """
 
-    def __init__(self, recv, send, close, name="backend"):
-        """Start the client: the version handshake, then the reader thread."""
+    def __init__(self, recv, send, close, name="backend", handshake_recv=None):
+        """Start the client: the version handshake (read with `handshake_recv` when given), then the reader thread."""
         self._recv, self._send_raw, self._close_raw = recv, send, close
-        self._lock = threading.Lock()
+        self._handshake_recv = handshake_recv or recv
+        self._lock = threading.Lock()           # the table of requests waiting for a reply
+        self._send_lock = threading.Lock()      # one packet on the stream at a time
         self._waiting = {}
         self._next_id = 1
         self.dead = None
@@ -139,20 +144,20 @@ class Backend:
         self._reader.start()
 
     # ── framing ──
-    def _read_exact(self, n):
+    def _read_exact(self, n, recv=None):
         buf = bytearray()
         while len(buf) < n:
-            got = self._recv(n - len(buf))
+            got = (recv or self._recv)(n - len(buf))
             if not got:
                 raise EOFError("sftp-server closed its stream")
             buf += got
         return bytes(buf)
 
-    def _read_packet(self):
-        size = struct.unpack(">I", self._read_exact(4))[0]
+    def _read_packet(self, recv=None):
+        size = struct.unpack(">I", self._read_exact(4, recv))[0]
         if size < 1 or size > MAX_PACKET:
             raise EOFError("sftp-server sent a packet of %d bytes" % size)
-        body = self._read_exact(size)
+        body = self._read_exact(size, recv)
         return body[0], Message(body[1:])
 
     def _send_packet(self, kind, payload):
@@ -163,7 +168,7 @@ class Backend:
         m = Message()
         m.add_int(3)
         self._send_packet(INIT, m.asbytes())
-        kind, msg = self._read_packet()
+        kind, msg = self._read_packet(self._handshake_recv)
         if kind != VERSION:
             raise BackendError(BAD_MESSAGE, "sftp-server did not answer the version")
         msg.get_int()
@@ -193,7 +198,14 @@ class Backend:
 
     # ── requests ──
     def send(self, kind, build):
-        """Send one request (`build(msg)` adds its fields after the id); its _Reply to wait on."""
+        """Send one request (`build(msg)` adds its fields after the id); its _Reply to wait on.
+
+        The request is entered in the table under _lock, and written under _send_lock alone. The write
+        can block (sftp-server's stdin is a 64 KiB pipe, and a window of writes fills it), and the reader
+        needs _lock for every reply: holding it across the write stopped the reader, so nothing drained
+        sftp-server's replies, sftp-server stopped reading its stdin to write them, and a session that
+        read and wrote files at once stalled for good.
+        """
         slot = _Reply()
         with self._lock:
             if self.dead is not None:
@@ -201,15 +213,17 @@ class Backend:
             rid = self._next_id
             self._next_id = (self._next_id + 1) & 0xFFFFFFFF or 1
             self._waiting[rid] = slot
-            m = Message()
-            m.add_int(rid)
-            build(m)
-            try:
+        m = Message()
+        m.add_int(rid)
+        build(m)
+        try:
+            with self._send_lock:
                 self._send_packet(kind, m.asbytes())
-            except Exception as exc:
+        except Exception as exc:
+            with self._lock:
                 self._waiting.pop(rid, None)
                 self.dead = self.dead or exc
-                raise BackendError(CONNECTION_LOST, "the game host's file service has gone") from exc
+            raise BackendError(CONNECTION_LOST, "the game host's file service has gone") from exc
         return slot
 
     def wait(self, slot, timeout=REPLY_TIMEOUT):
@@ -499,12 +513,24 @@ def remote_shell(user):
 
 
 def from_process(argv, name):
-    """A Backend over a child process's stdin and stdout (the local form, and the system ssh)."""
+    """A Backend over a child process's stdin and stdout (the local form, and the system ssh).
+
+    The version handshake has HANDSHAKE_TIMEOUT: a sudo or `tailscale ssh` that starts and never
+    speaks used to hold the request's thread, and the child, for good (the session's idle close
+    ends the SSH connection, not them). A channel has its own timeout (from_channel).
+    """
     p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,  # nosec B603 - argv list, no shell
                          stderr=subprocess.DEVNULL, bufsize=0, close_fds=True, start_new_session=True)
     rfd, wpipe = p.stdout.fileno(), p.stdin
+    deadline = time.monotonic() + HANDSHAKE_TIMEOUT
 
     def _recv(n):
+        return os.read(rfd, n)
+
+    def _first_recv(n):
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([rfd], [], [], left)[0]:
+            raise TimeoutError("%s did not answer the SFTP version in %d s" % (name, HANDSHAKE_TIMEOUT))
         return os.read(rfd, n)
 
     def _send(data):
@@ -522,7 +548,7 @@ def from_process(argv, name):
             p.kill()
             p.wait(timeout=5)
     try:
-        return Backend(_recv, _send, _close, name)
+        return Backend(_recv, _send, _close, name, handshake_recv=_first_recv)
     except Exception:
         _close()
         raise

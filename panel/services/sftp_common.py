@@ -19,6 +19,7 @@ Sources, read 2026-11-18 (each named where it is applied):
   exchange method updates) for the SHA-1 exchanges left out.
 """
 import base64
+import collections
 import hashlib
 import io
 import ipaddress
@@ -505,19 +506,31 @@ def folder_names(servers):
     A slash would make a name a path and a control character hides what a name is, so both become
     "-"; leading and trailing spaces and dots go; an empty name, or one two servers share, gets the
     server's id in brackets.
+
+    A name that is unique keeps its folder first; a bracketed name that some other server's own name
+    already is gets the id again until it is free. Servers 1 and 2 named "a" and server 3 named
+    "a [1]" used to leave server 1's "a [1]" overwritten by server 3's, so server 1 vanished from
+    SFTP with no word said.
     """
-    base = {}
-    for sid, name in servers:
-        clean = "".join("-" if (c == "/" or not c.isprintable()) else c for c in str(name or ""))
-        clean = clean.strip(" .")[:_FOLDER_MAX]
-        base[sid] = clean
-    seen = {}
-    for sid, clean in base.items():
-        seen.setdefault(clean, []).append(sid)
-    out = {}
+    base = {sid: _folder_text(name) for sid, name in servers}
+    shared = collections.Counter(base.values())
+    out = {clean: sid for sid, clean in base.items() if clean and shared[clean] == 1}
     for sid, clean in sorted(base.items()):
-        if not clean or len(seen[clean]) > 1:
-            clean = ("%s [%d]" % (clean, sid)).strip()
-        out[clean] = sid
+        if not clean or shared[clean] > 1:
+            out[_free_folder(out, clean, sid)] = sid
     return out
+
+
+def _folder_text(name):
+    """A server's name as a folder: no slash or control character, no spaces or dots at either end."""
+    clean = "".join("-" if (c == "/" or not c.isprintable()) else c for c in str(name or ""))
+    return clean.strip(" .")[:_FOLDER_MAX]
+
+
+def _free_folder(taken, clean, sid):
+    """`clean` with server `sid`'s id in brackets, again until no folder in `taken` has that name."""
+    name = ("%s [%d]" % (clean, sid)).strip()
+    while name in taken:
+        name = "%s [%d]" % (name, sid)
+    return name
 

@@ -2114,6 +2114,14 @@ try:
               c for c in _w.calls if c[0] == "cmd" and "npm" in c[1]), repr(_bn))
 
     # ── the full VPS bootstrap ─────────────────────────────────────────────────────────────────
+    # Its UFW step reads the firewall and asks the enable guard first (part337 drives those decisions): here a host
+    # whose SSH is already open to everyone on each port these runs use, and whose enable guard passes.
+    _bs_fw = (_H.firewall._fwa_checked_settings, _H.firewall._fwa_rule_groups, _H.firewall._fwa_policy_refusal)
+    _H.firewall._fwa_checked_settings = lambda s: ({"read_ok": True, "installed": True, "enabled": False,
+                                                    "ipv6": False, "incoming": "deny"}, None)
+    _H.firewall._fwa_rule_groups = lambda s, st=None: _H.firewall._group_ufw_rules(
+        [{"num": str(i + 1), "detail": "%d/tcp  ALLOW IN  Anywhere" % p} for i, p in enumerate((22, 2200, 2222))])
+    _H.firewall._fwa_policy_refusal = lambda *a, **k: None
     _bs_users, _bs_closed, _bs_waits = [], [], []
     # Any reboot this section does not ask for is caught here instead of polling a real host.
     _H._wait_for_reboot = lambda server, on_wait=None, **k: (_bs_waits.append(server.id), False)[1]
@@ -2315,6 +2323,7 @@ try:
     check("bootstrap: the panel's own host is never reboot-checked (and has one step fewer)",
           _bs[1] == "VPS bootstrap complete (14/14 steps)." and "Reboot check skipped" in _bs[2]
           and not any(c for c in _w.calls if c[0] == "cmd" and "reboot-required" in c[1]), _bs[1])
+    _H.firewall._fwa_checked_settings, _H.firewall._fwa_rule_groups, _H.firewall._fwa_policy_refusal = _bs_fw
 
     # ── remote Tailscale ───────────────────────────────────────────────────────────────────────
     # A join names the panel's control server (tailscale_integration.control_url), which reads the

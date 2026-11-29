@@ -200,26 +200,19 @@ def _missing(admin):
     return out + ([db_entry] if db_entry else [])
 
 
-def _admin_host_ids():
-    """The hosts a non-superadmin administrator holds MANAGE_WEBSITES on through an ordinary group."""
-    ids = set()
-    for g in current_user.groups:
-        if not g.is_customer and MANAGE_WEBSITES in g.get_permissions():
-            ids |= {r.id for r in g.servers}
-    return ids
-
-
 def _hosts():
-    """The hosts the add dialog offers: those that run websites (the panel's own host, today) the viewer may add on.
+    """The hosts the add dialog offers, the panel's own first: every host for a superadmin, else the viewer's own.
 
-    A managed host would make the site and then fail it (ssh_manager.websites.ONLY_LOCAL), so none is listed: a
-    superadmin gets the panel's own host, and an administrator below one none (websites_access keeps the panel's
-    host out of their scope).
+    An administrator below a superadmin gets the hosts their ordinary groups hold MANAGE_WEBSITES on
+    (websites_access.admin_website_hosts), never the panel's own. A host that cannot run websites is listed and
+    refused by the add with the reason and the fix (ssh_manager.websites.host_refusal), which asks the host: the
+    list itself sends nothing to any host.
     """
-    rows = RemoteServer.query.filter(db.or_(RemoteServer.is_local.is_(True), RemoteServer.auth_method == "local"))
+    rows = RemoteServer.query
     if not current_user.is_superadmin:
-        rows = rows.filter(RemoteServer.id.in_(sorted(_admin_host_ids()) or [0]))
-    return [{"id": r.id, "name": r.name} for r in rows.order_by(RemoteServer.id).all()]
+        rows = rows.filter(RemoteServer.id.in_(sorted(_wa.admin_website_hosts(current_user)) or [0]))
+    local = db.or_(RemoteServer.is_local.is_(True), RemoteServer.auth_method == "local")
+    return [{"id": r.id, "name": r.name} for r in rows.order_by(db.case((local, 0), else_=1), RemoteServer.id).all()]
 
 
 def _quota():

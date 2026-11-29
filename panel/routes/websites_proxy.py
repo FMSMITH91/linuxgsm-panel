@@ -426,7 +426,8 @@ def _apply(remote, row):
     row.last_error = "" if ok else i18n.tr(said)[:200]
     db.session.commit()
     if tunnel and not ok:
-        said = i18n.Sentences(said, S_TUNNEL_CLOSED if closed[0] else closed[1])
+        # Closed only when the firewall step says the ports are set: with ufw off, or a rule left in place, its own words.
+        said = i18n.Sentences(said, S_TUNNEL_CLOSED if closed[0] and closed[1] == _sw.OK_PORTS else closed[1])
     return ok, said
 
 

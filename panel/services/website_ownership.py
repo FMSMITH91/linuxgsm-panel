@@ -85,11 +85,16 @@ def record_found(site, domain, lookup=None):
 def prove(site, row, state, user=None, lookup=None):
     """The owner_proof `row` has after a check that found DNS state `state`: kept when shown, else found or not.
 
-    A domain already shown keeps how it was. One that needs no record is "host"; one whose record holds the site's
-    value is "txt"; any other stays "" (not served).
+    A domain already shown keeps how it was ("host" while its DNS still answers this host exactly). One that needs no
+    record is "host"; one whose record holds the site's value is "txt"; any other stays "" (not served).
     """
     if row.owner_proof in PROVEN and row.owner_proof != "host":
         return row.owner_proof
+    if row.owner_proof == "host" and state == "matching":
+        # Shown by a non-customer while it answers exactly this host, as it still does: a site given to a customer
+        # later keeps it, as a domain verified before ownership records keeps being served (W-M1). One whose DNS
+        # moved away needs its record like any other.
+        return "host"
     if not needs_record(site, state, user):
         return "host"
     return "txt" if record_found(site, row.domain, lookup) else ""

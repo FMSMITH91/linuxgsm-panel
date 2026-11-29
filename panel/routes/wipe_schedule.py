@@ -122,10 +122,21 @@ def _cmpd_entry_from(body, gs):
     entry = dict(wipe.identity(gs), kind=kind, preset=preset, at=_json_str(body, "at")[:5],
                  cron=line, tz=clock.valid_timezone(body.get("tz")) or "UTC", wait_empty=wait_empty,
                  anchor=time.time(), pending_since=0, backed_up=0, tried=0, wait="")
-    old = wipe.get(gs.id)
+    return entry, None
+
+
+def _cmpd_carry(entry, old, gs):
+    """New `entry` with what it keeps of stored entry `old`: the last outcome, and a wipe pending now.
+
+    Run inside the save's one write (wipe.swap), on the entry as stored at that moment. Read before it,
+    a wipe the sweep finished meanwhile was carried over as still pending, and ran again.
+    """
+    if entry is None:
+        return None
+    entry = dict(entry)
     if old is not None and wipe.same_server(old, gs) and isinstance(old.get("last"), dict):
         entry["last"] = old["last"]
-    if _r39a_same_pending(old, entry, gs):
+    if old is not None and _r39a_same_pending(old, entry, gs):
         # The wipe due now is still this schedule's: it goes on under the new settings rather than
         # being dropped. The save an operator makes to untick "wait until empty" and force a wipe
         # that is waiting for players reset it (anchor now, nothing pending), so the next sweep
@@ -134,7 +145,7 @@ def _cmpd_entry_from(body, gs):
         # tries at once.
         entry.update(anchor=old.get("anchor"), pending_since=old["pending_since"],
                      backed_up=old.get("backed_up") or 0)
-    return entry, None
+    return entry
 
 
 def _r39a_same_pending(old, entry, gs):
@@ -173,11 +184,10 @@ def _cmpd_save(gs, body):
         return _cmpd_refuse("enabled must be true or false.")
     if enabled and gs.game_type not in wipe.WIPE_GAMES:
         return _cmpd_refuse("LinuxGSM has no wipe command for this game.")
-    entry, why = _cmpd_entry_from(body, gs) if enabled else (None, None)
+    base, why = _cmpd_entry_from(body, gs) if enabled else (None, None)
     if why:
         return _cmpd_refuse(why)
-    old = wipe.get(gs.id)
-    wipe.put(gs.id, entry)
+    old, entry = wipe.swap(gs.id, lambda stored: _cmpd_carry(base, stored, gs))
     log_action(current_user, "wipe_schedule_server", target=gs.name,
                detail=wipe.describe(entry) if entry else "scheduled wipe turned off", server=gs)
     _r39a_dropped_pending(gs, old, entry)

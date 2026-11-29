@@ -680,7 +680,8 @@ def _grs_late_failure(marks, rc):
 # name holds no ".tar.": neither the panel's listing nor LinuxGSM's prune sees it. The last request
 # checks the whole file the way a restore does (_grs_member_check, the bomb bound included), turns a
 # plain tar into a .tar.gz, and gives it a LinuxGSM backup's name. A part file left by an upload that
-# never finished is removed by the next upload's first request once it is UPLOAD_STALE_MIN old.
+# never finished is removed by the next upload's first request once it is UPLOAD_STALE_MIN old, or by
+# services/upload_sweep's pass (a panel restart cut the upload off) once it is that old.
 UPLOAD_CHUNK = 4 * 1024 * 1024
 UPLOAD_MAX = 32 * 1024 * 1024 * 1024
 UPLOAD_STALE_MIN = 120
@@ -758,6 +759,19 @@ def upload_finish_script(user, selfname, uid, size, when):
         names, rm + " echo " + _M["UPFAIL"], "exit 6",
     ]
     return "\n".join(lines) + "\n"
+
+
+def upload_sweep_script(user):
+    """Remove the account's upload part files (and staged pieces) not written for UPLOAD_STALE_MIN minutes."""
+    return "\n".join([
+        "B=%s" % _q("/home/%s/lgsm/backup" % user),
+        "[ -d \"$B\" ] && find \"$B\" -maxdepth 1 -name '.panel-upload-*' -mmin +%d -delete 2>/dev/null" % UPLOAD_STALE_MIN,
+        "echo " + _M["UPREADY"]]) + "\n"
+
+
+def upload_swept(out):
+    """Whether upload_sweep_script answered (its mark came back)."""
+    return _M["UPREADY"] in _grs_marks(terminal.strip_escapes(out or ""))
 
 
 def upload_cancel_script(user, uid):

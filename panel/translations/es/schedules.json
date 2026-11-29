@@ -105,5 +105,7 @@
   "That authenticator code didn't match. Nothing was changed.": "Ese código de autenticación no coincide. No se cambió nada.",
   "Cron gives this command the text after its first unescaped % as standard input (each further % a new line), so it can be deleted here but not edited:": "Cron pasa a este comando, como entrada estándar, el texto que sigue a su primer % sin escapar (cada % siguiente es una nueva línea), así que aquí se puede eliminar pero no editar:",
   "This command has two backslashes in a row, which cron on Debian and Ubuntu reads as one and other crons as two, so it can be deleted here but not edited.": "Este comando tiene dos barras invertidas seguidas, que el cron de Debian y Ubuntu lee como una y otros cron como dos, así que aquí se puede eliminar pero no editar.",
-  "The command has two backslashes in a row, which cron on Debian and Ubuntu reads as one and other crons as two, so it cannot be saved as typed. Change it from a shell.": "El comando tiene dos barras invertidas seguidas, que el cron de Debian y Ubuntu lee como una y otros cron como dos, así que no se puede guardar tal como se escribió. Cámbialo desde una shell."
+  "The command has two backslashes in a row, which cron on Debian and Ubuntu reads as one and other crons as two, so it cannot be saved as typed. Change it from a shell.": "El comando tiene dos barras invertidas seguidas, que el cron de Debian y Ubuntu lee como una y otros cron como dos, así que no se puede guardar tal como se escribió. Cámbialo desde una shell.",
+  "Upload clean-up": "Limpieza de subidas",
+  "Removes what a backup upload left behind when it never finished, once it is two hours old.": "Elimina lo que dejó una subida de copia de seguridad que no terminó, cuando tiene dos horas."
 }
