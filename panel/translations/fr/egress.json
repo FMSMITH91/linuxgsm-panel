@@ -1,3 +1,4 @@
 {
-  "Apps that check a server's certificate only when PHP names its trusted authorities (MyBB, for one) now check every server they connect to.": "Les applications qui ne vérifient le certificat d'un serveur que lorsque PHP indique ses autorités de confiance (MyBB, par exemple) vérifient désormais chaque serveur auquel elles se connectent."
+  "Apps that check a server's certificate only when PHP names its trusted authorities (MyBB, for one) now check every server they connect to.": "Les applications qui ne vérifient le certificat d'un serveur que lorsque PHP indique ses autorités de confiance (MyBB, par exemple) vérifient désormais chaque serveur auquel elles se connectent.",
+  "allow_url_fopen is on: PHP code can open web addresses as files. OWASP recommends Off. MyBB's File Verification needs it on. It is still saved.": "allow_url_fopen est activé : le code PHP peut ouvrir des adresses web comme des fichiers. OWASP recommande Off. La vérification des fichiers de MyBB en a besoin. Il est tout de même enregistré."
 }

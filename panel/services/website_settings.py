@@ -37,6 +37,8 @@ PHP_FIELDS = {
     "max_input_vars": ("int", 100, 100000, "1000"),
     "date.timezone": ("zone", None, None, "UTC"),
     "display_errors": ("onoff", None, None, "Off"),
+    # "PHP general settings": Off keeps a local file inclusion from becoming a remote one so easily.
+    "allow_url_fopen": ("onoff", None, None, "Off"),
     # OPcache (on by default for PHP kinds): PHP's own defaults, as OWASP's page names none.
     "opcache.memory_consumption": ("int", 16, 1024, ""),
     "opcache.revalidate_freq": ("int", 0, 3600, ""),

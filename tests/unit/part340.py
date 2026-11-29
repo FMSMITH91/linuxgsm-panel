@@ -1,8 +1,10 @@
-"""Part 340 of the unit suite: PHP verifies TLS.
+"""Part 340 of the unit suite: PHP verifies TLS, and a per-site allow_url_fopen switch.
 
 1. TLS for PHP: the php.ini a PHP settings save writes names the image's CA bundle (openssl.cafile, curl.cainfo)
    after the site's own lines, and the Advanced editor refuses both keys (MyBB turned certificate checks off when
    PHP named no bundle, and accepted any certificate).
+2. allow_url_fopen on the PHP tab: Off by default (OWASP's value), saved On from the form's switch and written in
+   the php.ini, shown back by the site's answer, with a note naming MyBB's File Verification while it is on.
 
 HOW IT RUNS. part12's app and its database. ssh_manager.websites' PHP apply runs for real down to the
 account's shell, which is recorded (nothing reaches a host: part12's tripwire is armed).
@@ -13,7 +15,8 @@ import os
 from flask import g as _g340
 
 from unit.part01 import check, eq
-from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_patch, _p9_restore_all
+from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_json, _p9_patch, _p9_restore_all
+from unit.part301 import _COMMON301, _node301, _page301
 from panel.core import config as _cfg340
 from panel.db.models import RemoteServer as _Remote340, User as _User340, Website as _Site340, db as _db340
 from panel.ops.ssh_manager import websites as _sw340
@@ -125,6 +128,63 @@ def _s1_tls(host, su):
 
 
 # ── 2. allow_url_fopen ────────────────────────────────────────────────────────────────────────────
+def _answer340(su, site):
+    _g340.pop("_login_user", None)
+    return _p9_json(_p9_client(su.id).get("/api/websites/%d" % site.id))
+
+
+def _s2_fopen(host, su):
+    site = _site340(host, "p340-fopen", app_recipe="mybb")
+    before = ((_answer340(su, site).get("php") or {}).get("settings") or {}).get("allow_url_fopen")
+    code, stdin = _php_save340(su, site, {"settings": {"allow_url_fopen": True}})
+    on = _last340(_ini340(stdin), "allow_url_fopen")
+    shown = ((_answer340(su, site).get("php") or {}).get("settings") or {}).get("allow_url_fopen")
+    off = _last340(_ini340(_php_save340(su, site, {"settings": {"allow_url_fopen": False}})[1]), "allow_url_fopen")
+    bad = _php_save340(su, site, {"settings": {"allow_url_fopen": "maybe"}})[0]
+    eq("allow_url_fopen (GET /api/websites/<id>, POST /websites/<id>/php): Off for a site that never set it, the "
+       "form's switch saves On and the php.ini PHP reads says On, the page is told On, switching it back writes Off, "
+       "and a value that is not On or Off is refused",
+       (before, code, on, shown, off, bad), ("Off", 200, "On", "On", "Off", 400))
+    fresh = _site340(host, "p340-fresh")
+    eq("allow_url_fopen control: a new site's php.ini leaves it Off (OWASP PHP Configuration Cheat Sheet, \"PHP general "
+       "settings\"), and allow_url_include stays forced Off after the site's own lines whatever is chosen",
+       (_last340(_ws340.php_ini(fresh), "allow_url_fopen"), _last340(_ini340(stdin), "allow_url_include")), ("Off", "Off"))
+    _s2_note()
+
+
+def _s2_note():
+    """The PHP tab's note while the switch is on (js/website_tuning.js), through the page's own scripts."""
+    from types import SimpleNamespace
+    from unit.part12 import P9_ADMIN
+    page = _page301("website.html", P9_ADMIN, site=SimpleNamespace(id=7, name="board", kind="php"), can_manage=True,
+                    can_files=True, site_admin=True)
+    data = {"success": True, "site": {"id": 7, "name": "board", "kind": "php", "state": "running", "enabled": True,
+                                      "limits": {"mem_mb": 512, "disk_mb": 2048}},
+            "logs": [], "domains": [], "dns": {},
+            "php": {"versions": [{"version": "8.4"}], "version": "8.4", "custom": "",
+                    "settings": {"memory_limit": "40M", "display_errors": "Off", "allow_url_fopen": "@ON@"}}}
+    scenario = r"""
+  for (let i = 0; i < 4; i++) await tick();
+  const sw = $('wphp-allow_url_fopen');
+  return {checked: !!(sw && sw.checked), notes: WS.phpNotes()};
+"""
+    got = {}
+    for state in ("On", "Off"):
+        routes = {"/api/websites/7": _replace340(data, "@ON@", state)}
+        got[state] = _node301(page, _COMMON301 + ["website_site.js", "website_tuning.js"], scenario, routes=routes)
+    note = ("allow_url_fopen is on: PHP code can open web addresses as files. OWASP recommends Off. MyBB's File "
+            "Verification needs it on. It is still saved.")
+    eq("allow_url_fopen (the PHP tab, js/website_tuning.js): the switch shows the saved On, and a note says OWASP "
+       "recommends Off and names MyBB's File Verification (a note, the value is still saved); Off shows no note",
+       (got["On"], got["Off"]), ({"checked": True, "notes": [note]}, {"checked": False, "notes": []}))
+
+
+def _replace340(obj, old, new):
+    if isinstance(obj, dict):
+        return {k: _replace340(v, old, new) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_replace340(v, old, new) for v in obj]
+    return new if obj == old else obj
 
 
 # ── 3. each app's own hosts ───────────────────────────────────────────────────────────────────────
@@ -162,7 +222,7 @@ with _p9.app_context():
         _p9_arm(who="part340")
         _seams340()
         _host340, _su340 = _rows340()
-        for _sec340 in (_s1_tls,):
+        for _sec340 in (_s1_tls, _s2_fopen):
             check("part340: %s ran to the end" % _sec340.__name__, _ran340(_sec340, _host340, _su340), _ran340.last)
         eq("part340: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips340:], [])
     finally:

@@ -242,6 +242,9 @@ PHP_FORM = (
     ("max_input_vars", "3000", _check_int(100, 100000)),
     ("date.timezone", "UTC", _check_tz),
     ("display_errors", "Off", _check_onoff),
+    # Off by default (PHP_DEFAULTS, OWASP's value); a site's own switch on its PHP tab for an app that opens web
+    # addresses as files (MyBB's File Verification). allow_url_include stays forced Off (PHP_FORCED).
+    ("allow_url_fopen", "Off", _check_onoff),
     ("opcache.memory_consumption", "128", _check_int(16, 1024)),
     ("opcache.revalidate_freq", "2", _check_int(0, 3600)),
 )

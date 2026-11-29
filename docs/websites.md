@@ -555,9 +555,12 @@ PHP sites and the PHP apps have a **PHP** tab:
   end of its support it leaves the catalog: a site still on it keeps it selected, marked "end of support", with a
   note to choose a newer one. Only an administrator of the site can change the version; others see it read-only.
 - The common `php.ini` values: `memory_limit`, `upload_max_filesize`, `post_max_size`,
-  `max_execution_time`, `max_input_time`, `max_input_vars`, `date.timezone` and `display_errors`. OWASP's
-  figure is shown beside each one it has a figure for; a value above it shows a note and is saved
-  anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
+  `max_execution_time`, `max_input_time`, `max_input_vars`, `date.timezone`, `display_errors` and
+  `allow_url_fopen`. OWASP's figure is shown beside each one it has a figure for; a value above it shows a note and
+  is saved anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
+- `allow_url_fopen` is Off by default, as OWASP recommends (it keeps a file inclusion from easily becoming a remote
+  one). Turn it on for an app that reads web addresses as files: MyBB's **File Verification** needs it. A note says
+  so while it is on; `allow_url_include` stays Off whatever you choose.
 - **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
   extension, prepending or appending a file, and the settings the panel manages are refused.
 - Always added after your settings, and cannot be removed: `expose_php = Off`,
