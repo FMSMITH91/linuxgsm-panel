@@ -234,6 +234,11 @@ jobs:
         # though nothing installed here comes from it. Each source file that names it is moved out
         # of apt's list for this job only, so the update reads the Ubuntu archive alone: the same
         # signed Release files, the same packages, one source fewer to go down.
+        #
+        # apt retries each download (5 tries, 30 s per connection): on 2026-11-29 the Ubuntu security
+        # archive answered 503 and refused connections for over an hour, and a single failed fetch
+        # failed the leg (exit 100) on two attempts in a row. Retries change only how often a
+        # download is tried; apt still checks each package against the signed Release files.
         run: |
           sudo systemctl mask systemd-journal-remote.socket systemd-journal-remote.service \
             systemd-journal-upload.service
@@ -243,8 +248,11 @@ jobs:
               echo "apt source taken out for this job: $src"
             fi
           done
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends zsh systemd-journal-remote
+          APT_RETRY="-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          # shellcheck disable=SC2086  # APT_RETRY is several options, split on purpose
+          sudo apt-get update -qq $APT_RETRY
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -qq --no-install-recommends $APT_RETRY zsh systemd-journal-remote
           test -x /usr/lib/systemd/systemd-journal-remote
           if ss -ltn | grep -q ':19532 '; then
             echo "::error::something listens on 19532 after the install"; exit 1

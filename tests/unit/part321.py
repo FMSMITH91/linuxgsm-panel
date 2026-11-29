@@ -133,6 +133,12 @@ def _s1_ci():
     loop_at = next((i for i, ln in enumerate(code) if ln.startswith("for src in /etc/apt/sources.list.d/")), -1)
     eq("CI (ci.yml, the unit legs' apt step): a loop over apt's source files runs BEFORE `apt-get update`",
        (loop_at >= 0, upd >= 0, 0 <= loop_at < upd), (True, True, True))
+    apt = [ln for ln in code if "apt-get update" in ln or "apt-get install" in ln]
+    retry = next((ln.split("=", 1)[1].strip('"') for ln in code if ln.strip().startswith("APT_RETRY=")), "")
+    eq("CI (the apt step): its update and install both pass APT_RETRY, which retries each download 5 times with a "
+       "30 s timeout (a 503 from the Ubuntu security archive failed the leg twice in a row on 2026-11-29)",
+       (len(apt), all("$APT_RETRY" in ln for ln in apt), "Acquire::Retries=5" in retry, "Timeout=30" in retry),
+       (2, True, True, True))
     d = _tf321.mkdtemp(prefix="lgsm-unit-p321-apt-")
     try:
         src, aside = os.path.join(d, "sources.list.d"), os.path.join(d, "aside")
