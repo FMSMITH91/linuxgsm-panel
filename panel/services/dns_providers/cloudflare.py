@@ -259,10 +259,10 @@ class Cloudflare(DnsProvider):
             if (status == 0 or status >= 500) and attempt + 1 < tries:
                 time.sleep(BACKOFF[attempt])
                 continue
-            return self._answer(method, status, payload)
+            return self._outcome(method, status, payload)
         raise DnsError(S_UNREACHABLE)
 
-    def _answer(self, method, status, payload):
+    def _outcome(self, method, status, payload):
         """(result, result_info) of a successful answer; DnsError naming why for any other."""
         if status == 0 or status >= 500:
             raise DnsError(S_UNREACHABLE)
