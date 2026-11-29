@@ -191,8 +191,10 @@ def _register_panel_update(app):
             return jsonify({"success": False, "message": i18n.tr(_busy)}), 409
         success, msg = so.panel_self_update()
         log_action(current_user, "panel_self_update", target=LOCAL_HOST_LABEL, detail=msg, success=success)
-        # Translated: the Update button prints it, and its refusals are Sentences or catalog keys.
-        return jsonify({"success": success, "message": i18n.tr(msg)})
+        # Translated: the Update button prints it, and its refusals are Sentences or catalog keys. up_to_date: there
+        # was nothing to install (a second click, a stale tab), which the card shows as its up-to-date state.
+        return jsonify({"success": success, "message": i18n.tr(msg),
+                        "up_to_date": not success and msg == so.PANEL_UP_TO_DATE})
 
     @app.route("/api/panel/update-log")
     @login_required

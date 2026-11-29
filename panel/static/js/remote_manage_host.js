@@ -462,6 +462,14 @@ function renderPuLog(lines){
   body.innerHTML = html || '<span class="text-secondary">Starting…</span>';  // nosemgrep
   if(atBottom) body.scrollTop = body.scrollHeight;   // stay pinned to the newest line
 }
+// The Updates page's Update now (?update=panel, see rmUpdateFromLink): the confirmation opens only for an update the
+// check still offers. An old tab or a bookmark, with the panel already up to date, shows the card's state instead.
+function offerPanelUpdate(){
+  fetch(MOUNT+'/api/panel/update-status').then(function(r){ return r.json(); }).then(function(d){
+    renderUpdate(d);
+    if(d && d.update_available === true) doPanelUpdate();
+  }).catch(function(){ checkPanelUpdate(false); });
+}
 function doPanelUpdate(){
   confirmDialog({title:'Update the panel', icon:'arrow-up-circle', confirmClass:'btn-primary', confirmLabel:'Update now',
     bodyText:'Update the panel to the latest version now?\n\nIt will back up, pull new code, install any new dependencies, and restart — briefly unavailable (a few seconds). Live progress shows below.',
@@ -478,6 +486,9 @@ function _doPanelUpdate(){
   fetch(MOUNT+'/api/panel/update-status').then(function(r){return r.json();}).then(function(before){
     var beforeBoot=(before&&before.boot_id)||'';
     fetch(MOUNT+'/api/panel/update',{method:'POST'}).then(function(r){return r.json();}).then(function(d){
+      // Nothing to install (a second click, another tab already updated it): the card's "You're up to date",
+      // not an error. Any other refusal, an update still being installed included, keeps its own words.
+      if(!d.success && d.up_to_date){ msg.textContent=''; logWrap.style.display='none'; btn.disabled=false; checkPanelUpdate(false); return; }
       if(!d.success){ msg.innerHTML='<span class="text-danger">'+(window.escapeHtml?escapeHtml(d.message||'Update failed'):(d.message||'Update failed'))+'</span>'; btn.disabled=false; return; }  // nosemgrep
       watchPanelRestart(beforeBoot, msg, 'Update complete', before, '');
     }).catch(function(){ msg.innerHTML='<span class="text-danger">Update request failed.</span>'; btn.disabled=false; });
@@ -539,6 +550,14 @@ function rmhReadRestartedStatus(msg, finish, l){
     // finish itself failing must not leave "Restarting…" up for good with nothing said.
     .catch(function(){ msg.textContent='The panel restarted — reload the page to see its state.'; });
 }
+// The reload after a restart, to this page's address without ?update= (rmTakeUpdateParam's job, kept here too): a
+// reload of ?update=panel asked to update the panel it had just updated.
+function rmhReloadPage(){
+  var u = new URL(location.href);
+  if(!u.searchParams.has('update')){ location.reload(); return; }
+  u.searchParams.delete('update');
+  location.replace(u.toString());
+}
 // Polls ONE cheap endpoint, the update log, which also carries boot_id. It used to poll
 // /api/panel/update-status as well, every 1.5 seconds for the whole run, and each of those could
 // be a full status check: a `git fetch` of the very ref install.sh fetches (a lost race on that
@@ -555,10 +574,10 @@ function watchPanelRestart(beforeBoot, msg, doneLabel, before, targetBranch){
     var outcome=panelRestartOutcome(before, s, targetBranch, l && l.lines);
     if(outcome==='moved'){
       msg.innerHTML='<span class="text-success"><i class="bi bi-check-circle"></i> '+tfHtml('{done} — reloading…', {done: _r14c_tr(doneLabel||'Done')})+'</span>';  // nosemgrep
-      setTimeout(function(){ location.reload(); }, 2500);
+      setTimeout(rmhReloadPage, 2500);
     } else if(outcome==='unknown'){
       msg.innerHTML='<span class="text-warning"><i class="bi bi-question-circle"></i> '+escapeHtml('The panel restarted, but its new version could not be read — reloading to check.')+'</span>';  // nosemgrep
-      setTimeout(function(){ location.reload(); }, 2500);
+      setTimeout(rmhReloadPage, 2500);
     } else {
       // Rolled back, or restarted on the code it had: the change did not apply. No reload —
       // it would wipe the log above, which is the only account of why.
