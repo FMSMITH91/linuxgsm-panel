@@ -1,0 +1,42 @@
+{# Cloudflare DNS (superadmin only; routes/websites_dns.py, js/websites_dns.js). The API token is write-only: the page
+   is told only whether one is connected, the zones it reaches and when it expires, and shows a fixed mask with
+   Replace and Disconnect (OWASP Secrets Management Cheat Sheet, "2.3 Access Control"; ASVS 5.0 V14.2.6). The steps
+   to make a token limited to the zones' DNS are always shown: OWASP's least privilege ("2.7.1 Creation"). #}
+<div class="card mt-3" id="wcf-card">
+  <div class="card-header"><i class="bi bi-cloud"></i> Cloudflare DNS</div>
+  <div class="card-body">
+    <p class="form-text mt-0 mb-1">Connect Cloudflare and the panel creates your websites' DNS records there: the A records that point a domain at its host, and the TXT record that shows a domain is yours, deleted again once it is proven. Every change is shown first and made only when you confirm it, and the panel never changes a record it did not create unless you tick that record.</p>
+    <p id="wcf-state" class="small mb-1" role="status">Not connected.</p>
+    <p id="wcf-off" class="small text-warning mb-1" hidden>Cloudflare DNS is turned off in Settings → Outside services, so nothing is sent to Cloudflare.</p>
+    <ul id="wcf-notes" class="small text-warning mb-1" data-no-i18n></ul>
+    <div id="wcf-saved" class="d-flex flex-wrap gap-2 align-items-center mb-2" hidden>
+      <span class="small">API token</span>
+      <code id="wcf-mask" class="secret-mask" data-no-i18n></code>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-action="wsCfReplace"><i class="bi bi-arrow-repeat"></i> Replace</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-action="wsCfDisconnect"><i class="bi bi-x-lg"></i> Disconnect</button>
+    </div>
+    <form id="wcf-form" class="mb-2" data-action="wsCfConnect" data-args='["@event"]' data-on="submit">
+      <label for="wcf-token" class="form-label small mb-1">Cloudflare API token</label>
+      <div class="d-flex flex-wrap gap-2">
+        <input type="password" id="wcf-token" class="form-control form-control-sm fx-14" autocomplete="off"
+               spellcheck="false" autocapitalize="off" required aria-describedby="wcf-steps-title">
+        <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-plug"></i> Connect</button>
+        <button type="button" id="wcf-cancel" class="btn btn-sm btn-outline-secondary" data-action="wsCfCancel" hidden>Cancel</button>
+      </div>
+      <div id="wcf-steps-title" class="small fw-semibold mt-2">How to create the token (2 minutes)</div>
+      <ol class="small mb-1 ps-3">
+        <li>In Cloudflare, open My Profile → API Tokens and press Create Token.</li>
+        <li>Next to Edit zone DNS, press Use template.</li>
+        <li>Under Zone Resources choose Include, Specific zone and your domain. Add a line for each of your domains; never All zones.</li>
+        <li>Optional: under Client IP Address Filtering add this host's public address, and set an end date under TTL.</li>
+        <li>Press Continue to summary, then Create Token, and paste the token here. It is stored encrypted and never shown again.</li>
+      </ol>
+      <div class="form-text mt-0">Never paste the Global API Key: it can change everything in your Cloudflare account, so the panel refuses it.</div>
+    </form>
+    <div id="wcf-msg" class="small" role="status"></div>
+    <details id="wcf-made-box" class="mt-2" open data-fold="wcf-made-box">
+      <summary class="small" id="wcf-made-sum">Records the panel created</summary>
+      <ul id="wcf-made" class="list-unstyled small mb-0 mt-1"></ul>
+    </details>
+  </div>
+</div>

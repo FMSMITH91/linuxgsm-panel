@@ -4451,6 +4451,9 @@ check("redeem_invite refuses an invite whose creator lost their authority",
 # The listed endpoints genuinely have nothing to audit; each says why, so a real gap cannot hide
 # among them.
 _NO_AUDIT_OK = {
+    # Cloudflare DNS: a dry run of a record change, read from Cloudflare, that changes nothing. The change it may
+    # lead to is audited (website_dns_create).
+    "website_dns_provider_plan",
     # A Telegram link code for the caller's own account: a 10-minute, single-use code that changes
     # nothing by itself. The link it may lead to is audited when a chat claims it (telegram_link.link).
     "account_telegram_link",

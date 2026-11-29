@@ -970,10 +970,10 @@ def _delete(site):
     audit(site, "website_delete", "removed website %s, its databases and its account" % name)
     db.session.delete(site)
     db.session.commit()
-    from panel.routes import websites_domains
+    from panel.routes import websites_dns, websites_domains
     websites_domains.release_heirs(remote, domains)
     forget_status(sid)
-    return done(True, "Website removed.")
+    return done(True, i18n.Sentences("Website removed.", websites_dns.after_removal(sid, domains)))
 
 
 def _bad_limit(key, low, high):
@@ -1079,13 +1079,13 @@ def _settings(site, form):
 def register(app):
     """The Websites routes: these, and the sibling modules'."""
     from panel.routes import (databases_sites, websites_app_admin, websites_apps, websites_backups, websites_customers,
-                              websites_domains, websites_files, websites_guard, websites_proxy, websites_settings,
-                              websites_view)
+                              websites_dns, websites_domains, websites_files, websites_guard, websites_proxy,
+                              websites_settings, websites_view)
     app.jinja_env.globals["websites_nav"] = websites_view.nav_url
     _list_routes(app)
     _add_route(app)
     _run_routes(app)
     _admin_routes(app)
     for mod in (websites_domains, websites_files, websites_backups, websites_settings, websites_apps,
-                websites_customers, websites_proxy, websites_guard, databases_sites, websites_app_admin):
+                websites_customers, websites_proxy, websites_guard, databases_sites, websites_app_admin, websites_dns):
         mod.register(app)

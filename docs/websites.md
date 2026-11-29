@@ -536,6 +536,53 @@ networks**. Cloudflare's "Flexible" mode sends visitors' traffic to the host une
 (strict). (OWASP Transport Layer Security Cheat Sheet: "Use an Appropriate Certification Authority for
 the Application's User Base", "Use Correct Domain Names".)
 
+#### Cloudflare DNS from the panel
+
+A superadmin can connect Cloudflare (Websites page → **Cloudflare DNS**) so the panel creates the DNS
+records itself instead of you copying them by hand:
+
+- **The A and AAAA records** that point a domain at its host: a domain's line on the Domains tab has
+  **Create the DNS record in Cloudflare**. It shows the records first (proxied, the orange cloud, by
+  default) and creates them only when you press Create.
+- **The ownership TXT record** (`_lgsm-verify.<domain>`): **Create the TXT record in Cloudflare** creates it
+  and checks the domain at once. Once the domain is proven, the panel deletes the record it made, and the
+  domain's line says so. A domain proven by a record you made yourself says you can delete it now; it is
+  only needed again if the domain is added again.
+- **Removing** a domain or a website offers (ticked) to delete the records the panel made for it. An
+  address record another website still uses (a folder of the same domain) is kept and named. Records left
+  behind are listed on the Cloudflare DNS card, each with Delete.
+- The Domains tab shows what Cloudflare has for each domain (type, content, proxied, and whether the panel
+  made it), with a warning when none of it points at the host.
+
+The panel never edits a record. A record already at the name that points somewhere else is listed as
+**in the way**, and nothing is created until you tick it to delete it (the password is asked again for
+that). Customers never see any of this: their domains still prove themselves with the TXT record, made by
+whoever runs their DNS.
+
+**The token.** Only an API token limited to your zones' DNS is accepted; the Global API Key is refused
+before anything is sent. To create one: in Cloudflare open My Profile → API Tokens → Create Token, use
+the **Edit zone DNS** template, and under Zone Resources choose Include → Specific zone → your domain (a
+line per domain, never All zones). Optionally limit it to the host's address (Client IP Address
+Filtering) and give it an end date. The panel checks it with Cloudflare, lists the zones it reaches, notes
+when it can do more than DNS, and keeps it encrypted with the panel's key ring. It is never shown again:
+the card offers Replace and Disconnect only, both asking for the password again and both audited without
+the token. After Disconnect, delete the token in Cloudflare too. (OWASP Secrets Management Cheat Sheet:
+"2.3 Access Control", "2.6 Auditing", "2.7.1 Creation", "2.7.2 Rotation", "2.7.3 Revocation", "7.1
+Encryption Types to Use".)
+
+**Requests.** Only to `https://api.cloudflare.com/client/v4`, with certificate checking, no redirect
+followed, a 10-second timeout per read and a 30-second deadline per answer. A 429 (Cloudflare's limit is
+1,200 requests per five minutes) stops every call until the time Cloudflare names; a read or a delete that
+got no answer or a 5xx is tried twice more, a create never. Settings → Outside services →
+*Cloudflare DNS* off sends nothing. The endpoints used, from Cloudflare's API reference (read
+2026-11-29): `GET /user/tokens/verify` (an account-owned token: `GET /accounts/{id}/tokens/verify`),
+`GET /user/tokens/{id}` (only to note extra permissions, when the token may read itself), `GET /zones`,
+`GET /zones/{zone}/dns_records?name.exact=`, `POST /zones/{zone}/dns_records` (TTL automatic) and
+`DELETE /zones/{zone}/dns_records/{id}`.
+
+The provider code is a small interface (`panel/services/dns_providers`): list zones, list, create and
+delete records. Cloudflare is the first; another DNS provider can be added beside it.
+
 ## Files
 
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
