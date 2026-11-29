@@ -177,7 +177,7 @@ def _s4_pages(*_a):
     upd, site = _read342("panel/static/js/updates.js"), _read342("panel/static/js/website_site.js")
     eq("pages: the Updates page follows a still-running update's address, and an answer it cannot read (a request "
        "cut off) says the update may still be running, never 'The update failed.'; the site's page follows it too",
-       ("follow(d.status" in upd, "return {success: false};" in upd, "message: T(NO_ANSWER)" in upd,
+       ("follow(d.status, d.message)" in upd, "return {success: false};" in upd, "The panel did not answer. The update may still be running" in upd,
         "followUpdate(d.status" in site),
        (True, False, True, True))
 

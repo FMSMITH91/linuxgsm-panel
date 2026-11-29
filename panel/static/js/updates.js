@@ -34,13 +34,13 @@
     m.className = 'small mb-2 ' + (kind === 'error' ? 'text-danger' : kind === 'ok' ? 'text-success' : 'text-secondary');
     m.textContent = text || '';
   }
-  function post(url, body) {
-    return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
-      .then(function (r) { return r.json().catch(function () { return {success: false, message: T(NO_ANSWER)}; }); });
-  }
   // A request that ended without the panel's answer (a phone that slept, a proxy that gave up) is not a failed
   // update: the update may still be running, and the History shows how it ends.
-  var NO_ANSWER = 'The panel did not answer. The update may still be running: the History shows how it ends.';
+  function post(url, body) {
+    var none = function () { return {success: false, message: T('The panel did not answer. The update may still be running: the History shows how it ends.')}; };
+    return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+      .then(function (r) { return r.json().catch(none); }, none);
+  }
 
   function load() {
     return fetch(MOUNT + '/api/updates', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
@@ -304,7 +304,7 @@
     out.className = 'small mt-1 text-secondary';
     out.textContent = T('Updating…');
     post(r.action.post, r.action.body).then(function (d) {
-      if (d.success && d.status) { follow(d.status, b, out, d.message); return; }
+      if (d.success && d.status) { follow(d.status, d.message); return; }
       out.className = 'small mt-1 ' + (d.success ? 'text-success' : 'text-danger');
       out.textContent = d.message || (d.success ? T('Done.') : T('The update failed.'));
       if (!d.success) { b.disabled = false; return; }
@@ -314,34 +314,34 @@
       out.appendChild(document.createTextNode(' ' + said));
       b.remove();
       setTimeout(refreshAround, d.started ? 15000 : 1500);
-    }).catch(function () { out.className = 'small mt-1 text-danger'; out.textContent = T(NO_ANSWER); b.disabled = false; });
+    }).catch(function () { out.className = 'small mt-1 text-danger'; out.textContent = T('The update failed.'); b.disabled = false; });
+    // An update still running when its request was answered (a website's image build): its status is read every few
+    // seconds until it ends, saying for how long. A read that fails is tried again.
+    function follow(url, said) {
+      var NO = 'The panel did not answer. The update may still be running: the History shows how it ends.', misses = 0;
+      var ended = function (ok, text) {
+        out.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-danger');
+        out.textContent = '';
+        if (ok) { out.appendChild(icon('check-circle-fill')); out.appendChild(document.createTextNode(' ')); b.remove(); }
+        out.appendChild(document.createTextNode(text));
+        if (!ok) b.disabled = false;
+        setTimeout(refreshAround, 1500);
+      };
+      var clock = function (n) { n = Math.max(0, n | 0); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); };
+      var tick = function () {
+        fetch(url, {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
+          misses = 0;
+          if (s && (s.state === 'done' || s.state === 'failed')) { ended(s.state === 'done', s.message || ''); return; }
+          if (s && s.state === 'running') out.textContent = T('Updating…') + ' (' + clock(s.seconds) + ')';
+          else if (s && !s.state) { ended(false, T(NO)); return; }
+          setTimeout(tick, 4000);
+        }).catch(function () { if (++misses > 30) ended(false, T(NO)); else setTimeout(tick, 8000); });
+      };
+      out.className = 'small mt-1 text-secondary';
+      out.textContent = said || T('Updating…');
+      setTimeout(tick, 3000);
+    }
   }
-  function ended(b, out, ok, text) {
-    out.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-danger');
-    out.textContent = '';
-    if (ok) { out.appendChild(icon('check-circle-fill')); out.appendChild(document.createTextNode(' ')); b.remove(); }
-    out.appendChild(document.createTextNode(text));
-    if (!ok) b.disabled = false;
-    setTimeout(refreshAround, 1500);
-  }
-  // An update still running when its request was answered (a website's image build): its status is read every few
-  // seconds until it ends, saying for how long. A read that fails is tried again.
-  function follow(url, b, out, said) {
-    out.className = 'small mt-1 text-secondary';
-    out.textContent = said || T('Updating…');
-    var misses = 0;
-    var tick = function () {
-      fetch(url, {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
-        misses = 0;
-        if (s && (s.state === 'done' || s.state === 'failed')) { ended(b, out, s.state === 'done', s.message || ''); return; }
-        if (s && s.state === 'running') out.textContent = T('Updating…') + ' (' + clock(s.seconds) + ')';
-        else if (s && !s.state) { ended(b, out, false, T(NO_ANSWER)); return; }
-        setTimeout(tick, 4000);
-      }).catch(function () { if (++misses > 30) ended(b, out, false, T(NO_ANSWER)); else setTimeout(tick, 8000); });
-    };
-    setTimeout(tick, 3000);
-  }
-  function clock(n) { n = Math.max(0, n | 0); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
   function refreshAround() {
     fetch(MOUNT + '/api/updates', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.success) return;
