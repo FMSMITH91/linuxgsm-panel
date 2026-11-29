@@ -97,7 +97,8 @@
           var n = Math.max(0, s.seconds | 0);
           WS.say('ws-msg', WS.T('Updating…') + ' (' + Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2) + ')');
         } else if (s.success && !s.state) { WS.say('ws-msg', WS.T(NO_ANSWER), 'err'); return; }
-        if (++misses > 30) { WS.say('ws-msg', WS.T(NO_ANSWER), 'err'); return; }
+        misses += 1;
+        if (misses > 30) { WS.say('ws-msg', WS.T(NO_ANSWER), 'err'); return; }
         setTimeout(tick, s.success ? 4000 : 8000);
       });
     };

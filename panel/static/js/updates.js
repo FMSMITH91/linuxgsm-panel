@@ -335,7 +335,7 @@
           if (s && s.state === 'running') out.textContent = T('Updating…') + ' (' + clock(s.seconds) + ')';
           else if (s && !s.state) { ended(false, T(NO)); return; }
           setTimeout(tick, 4000);
-        }).catch(function () { if (++misses > 30) ended(false, T(NO)); else setTimeout(tick, 8000); });
+        }).catch(function () { misses += 1; if (misses > 30) ended(false, T(NO)); else setTimeout(tick, 8000); });
       };
       out.className = 'small mt-1 text-secondary';
       out.textContent = said || T('Updating…');
