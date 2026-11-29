@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2026-12-29T01:11:51Z",
-  "issued": "2026-11-29T01:11:51Z",
+  "expires": "2026-12-29T10:20:39Z",
+  "issued": "2026-11-29T10:20:39Z",
   "schema": 1,
-  "seq": 5,
+  "seq": 6,
   "sites": {
     "caddy": {
       "assets": {
@@ -126,6 +126,9 @@
       "drupal": {
         "admin_path": "/user/login",
         "database": true,
+        "egress": [
+          "updates.drupal.org"
+        ],
         "kind": "php",
         "name": "Drupal",
         "php": [
@@ -194,6 +197,9 @@
       "mybb": {
         "admin_path": "/admin/",
         "database": true,
+        "egress": [
+          "mybb.com"
+        ],
         "installer_path": "/install/",
         "kind": "php",
         "name": "MyBB",
@@ -339,6 +345,9 @@
       "phpbb": {
         "admin_path": "/adm/",
         "database": true,
+        "egress": [
+          "version.phpbb.com"
+        ],
         "installer_path": "/install/",
         "kind": "php",
         "name": "phpBB",
