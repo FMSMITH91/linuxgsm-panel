@@ -111,16 +111,7 @@ def _php_store(site, values, custom, version):
 
 
 def _php_save(site, form):
-    """POST {version, settings: {...}, custom}: check everything, store it, write the php.ini, restart.
-
-    Any other field is refused (400) before anything is written: one sent at the top level ({"allow_url_fopen": true})
-    was answered "written and restarted" while it changed nothing. OWASP Input Validation Cheat Sheet, "Allowlist vs
-    Denylist" and "Validate Structured Data" (unknown JSON fields are rejected only when that is set explicitly): the
-    choice to refuse rather than drop them is the panel's, so a caller learns its field did nothing.
-    """
-    extra = sorted(str(k) for k in form if k not in PHP_BODY_KEYS)
-    if extra:
-        return _w.say(400, i18n.Sentence(S_PHP_FIELDS, names=", ".join(extra)[:200]))
+    """POST {version, settings: {...}, custom}: check everything, store it, write the php.ini, restart."""
     settings, custom, version = _php_parts(form)
     values, problems = _ws.php_form(_php_values(settings), site)
     why = _version_problem(site, version)
@@ -157,7 +148,20 @@ def _php_routes(app):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         if site.kind not in PHP_KINDS:
             return _w.say(409, S_NOT_PHP)
-        return _php_save(site, _w.body())
+        form = _w.body()
+        extra = _php_extra(form)
+        return _w.say(400, i18n.Sentence(S_PHP_FIELDS, names=extra)) if extra else _php_save(site, form)
+
+
+def _php_extra(form):
+    """The PHP form's fields outside PHP_BODY_KEYS, named in one line ("" when none).
+
+    Any other field is refused (400) before anything is written: one sent at the top level ({"allow_url_fopen": true})
+    was answered "written and restarted" while it changed nothing. OWASP Input Validation Cheat Sheet, "Allowlist vs
+    Denylist" and "Validate Structured Data" (unknown JSON fields are rejected only when that is set explicitly): the
+    choice to refuse rather than drop them is the panel's, so a caller learns its field did nothing.
+    """
+    return ", ".join(sorted(str(k) for k in form if k not in PHP_BODY_KEYS))[:200]
 
 
 def _opcache_values(form, site):
