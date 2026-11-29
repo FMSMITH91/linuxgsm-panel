@@ -99,6 +99,9 @@ dated section below lists what that day's releases changed, newest first; the nu
   image on its host, which can take minutes; a phone that slept or a dropped connection used to show "The
   update failed." while it went on. It now runs in the background: the page says how long it has run, then how
   it ended, and a failed Update you pressed is put back on the image the site ran before.
+- **A MyBB site's PHP tab says File Verification needs allow_url_fopen.** With allow_url_fopen Off, MyBB's
+  File Verification says only that there was a problem communicating with the MyBB server, even with full
+  internet access on. The PHP tab of a MyBB site now says the switch is what it needs.
 
 ### Security
 

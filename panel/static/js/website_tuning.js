@@ -43,6 +43,9 @@
     var uf = WS.el('wphp-allow_url_fopen');
     if (uf && uf.checked) {
       notes.push(WS.T("allow_url_fopen is on: PHP code can open web addresses as files. OWASP recommends Off. MyBB's File Verification needs it on. It is still saved."));
+    } else if (uf && st.app === 'mybb') {
+      // Off on a MyBB site: its File Verification can only say "a problem communicating with the MyBB server".
+      notes.push(WS.T("MyBB's File Verification needs allow_url_fopen on. Off is OWASP's value: turn it on only if you use File Verification."));
     }
     return notes;
   };
@@ -364,6 +367,7 @@
   // [flag, the answer's key, what fills the panel]: each runs once its part of the answer is there.
   var FILL = [['phpDone', 'php', renderPhp], ['perfDone', 'perf', setPerf], ['appDone', 'app', renderApp]];
   WS.onSite(function (d) {
+    st.app = (d.site && d.site.app) || '';
     FILL.forEach(function (f) {
       if (!st[f[0]] && d[f[1]]) { f[2](d[f[1]]); st[f[0]] = true; }
     });

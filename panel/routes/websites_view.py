@@ -444,7 +444,7 @@ def _site_block(site, admin, probe):
     out = {"id": site.id, "name": site.name, "kind": site.kind, "state": site.state, "state_reason": site.state_reason or "",
            "enabled": bool(site.enabled), "open_url": _open_url(site),
            "image": _image(site, probe), "software": software_line(site),
-           "app_version": site.app_version or "", "php_version": site.php_version or "",
+           "app": site.app_recipe or "", "app_version": site.app_version or "", "php_version": site.php_version or "",
            "runtime_version": site.runtime_version or "", "last_backup": _last_backup(probe), "usage": _usage(probe),
            "setup_unfinished": _setup_unfinished(site), "config_note": config_note(site)}
     if admin:
