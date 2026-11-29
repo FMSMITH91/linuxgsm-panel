@@ -355,6 +355,11 @@ APP_NAMES = {"wordpress": "WordPress", "phpbb": "phpBB"}
 RECIPE_NAMES = {"drupal": "Drupal", "mybb": "MyBB", "phpbb": "phpBB", "smf": "Simple Machines Forum",
                 "wordpress": "WordPress"}
 S_STATIC_SOFTWARE = "Its files, served as they are"
+# An app whose own health page warns that the settings file the panel keeps read-only (its recipe's set-permissions
+# step) is not writable: by recipe, that file and the Overview's line saying it is deliberate, so nobody opens it up.
+LOCKED_CONFIG = {"mybb": ("inc/config.php", "MyBB's System Health says inc/config.php is not writable: the panel keeps "
+                          "it read-only on purpose, so the database password in it cannot be rewritten. Leave it as it "
+                          "is (do not CHMOD it to 777).")}
 
 
 def app_name(site):
@@ -372,6 +377,24 @@ def app_name(site):
             name = None
         return name if isinstance(name, str) and name else RECIPE_NAMES.get(recipe, recipe)
     return APP_NAMES.get(site.kind, "")
+
+
+def config_note(site):
+    """The Overview's line for an app whose health page warns about its read-only settings file (LOCKED_CONFIG), or "".
+
+    Only when the site's recipe really makes that file read-only, and only once it is installed.
+    """
+    got = LOCKED_CONFIG.get(getattr(site, "app_recipe", "") or "")
+    if not got or site.state == "creating":
+        return ""
+    from panel.services import websites as _svc
+    try:
+        steps = _svc.recipe_steps(site.app_recipe)
+    except (NotImplementedError, KeyError, TypeError, ValueError):
+        return ""
+    locked = any(isinstance(s, dict) and s.get("type") == "set-permissions" and got[0] in (s.get("readonly") or [])
+                 for s in steps or [])
+    return i18n.tr(got[1]) if locked else ""
 
 
 def software_line(site):
@@ -419,7 +442,7 @@ def _site_block(site, admin, probe):
            "image": _image(site, probe), "software": software_line(site),
            "app_version": site.app_version or "", "php_version": site.php_version or "",
            "runtime_version": site.runtime_version or "", "last_backup": _last_backup(probe), "usage": _usage(probe),
-           "setup_unfinished": _setup_unfinished(site)}
+           "setup_unfinished": _setup_unfinished(site), "config_note": config_note(site)}
     if admin:
         out["limits"] = {k: getattr(site, k) for k in ("mem_mb", "cpu_milli", "pids", "disk_mb", "max_body_mb", "backup_keep")}
         out.update(access_log=bool(site.access_log), full_egress=bool(site.full_egress), customer_note=site.customer_note or "")

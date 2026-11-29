@@ -4130,6 +4130,16 @@
       "POST"
     ]
   },
+  "POST /websites/<int:site_id>/enable/check": {
+    "endpoint": "website_enable_check",
+    "guards": [
+      "utils.py:decorated_view",
+      "view:website_enable_check"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
   "POST /websites/<int:site_id>/files/delete": {
     "endpoint": "website_files_delete",
     "guards": [

@@ -249,13 +249,19 @@
     var body = addBody();
     var problem = addProblem(body);
     if (problem) { WS.say('ws-add-msg', problem, 'err'); return; }
+    // Put it online when it is installed: the password it may need is asked now, before Create, never as a
+    // surprise when the install finishes (asked again then only if the sign-in grew old meanwhile).
+    var auto = WS.el('ws-add-online');
+    if (auto && auto.checked) WS.stepUp(function () { createSite(body); }); else createSite(body);
+  };
+  function createSite(body) {
     WS.say('ws-add-msg', WS.T('Creating…'));
     if (st.kind === 'install') holdPass(body.admin_password);
     WS.post(st.kind === 'install' ? WS.R.installApp : WS.R.add, body).then(function (d) {
       if (!d || !d.id) { refused(d); return; }
       startProgress(Number(d.id), d.password || '');
     });
-  };
+  }
 
   // Create refused. Before anything was made for a missing precondition (no database server for an app), the
   // answer carries the dialog's entry: its first line then says so, with the button that fixes it.
@@ -340,7 +346,12 @@
     row.appendChild(wrap);
     st.inst = inst;
     var auto = WS.el('ws-add-online');
-    if (auto && auto.checked) window.wsFinishOnline();
+    if (auto && auto.checked) { window.wsFinishOnline(); return; }
+    // Before the button is pressed: what would stop it (said now, with the record to create), or that it will ask
+    // for the password first.
+    WS.onlineCheck(st.siteId, 'ws-result-msg', function (ready, c) {
+      if (ready && c && c.step_up) WS.say('ws-result-msg', WS.T('Put it online asks for your password first: you signed in a while ago.'));
+    });
   }
   window.wsFinishOnline = function () {
     WS.putOnline(st.siteId, 'ws-result-msg', function (ok) {

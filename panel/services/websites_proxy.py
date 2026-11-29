@@ -288,15 +288,28 @@ def _served(site, mode="public"):
     and asks for no certificate), and it reaches only the names the operator routes to it in the provider's
     dashboard; a domain is still unique across sites and never the panel's own name (websites_domains), and one
     nobody showed is the site's is never served, so one tenant cannot hold a name another routes to the tunnel.
+
+    A domain whose proof is borrowed from another site of the same owner (inherited) is served only while that
+    site's row still holds its own proof and both still have one owner, asked here at every render, so a source
+    removed or given to another tenant takes it off the configuration the next time it is written.
     """
     rows = sorted(site.domains or [], key=lambda d: (not d.is_primary, d.id or 0))
     return [d for d in rows if (d.verified_at is not None or (mode == "tunnel" and _proven(d)))
-            and _DOMAIN_RE.match(d.domain or "")]
+            and _borrowed_holds(d) and _DOMAIN_RE.match(d.domain or "")]
 
 
 def _proven(row):
-    """Whether a domain is shown to be its site's (website_ownership.PROVEN; a row of a version before that, yes)."""
-    return (getattr(row, "owner_proof", "legacy") or "") in ("txt", "host", "legacy", "override")
+    """Whether a domain is shown to be its site's (website_ownership.proven; a row of a version before that, yes)."""
+    proof = getattr(row, "owner_proof", "legacy") or ""
+    if proof == "inherited":
+        from panel.services import website_ownership
+        return website_ownership.proven(row)
+    return proof in ("txt", "host", "legacy", "override")
+
+
+def _borrowed_holds(row):
+    """False for a row whose inherited proof no longer holds (website_ownership.inherited_from); True for any other."""
+    return getattr(row, "owner_proof", "") != "inherited" or _proven(row)
 
 
 def _path(row):

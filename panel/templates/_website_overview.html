@@ -23,6 +23,7 @@
           <dt>Software</dt><dd id="ws-ov-software" data-no-i18n>—</dd>
           <dt>Last backup</dt><dd id="ws-ov-backup">—</dd>
         </dl>
+        <div id="ws-ov-config-note" class="small text-secondary mb-2" data-no-i18n hidden></div>
         <div class="d-flex flex-wrap gap-2">
           {% if can_manage|default(false) %}<button type="button" class="btn btn-sm btn-outline-secondary" data-action="wsRestart"><i class="bi bi-arrow-clockwise"></i> Restart</button>{% endif %}
           {% if site_admin|default(false) %}<button type="button" id="ws-update" class="btn btn-sm btn-outline-primary" data-action="wsUpdateImage" hidden><i class="bi bi-cloud-arrow-down"></i> Update now (a few seconds offline)</button>{% endif %}

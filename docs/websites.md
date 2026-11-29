@@ -71,6 +71,10 @@ so). The panel then:
    failing is undone like any other failed step;
 5. turns HTTPS on and shows **Open the site** and **Open the admin page** (the app's own admin address).
 
+The app's settings file (with its database password) is made read-only once it is installed, so a hole in the
+app cannot rewrite it. MyBB's own System Health page then says `inc/config.php` is not writable and asks for
+CHMOD 777; that is the panel's doing, and the site's Overview says so: leave it read-only.
+
 Every app needs a database server on the host. When it has none, the dialog says so before anything is made,
 with **Set up databases** for a superadmin (MariaDB, reached from this machine only, the same setup as the
 Databases tab of a game server). The dialog follows the setup and makes **Create** available once the server is
@@ -336,7 +340,8 @@ proxy is updated at once and the site answers on it; nothing has to be taken off
 who owns the name: a CDN's addresses serve millions of other domains, and a wildcard record points every
 subdomain at the host. So before the web proxy serves a domain, the panel asks for a TXT record that only the
 domain's owner can create: its name is `_lgsm-verify.` followed by the domain, its value is the website's own
-code, and the domain's line on the Domains tab says both exactly. Press **Check again** once it is in place
+code, and the domain's line on the Domains tab shows both in a box, each with a **Copy** button (copy them
+rather than selecting by hand, which can drop a character). Press **Check again** once it is in place
 (the panel asks the host's own resolver; it never contacts the domain). The record is needed whenever the
 domain is not an exact A/AAAA match of the host's addresses (behind a CDN, or in Tunnel mode), and always on
 a customer's website. A domain of one of your own websites whose A/AAAA records point straight at the host
@@ -347,17 +352,38 @@ served before the update keep being served; their line says the record will be a
 ever added again. (OWASP Subdomain Takeover Prevention Cheat Sheet, "Use Domain Verification Where
 Available".)
 
-**Put online** checks every domain's DNS again first. A website goes online only when at least one of its
-domains would be served. If none would be (none points here or goes through Cloudflare yet), it refuses
-and names each domain with its DNS state, with a link to the Domains tab, so a site is never shown online
-while it answers on nothing. It also refuses, in words, while the web proxy is not installed on the
+One record covers one owner. A website in a folder of a domain (example.org/forums), or at the root beside a
+folder, needs no record of its own when another website of the same owner on the host already shows that
+domain is theirs (by its record, by pointing straight at the host, as a domain served before the update, or
+by a superadmin's override): both your own websites (in no customer group), or both websites of the same
+customer group. The domain's line names the website it is shown by. If that website's domain is removed,
+the website is deleted or it changes owner, the folder is not served any more and its line asks for its own
+record. A website of another owner (another customer, or a customer's website on your domain) always needs
+its own record.
+
+**Put online** checks every domain's DNS and ownership record again first, before it asks for your
+password, so a site that cannot go online yet says why without a password typed for nothing. A website
+goes online only when at least one of its addresses would be served. If none would be, it refuses and says,
+address by address, what stops each one: its DNS (points somewhere else, which includes a CDN whose
+networks the panel does not know; no A or AAAA record; a private address; not checked yet), or the TXT
+record it still needs, with the record's exact name and value and a **Copy** button for each, and a link
+to the Domains tab. A superadmin is also reminded of **Serve without the record**. A site is never shown
+online while it answers on nothing. It also refuses, in words, while the web proxy is not installed on the
 host: a superadmin gets a link to install it, anyone else is told to ask one. A new site starts offline:
 when an app install finishes, the dialog's main button is **Put it online** (for an administrator of the
-site, who can also tick **Put it online when it is installed** before Create), and the site's Overview
-says it is offline with the same button. When some of its domains are served
-and others are not yet, the answer says which ones it does not answer on. On a host in Tunnel mode
-there is no DNS rule: every domain of the site is served through the tunnel (the web proxy must still
-be installed).
+site, who can also tick **Put it online when it is installed** before Create, which asks for the password
+then, if it will be needed, not when the install finishes), and the site's Overview says it is offline
+with the same button. Under the button the dialog says at once what would stop it, or that it will ask for
+your password first. When some of its addresses are served and others are not yet, the answer says what
+stops each of the others. On a host in Tunnel mode there is no DNS rule: every domain of the site shown to
+be its own is served through the tunnel (the web proxy must still be installed).
+
+While a website is being set up, the dialog (and the site's Overview) shows each step: the one running
+says **Running** with a spinner, how long it has run since its last progress, and what it is doing or
+waiting on (the site image being built, the database server, the app's installer); steps not reached yet
+say **Not started yet**. A step with no progress for 10 minutes says so and what to check (the host's
+free memory and disk for an image build, the database server for a database step). Nothing is stopped
+by that note: the step still ends on its own when it fails.
 
 Certificates come from Let's Encrypt automatically, for the domains you added and no others.
 Let's Encrypt sees your domain names, the host's address and, if you set one, the contact email. A

@@ -18,6 +18,7 @@ its own generated password, stored encrypted. Every step's outcome is one audit 
 import re
 import secrets
 import threading
+import time
 
 from flask import abort, current_app, jsonify, request
 from flask_login import current_user, login_required
@@ -28,6 +29,7 @@ from panel.db.models import Website, db
 from panel.ops.ssh_manager import websites as _sw
 from panel.routes import websites as _w
 from panel.security.auth import MANAGE_WEBSITES
+from panel.services import website_progress as _progress
 from panel.services import websites as _svc
 from panel.services import websites_access as _wa
 
@@ -185,12 +187,14 @@ def _install(site, secret_vals):
     """The job body: (ok, the step that failed or "", why)."""
     steps = _steps(site)
     _mark(site, "account", True)          # marked first: a part-made account or container is undone too
-    ok, said = _w.host_install(site)
+    _job(site.id, step="account", part="account", at=time.time())
+    # Each part of the account's setup (account, image, container) is progress the dialog shows (website_progress).
+    ok, said = _w.host_install(site, None, True, True, lambda part: _job(site.id, part=part, at=time.time()))
     if not ok:
         return False, "account", said, steps
     _w.note_installed(site)
     for step in steps:
-        _job(site.id, step=step["name"])
+        _job(site.id, step=step["name"], part=step.get("type") or "", at=time.time())
         _mark(site, step["name"], False)
         ok, said = _run_step(site, step, secret_vals)
         if not ok:
@@ -254,12 +258,16 @@ _NO_INSTALL = {"state": "", "steps": [], "error": "", "site_url": "", "admin_url
 
 
 def _step_word(name, done, current, state, order=()):
-    """One install step's state for the page: done, running, or pending; once the install failed, _failed_word's."""
+    """One install step's state for the page: running, done, or pending; once the install failed, _failed_word's.
+
+    The step running now is "running" even when it is already in `done`: the site account is marked done before it
+    is made (so a part-made one is undone too), and it was shown done while its image was still being built.
+    """
     if state == "failed":
         return _failed_word(name, done, current, order)
-    if name in done:
-        return "done"
-    return "running" if name == current else "pending"
+    if name == current and state == "running":
+        return "running"
+    return "done" if name in done else "pending"
 
 
 def _failed_word(name, done, current, order):
@@ -308,6 +316,9 @@ def install_json(site):
     order, labels = ["account"] + [s["name"] for s in recipe_steps], step_labels(recipe_steps)
     steps = [{"key": n, "label": i18n.tr(labels.get(n, n)), "state": _step_word(n, done, current, state, order)}
              for n in order]
+    for entry in steps:
+        if entry["key"] == current:
+            _progress.annotate(entry, job.get("part") or ("account" if current == "account" else ""), job.get("at"))
     site_url, admin_url = _urls(site, state)
     return {"state": state, "steps": steps, "error": job.get("error", "") or (site.state_reason or ""),
             "site_url": site_url, "admin_url": admin_url}
@@ -328,6 +339,8 @@ def _plain_json(site):
     state = got["state"]
     steps = [{"key": p, "label": i18n.tr(STEP_WORDS.get(p, p)), "state": "done" if i < at or state == "done" else
               ("pending" if i > at else "running" if state == "running" else "failed")} for i, p in enumerate(parts)]
+    for entry in steps:
+        _progress.annotate(entry, entry["key"], got.get("at"))
     return dict(_NO_INSTALL, state=state, steps=steps, error=(site.state_reason or "") if state == "failed" else "")
 
 

@@ -148,6 +148,9 @@
     var sw = WS.el('ws-ov-software');
     if (sw) sw.title = img.name ? [img.name, img.version].filter(Boolean).join(' ') : '';
     setText('ws-ov-backup', backupText(s.last_backup));
+    // An app whose own health page warns about the settings file the panel keeps read-only says why, once.
+    setText('ws-ov-config-note', s.config_note || '');
+    WS.show('ws-ov-config-note', !!s.config_note);
     renderUpdate(img);
     renderUsage(u, s.limits || {}, why);
   }
@@ -228,6 +231,8 @@
     if (dm.shared_note) li.appendChild(WS.raw('div', 'small text-warning text-break', dm.shared_note));
     // Ownership (services/website_ownership): the TXT record to create before it is served, or how it was shown.
     if (dm.owner_note) li.appendChild(WS.raw('div', 'small text-break ' + (dm.owner_proof ? 'text-secondary' : 'text-warning'), dm.owner_note));
+    // The record still needed, each part with a Copy button (WS.recordBox): never only inside the sentence above.
+    if (dm.owner_record) WS.recordBox(li, dm.owner_record.name, dm.owner_record.value);
     domainNotes(li, dm);
     if (WS.can.manage) li.appendChild(domainButtons(dm));
     return li;

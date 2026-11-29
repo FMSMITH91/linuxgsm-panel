@@ -352,21 +352,44 @@ def _check(site, row):
     state, addrs, hosts = _dns.check(row.domain, site.remote)
     row.dns_state, row.last_check_at = state, utcnow()
     row.dns_cdn = _dns.provider(addrs) if state == "cdn" else ""
-    was = _own.proven(row)
+    was, before = _own.proven(row), row.owner_proof
     row.owner_proof = _own.prove(site, row, state, current_user)
+    _note_inherited(site, row, before)
     newly = state in _dns.VERIFIED and row.verified_at is None and _own.proven(row)
     if newly:
         row.verified_at = utcnow()
     dropped = _unshown(row, was)
+    heirs = _own.orphans(row.domain) if dropped else []
     db.session.commit()
     said = _check_sentence(site, row, state)
-    if dropped and site.enabled:
+    if (dropped and site.enabled) or any(h.website.enabled for h in heirs):
         _w.reconcile_proxy(site.remote)
     if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
             "owner_proof": row.owner_proof, "message": i18n.tr(said)}
+
+
+def release_heirs(remote, domains):
+    """After a site and its domains went: the folders of the same owner that relied on one of them stop being served.
+
+    Each such row is unverified (website_ownership.orphans) and the host's proxy written again when one is online.
+    """
+    heirs = [h for name in sorted(set(domains)) for h in _own.orphans(name)]
+    db.session.commit()
+    if any(h.website.enabled for h in heirs):
+        _w.reconcile_proxy(remote)
+
+
+def _note_inherited(site, row, before):
+    """Name the row a newly inherited proof came from (owner_note) and audit it; clear the name when it is gone."""
+    if row.owner_proof == "inherited" and before != "inherited":
+        source = _own.inherited_from(site, row)
+        row.owner_note = _own.source_note(source) if source is not None else ""
+        _w.audit(site, "website_domain_inherited", "%s shown by %s of the same owner" % (row.address, row.owner_note))
+    elif row.owner_proof != "inherited" and before == "inherited":
+        row.owner_note = ""
 
 
 def _unshown(row, was):
@@ -417,7 +440,7 @@ def domain_json(site, row, tunnel=None):
     tunnel = _w.tunnel_mode(site.remote_id) if tunnel is None else tunnel
     return {**_cert_part(row, tunnel), **_cert_json(row, tunnel), "id": row.id, "domain": row.domain,
             "path": row.path or "", "address": row.address, "shared_note": _wf.shared_note(row),
-            "owner_proof": row.owner_proof or "", "owner_note": _own.note(site, row),
+            "owner_proof": _own.shown(row), "owner_note": _own.note(site, row), "owner_record": _own.record(site, row),
             "is_primary": bool(row.is_primary), "dns_state": row.dns_state or "unchecked", "cdn_name": _cdn_name(row),
             "cert_error": "" if tunnel else _error_text(row),
             "records": [{"type": t, "value": a} for t, a in _dns.records(site.remote)]}
@@ -791,8 +814,10 @@ def register(app):
             rest[0].is_primary = True
         if not rest:
             site.enabled = False          # a site with no domain is served by nothing
+        # A folder of the same owner that relied on this row's proof is not served any longer (website_ownership).
+        heirs_online = any(h.website.enabled for h in _own.orphans(row.domain))
         db.session.commit()
-        ok, said = _w.reconcile_proxy(site.remote) if was_online else (True, "")
+        ok, said = _w.reconcile_proxy(site.remote) if was_online or heirs_online else (True, "")
         return _w.acted(site, "website_domain_remove", ok, said or "Domain removed.", "removed domain %s" % name)
 
     @app.route("/websites/<int:site_id>/domains/check", methods=["POST"])

@@ -746,7 +746,7 @@ def _s5_online(st, rec, site):
     _db313.session.expire_all()
     eq("online: a site the proxy would serve on no domain is not put online, even by a superadmin; the refusal names "
        "the domain and its DNS state (checked again: no answer now) and points at the Domains tab",
-       (r.status_code, _db313.session.get(_Site313, none.id).enabled, "none.p313.example.org (failed)" in (
+       (r.status_code, _db313.session.get(_Site313, none.id).enabled, "none.p313.example.org: it has no A or AAAA record" in (
            _p9_json(r).get("message") or ""), _p9_json(r).get("fix")), (409, False, True, "domains"))
     r = su.post("/websites/%d/enable" % site.id)
     msg = _p9_json(r).get("message") or ""
@@ -851,7 +851,8 @@ def _finish_scenario313(enabled, admin, enable_answer):
           fixLink: $('ws-result-msg') && $('ws-result-msg').querySelector('a') ? $('ws-result-msg').querySelector('a').href : null,
           posted: calls.filter(function (c) { return c[0] === 'POST'; }).map(function (c) { return c[1]; })};
 """, routes={"/api/websites": {"success": True, "sites": [], "missing": [], "hosts": [{"id": 1, "name": "h"}]},
-             "/websites/add": {"success": True, "id": 5}, "/api/websites/5": api, "/websites/5/enable": enable_answer}))
+             "/websites/add": {"success": True, "id": 5}, "/api/websites/5": api, "/websites/5/enable": enable_answer,
+             "/websites/5/enable/check": {"success": True, "ready": True, "step_up": False}}))
 
 
 def _s8_scripts(_st, _rec):
@@ -860,7 +861,8 @@ def _s8_scripts(_st, _rec):
        "online the links come",
        ((off.get("before") or {}).get("links"), (off.get("before") or {}).get("buttons"), off.get("after"), off.get("posted")),
        (["Go to the website"], [["Put it online", "wsFinishOnline"]],
-        ["Open the site", "Open the admin page", "Go to the website"], ["/m/websites/add", "/m/websites/5/enable"]))
+        ["Open the site", "Open the admin page", "Go to the website"],
+        ["/m/websites/add", "/m/websites/5/enable/check", "/m/websites/5/enable/check", "/m/websites/5/enable"]))
     refused = _finish_scenario313(False, True, {"success": False, "fix": "domains",
                                                 "message": "A domain of this website does not point at its host yet."})
     eq("node: a refusal is said beside the button with a link to the Domains tab, and no link to the site appears",
