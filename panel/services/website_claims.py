@@ -55,8 +55,11 @@ def release(site_id):
 
 
 def take_over(site_id, from_ident):
-    """Make this thread the holder of the hold thread `from_ident` took on `site_id` (a request's Update going on in
-    the background: routes/websites_update). -> whether it was held by `from_ident` and is now this thread's."""
+    """Make this thread the holder of the hold thread `from_ident` took on `site_id`: -> whether it moved.
+
+    A request's Update goes on in the background (routes/websites_update): its thread takes the request's hold over,
+    so a second Update, a Delete or a restore meanwhile is still refused.
+    """
     me = threading.get_ident()
     with _LOCK:
         held = _BUSY.get(site_id)
