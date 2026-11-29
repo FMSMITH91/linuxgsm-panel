@@ -67,7 +67,8 @@
       <div id="wphp-ini-help" class="form-text">One key = value per line, for this site only. Loading extensions, or files from outside the site, is refused.</div>
     </details>
     <div class="form-text mt-2">Always added after your settings, and cannot be removed:</div>
-    <ul class="small mb-2 ps-3"><li><code>expose_php = Off</code></li><li><code>allow_url_include = Off</code></li></ul>
+    <ul class="small mb-2 ps-3"><li><code>expose_php = Off</code></li><li><code>allow_url_include = Off</code></li>
+      <li><code>openssl.cafile = /etc/ssl/certs/ca-certificates.crt</code></li><li><code>curl.cainfo = /etc/ssl/certs/ca-certificates.crt</code></li></ul>
     <div class="d-flex flex-wrap gap-2 align-items-center">
       <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check-lg"></i> Save and restart PHP</button>
       <span id="wphp-msg" class="small" role="status"></span>

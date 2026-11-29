@@ -1,0 +1,3 @@
+{
+  "Apps that check a server's certificate only when PHP names its trusted authorities (MyBB, for one) now check every server they connect to.": "Las aplicaciones que solo comprueban el certificado de un servidor cuando PHP indica sus autoridades de confianza (MyBB, por ejemplo) ahora comprueban cada servidor al que se conectan."
+}

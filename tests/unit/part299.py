@@ -438,12 +438,15 @@ def _s299_php():
     site = _site299(php_settings=_json299.dumps({"memory_limit": "512M", "display_errors": "On", "max_input_vars": "9e9"}),
                     php_ini_custom="max_file_uploads = 5\nexpose_php = On\n")
     ini = _ws299.php_ini(site)
-    last = [ln for ln in ini.strip().split("\n")][-2:]
+    last = [ln for ln in ini.strip().split("\n")][-4:]
     eq("php.ini: the form's values written (a bad one falls back to the default), the panel's hardening always last "
-       "(expose_php Off, allow_url_include Off), and an Advanced text that fails its check is not written at all",
+       "(expose_php Off, allow_url_include Off, the image's CA bundle), and an Advanced text that fails its check is "
+       "not written at all",
        ("memory_limit = 512M" in ini, "display_errors = On" in ini, "max_input_vars = 3000" in ini, last,
         "max_file_uploads = 5" in ini),
-       (True, True, True, ["expose_php = Off", "allow_url_include = Off"], False))
+       (True, True, True, ["expose_php = Off", "allow_url_include = Off",
+                           "openssl.cafile = /etc/ssl/certs/ca-certificates.crt",
+                           "curl.cainfo = /etc/ssl/certs/ca-certificates.crt"], False))
     hostile = ["extension=/tmp/evil.so", "zend_extension = xdebug", "auto_prepend_file = /etc/passwd",
                "open_basedir = /var/www/html:/home", "sendmail_path = /bin/sh -c id", "allow_url_include = On",
                "include_path = ../../etc", "error_log = /home/ws5/.bashrc", "memory_limit = ${PANEL_KEY}",

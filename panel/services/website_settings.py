@@ -5,7 +5,7 @@ Denylist", "Regular Expressions": fullmatch, length bounded first). PHP values a
 unit in a range, a time zone from the system's list, or On/Off; OWASP's PHP Configuration Cheat Sheet
 values ("PHP error handling", "PHP file upload handling", "Some more security paranoid checks") are
 returned beside each field for the page to print, with a note (never a refusal) when a value is
-outside them. The panel's own hardening lines (expose_php=Off, allow_url_include=Off) follow the
+outside them. The panel's own hardening lines (expose_php=Off, allow_url_include=Off, the CA bundle) follow the
 site's lines in the file the runtime layer writes (websites.php_ini), so no field can turn them off.
 
 Environment variables are a secret the app needs in plain text, so they are stored encrypted

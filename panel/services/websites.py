@@ -110,7 +110,9 @@ KINDS_PHP = ("php", "wordpress", "phpbb")
 # visitor's https address in the redirects it builds itself, never its inside port (http://<domain>:8080/...). 10:
 # WordPress's unknown paths go to its index.php without its .htaccess (FallbackResource), and its loopback plugin tells
 # it its server rewrites URLs: a Permalinks save that wrote an empty .htaccess block left every pretty link answering 404.
-SITE_FILES_REV = "files-10"
+# 11: the php.ini names the image's CA bundle (openssl.cafile, curl.cainfo: PHP_FORCED), so an app that asks PHP for
+# its bundle verifies certificates.
+SITE_FILES_REV = "files-11"
 DOCROOT = {"static": "/usr/share/nginx/html", "app": "/app"}
 DOCROOT_PHP = "/var/www/html"
 GATE_HEADER = "X-Panel-Proxy-Token"
@@ -269,9 +271,18 @@ PHP_DEFAULTS = (
     ("session.save_path", "/tmp"),  # nosec B108 - the site container's own tmpfs, not the host's /tmp
     ("upload_tmp_dir", "/tmp"),  # nosec B108 - the site container's own tmpfs, not the host's /tmp
 )
+# The CA bundle of the site's image (Debian's ca-certificates, which the official PHP and WordPress images carry; the
+# panel's builds check it is there). With neither key set PHP's own default paths still verify a stream's certificate,
+# but an app that asks PHP where its bundle is (MyBB's get_ca_bundle_path reads openssl.cafile and curl.cainfo) and
+# finds none turns certificate checks off: its version check and other fetches accepted any certificate. OWASP
+# Transport Layer Security Cheat Sheet, "Client Certificates and Mutual TLS": a client that accepts an attacker's
+# certificate for the target domain lets the attacker read its traffic; "Use an Appropriate Certification Authority":
+# only certificates signed by a trusted CA are trusted.
+PHP_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 # ...and the hardening written after everything, which no setting of the site can undo (PHP reads
-# the last value of a key; the Advanced editor refuses both keys anyway).
-PHP_FORCED = (("expose_php", "Off"), ("allow_url_include", "Off"))
+# the last value of a key; the Advanced editor refuses these keys anyway).
+PHP_FORCED = (("expose_php", "Off"), ("allow_url_include", "Off"), ("openssl.cafile", PHP_CA_BUNDLE),
+              ("curl.cainfo", PHP_CA_BUNDLE))
 # Keys the Advanced editor refuses: they load code into PHP, run a program, or are the panel's.
 PHP_REFUSED = ("extension", "zend_extension", "extension_dir", "sendmail_path", "mail.log", "opcache.preload",
                "opcache.preload_user", "ffi.enable", "ffi.preload", "user_ini.filename", "cgi.fix_pathinfo",
@@ -413,7 +424,7 @@ def parse_effective(out):
     got = {}
     for line in (out or "").splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in PHP_FORM_KEYS + ("expose_php", "allow_url_include", "opcache.enable"):
+        if sep and key in PHP_FORM_KEYS + tuple(k for k, _v in PHP_FORCED) + ("opcache.enable",):
             got[key] = value.strip().strip("'")
     return got
 
