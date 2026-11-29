@@ -1,7 +1,7 @@
 // One website's page (templates/website.html and its _website_*.html panels). Reads
 // GET /api/websites/<id> (one probe, cached briefly by the server):
 //   {success, site: {id, name, kind, state, state_reason, enabled, open_url, image: {name, version,
-//      update_available}, software, app_version, php_version, runtime_version, last_backup, usage: {mem_mb, disk_mb,
+//      update_available}, software, app (the recipe), app_version, php_version, runtime_version, last_backup, usage: {mem_mb, disk_mb,
 //      cpu_pct}, limits: {mem_mb, cpu_milli, pids, disk_mb, max_body_mb, backup_keep}, access_log,
 //      full_egress, customer_note}, install: {state, steps, error, site_url, admin_url},
 //    logs: [last lines when failed], domains: [{id, domain, path, address, shared_note, is_primary, dns_state,

@@ -1,5 +1,6 @@
 {
   "allow_url_fopen is on: PHP code can open web addresses as files. OWASP recommends Off. MyBB's File Verification needs it on. It is still saved.": "allow_url_fopen está activado: el código PHP puede abrir direcciones web como archivos. OWASP recomienda Off. La verificación de archivos de MyBB lo necesita activado. Se guarda igualmente.",
   "Apps that check a server's certificate only when PHP names its trusted authorities (MyBB, for one) now check every server they connect to, and MyBB, phpBB and Drupal reach their own update servers.": "Las aplicaciones que solo comprueban el certificado de un servidor cuando PHP indica sus autoridades de confianza (MyBB, por ejemplo) ahora comprueban cada servidor al que se conectan, y MyBB, phpBB y Drupal llegan a sus propios servidores de actualizaciones.",
-  "{names}: not part of this form. The PHP settings go under \"settings\".": "{names}: no forma parte de este formulario. Los ajustes de PHP van dentro de \"settings\"."
+  "{names}: not part of this form. The PHP settings go under \"settings\".": "{names}: no forma parte de este formulario. Los ajustes de PHP van dentro de \"settings\".",
+  "MyBB's File Verification needs allow_url_fopen on. Off is OWASP's value: turn it on only if you use File Verification.": "La verificación de archivos de MyBB necesita allow_url_fopen activado. Off es el valor de OWASP: actívelo solo si usa la verificación de archivos."
 }

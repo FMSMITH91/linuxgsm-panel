@@ -202,14 +202,20 @@ def _s2_note():
   return {checked: !!(sw && sw.checked), notes: WS.phpNotes()};
 """
     got = {}
-    for state in ("On", "Off"):
-        routes = {"/api/websites/7": _replace340(data, "@ON@", state)}
-        got[state] = _node301(page, _COMMON301 + ["website_site.js", "website_tuning.js"], scenario, routes=routes)
+    for state in ("On", "Off", "mybb"):
+        answer = _replace340(data, "@ON@", "Off" if state == "mybb" else state)
+        if state == "mybb":
+            answer["site"]["app"] = "mybb"
+        got[state] = _node301(page, _COMMON301 + ["website_site.js", "website_tuning.js"], scenario,
+                              routes={"/api/websites/7": answer})
     note = ("allow_url_fopen is on: PHP code can open web addresses as files. OWASP recommends Off. MyBB's File "
             "Verification needs it on. It is still saved.")
+    hint = "MyBB's File Verification needs allow_url_fopen on. Off is OWASP's value: turn it on only if you use File Verification."
     eq("allow_url_fopen (the PHP tab, js/website_tuning.js): the switch shows the saved On, and a note says OWASP "
-       "recommends Off and names MyBB's File Verification (a note, the value is still saved); Off shows no note",
-       (got["On"], got["Off"]), ({"checked": True, "notes": [note]}, {"checked": False, "notes": []}))
+       "recommends Off and names MyBB's File Verification (a note, the value is still saved); Off shows no note; Off on "
+       "a MyBB site says its File Verification needs it on (it only says 'a problem communicating with the MyBB server')",
+       (got["On"], got["Off"], got["mybb"]),
+       ({"checked": True, "notes": [note]}, {"checked": False, "notes": []}, {"checked": False, "notes": [hint]}))
 
 
 def _replace340(obj, old, new):

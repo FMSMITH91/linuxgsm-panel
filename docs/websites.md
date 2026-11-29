@@ -606,8 +606,10 @@ PHP sites and the PHP apps have a **PHP** tab:
   `allow_url_fopen`. OWASP's figure is shown beside each one it has a figure for; a value above it shows a note and
   is saved anyway (WordPress, for one, usually needs more memory than OWASP's 50M).
 - `allow_url_fopen` is Off by default, as OWASP recommends (it keeps a file inclusion from easily becoming a remote
-  one). Turn it on for an app that reads web addresses as files: MyBB's **File Verification** needs it. A note says
-  so while it is on; `allow_url_include` stays Off whatever you choose.
+  one). Turn it on for an app that reads web addresses as files: MyBB's **File Verification** needs it (with it
+  Off, MyBB says only "There was a problem communicating with the MyBB server", whatever Full internet access says).
+  A note says so while it is on, and on a MyBB site while it is off; `allow_url_include` stays Off whatever you
+  choose.
 - **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
   extension, prepending or appending a file, and the settings the panel manages are refused.
 - Always added after your settings, and cannot be removed: `expose_php = Off`,
