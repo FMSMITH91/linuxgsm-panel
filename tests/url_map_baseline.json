@@ -1297,6 +1297,16 @@
       "GET"
     ]
   },
+  "GET /websites/<int:site_id>/dns-provider": {
+    "endpoint": "website_dns_provider_view",
+    "guards": [
+      "utils.py:decorated_view",
+      "view:website_dns_provider_view"
+    ],
+    "methods": [
+      "GET"
+    ]
+  },
   "GET /websites/<int:site_id>/files/download": {
     "endpoint": "website_files_download",
     "guards": [
@@ -1342,6 +1352,17 @@
     "guards": [
       "utils.py:decorated_view",
       "view:website_php_effective"
+    ],
+    "methods": [
+      "GET"
+    ]
+  },
+  "GET /websites/dns-provider": {
+    "endpoint": "website_dns_provider",
+    "guards": [
+      "utils.py:decorated_view(super_admin)",
+      "auth.py:decorated_function(super_admin)",
+      "view:website_dns_provider"
     ],
     "methods": [
       "GET"
@@ -4057,6 +4078,26 @@
       "POST"
     ]
   },
+  "POST /websites/<int:site_id>/dns-provider/apply": {
+    "endpoint": "website_dns_provider_apply",
+    "guards": [
+      "utils.py:decorated_view",
+      "view:website_dns_provider_apply"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
+  "POST /websites/<int:site_id>/dns-provider/plan": {
+    "endpoint": "website_dns_provider_plan",
+    "guards": [
+      "utils.py:decorated_view",
+      "view:website_dns_provider_plan"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
   "POST /websites/<int:site_id>/domains/add": {
     "endpoint": "website_domain_add",
     "guards": [
@@ -4316,6 +4357,41 @@
       "utils.py:decorated_view",
       "account_guard.py:wrapped",
       "view:website_customer_add"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
+  "POST /websites/dns-provider/connect": {
+    "endpoint": "website_dns_provider_connect",
+    "guards": [
+      "utils.py:decorated_view(super_admin)",
+      "auth.py:decorated_function(super_admin)",
+      "account_guard.py:wrapped",
+      "view:website_dns_provider_connect"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
+  "POST /websites/dns-provider/disconnect": {
+    "endpoint": "website_dns_provider_disconnect",
+    "guards": [
+      "utils.py:decorated_view(super_admin)",
+      "auth.py:decorated_function(super_admin)",
+      "account_guard.py:wrapped",
+      "view:website_dns_provider_disconnect"
+    ],
+    "methods": [
+      "POST"
+    ]
+  },
+  "POST /websites/dns-provider/records/delete": {
+    "endpoint": "website_dns_provider_record_delete",
+    "guards": [
+      "utils.py:decorated_view(super_admin)",
+      "auth.py:decorated_function(super_admin)",
+      "view:website_dns_provider_record_delete"
     ],
     "methods": [
       "POST"

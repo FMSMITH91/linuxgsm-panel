@@ -100,6 +100,8 @@ _HTTP_REVIEWED37 = {
     ("panel/core/breached_passwords.py", "_fetch_range", "build_opener"),
     ("panel/core/breached_passwords.py", "_fetch_range", "opener.open"),
     ("panel/services/webpush.py", "_post", "_PushConnection"),
+    ("panel/services/dns_providers/cloudflare.py", "<module>", "build_opener"),
+    ("panel/services/dns_providers/cloudflare.py", "_send", "_OPENER.open"),
 }
 
 

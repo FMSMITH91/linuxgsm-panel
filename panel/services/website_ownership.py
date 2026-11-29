@@ -55,6 +55,12 @@ S_INHERITED = ("Shown to be yours by {address} (the website {site}, which has th
                "record of its own. If that one is removed or changes owner, this one needs a TXT record named "
                "{record} with the value {value}.")
 INHERITED_NOTE = "from %s (website %s)"
+# A domain shown by its record keeps being served without it: the record may go (services/dns_control deletes one the
+# panel made in Cloudflare itself).
+S_TXT_DONE = ("Proven. You can delete the {record} TXT record now; it is only needed again if this domain is added "
+              "again.")
+S_TXT_DELETED = ("Proven. The panel deleted the {record} TXT record it had created in Cloudflare; it is only needed "
+                 "again if this domain is added again.")
 
 
 def record_name(domain):
@@ -167,9 +173,19 @@ def note(site, row):
     if source is not None:
         return i18n.tr(S_INHERITED, address=source.address, site=source.website.name, record=record_name(row.domain),
                        value=site_value(site))
+    if proof == "txt":
+        return i18n.tr(S_TXT_DELETED if _panel_deleted(site, row) else S_TXT_DONE, record=record_name(row.domain))
     if proof in OWN:
         return ""
     return i18n.tr(S_NEEDED, record=record_name(row.domain), value=site_value(site))
+
+
+def _panel_deleted(site, row):
+    """Whether the panel deleted the ownership record it had made for `row`'s domain (services/dns_control)."""
+    from panel.db.website_models import WebsiteDnsRecord
+    return WebsiteDnsRecord.query.filter(WebsiteDnsRecord.website_id == site.id, WebsiteDnsRecord.domain == row.domain,
+                                         WebsiteDnsRecord.purpose == "ownership",
+                                         WebsiteDnsRecord.removed_at.isnot(None)).first() is not None
 
 
 def record(site, row):

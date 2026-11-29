@@ -1183,7 +1183,8 @@ def _jump_pages334():
                                                []), repr(got["/settings"]))
     check("jump to: the Websites page lists the list, Add a customer and the web proxy card's own sections (for a "
           "superadmin), each naming an element of the page, and nothing reached a host",
-          got["/websites"] == (200, ["ws-list", "wc-box", "wp-card", "wp-mode-box", "wp-guard-box", "wp-opts-box"], [])
+          got["/websites"] == (200, ["ws-list", "wc-box", "wp-card", "wp-mode-box", "wp-guard-box", "wp-opts-box",
+                                     "wcf-card"], [])
           and len(_P9_TRIPPED) == trips, repr((got["/websites"], _P9_TRIPPED[trips:])))
 
 

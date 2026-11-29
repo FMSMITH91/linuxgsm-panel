@@ -830,10 +830,12 @@ def register(app):
         row = _row(site, _w.body())
         if row is None:
             return _w.say(404, S_NO_SUCH)
-        name, was_online = row.address, site.enabled
+        name, was_online, dom = row.address, site.enabled, row.domain
         heirs_online = _remove_row(site, row)
         ok, said = _w.reconcile_proxy(site.remote) if was_online or heirs_online else (True, "")
-        return _w.acted(site, "website_domain_remove", ok, said or "Domain removed.", "removed domain %s" % name)
+        from panel.routes import websites_dns
+        said = i18n.Sentences(said or "Domain removed.", websites_dns.after_removal(site.id, [dom], site))
+        return _w.acted(site, "website_domain_remove", ok, said, "removed domain %s" % name)
 
     @app.route("/websites/<int:site_id>/domains/check", methods=["POST"])
     @login_required
@@ -845,7 +847,8 @@ def register(app):
         _dns.refresh_public_ip(site.remote)     # the host's address now, never only what was found once
         got = _check(site, row)
         _w.audit(site, "website_domain_check", "%s: %s" % (row.domain, got["dns_state"]))
-        return jsonify(dict(got, success=True))
+        from panel.routes import websites_dns
+        return jsonify(dict(got, success=True, dns_deleted=websites_dns.after_check(site, row)))
 
     @app.route("/websites/<int:site_id>/domains/cert", methods=["POST"])
     @login_required

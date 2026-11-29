@@ -91,6 +91,13 @@ paths-ignore:
 #                                      SSRF Prevention Cheat Sheet, Case 2). Only while outside_website_allow_url
 #                                      is not off, when the address is saved and once a day. A size cap, a
 #                                      timeout; the answer is only parsed as networks.
+#   dns_providers.cloudflare._send     GET, POST and DELETE on https://api.cloudflare.com/client/v4 only,
+#                                      for a superadmin's Cloudflare DNS (Websites page): _url runs at the
+#                                      call (https, that host, port 443, no userinfo); every path is a
+#                                      constant with zone, record and account ids checked as 32 hex
+#                                      characters (_ids). Only while outside_cloudflare_dns is not off. The
+#                                      opener refuses every redirect and checks the certificate; a size cap,
+#                                      a read timeout and a deadline.
 #   public_https.handlers              The handlers geoip._get, addons_bluemap._get and websites_allow_url._get build their opener
 #                                      with: every redirect refused, no proxy, and a connect only when every
 #                                      address the host name resolves to is public (webpush._connect_checked).
@@ -126,10 +133,10 @@ paths-ignore:
 #                                      user names; over TCP only when the UDP answer was cut short. Not
 #                                      HTTP; the answer is checked against the query before it is read.
 # The three HTTP requests in notifications and the ones in game_icons, modrinth, steam_workshop,
-# breached_passwords, webpush, geoip, addons_bluemap and websites_allow_url refuse every redirect (geoip,
+# breached_passwords, webpush, geoip, addons_bluemap, websites_allow_url and dns_providers.cloudflare refuse every redirect (geoip,
 # addons_bluemap and websites_allow_url, like webpush, connect only when every address the name resolves to is
 # public: services/public_https.py).
-# The three others use urlopen, which follows one, but only from GitHub's own fixed hosts. Of the fifteen, only webpush takes a host and path from a
+# The three others use urlopen, which follows one, but only from GitHub's own fixed hosts. Of the sixteen, only webpush takes a host and path from a
 # request (the add-on page proxy above takes a path, never a host), and only one parse_endpoint accepts as a known push service. The ntfy server is one of two hosts
 # an admin chooses: it is stored in config.json and read back later, a flow neither SSRF query traces,
 # so _NTFY_URL_RE bounds it. The web proxy's allow-list address is the other: a superadmin's, stored in the
