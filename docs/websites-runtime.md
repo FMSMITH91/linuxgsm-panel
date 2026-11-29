@@ -69,12 +69,13 @@ WordPress site with full egress has no proxy, and the plugin then sends nothing 
 
 The other one-click PHP apps reach their own project's update hosts the same way, each its own list (the
 panel's `APP_EGRESS_HOSTS` and the recipe's `egress` in the signed catalog, exact names only): MyBB mybb.com,
-phpBB `version.phpbb.com`, Simple Machines Forum `www.simplemachines.org`, Drupal `updates.drupal.org`. Their code
+phpBB `version.phpbb.com`, Drupal `updates.drupal.org`. Simple Machines Forum gets none: its fetcher checks after
+connecting that `primary_ip` is one of the host's own addresses, which a proxy's 127.0.0.1 never is. Their code
 does not know about the proxy, so the panel tells PHP about it:
 
 - the container's environment names it (`https_proxy`, `HTTPS_PROXY`, `http_proxy`; never `HTTP_PROXY`, which a
-  request's `Proxy:` header can fake under CGI), which libcurl reads: Drupal's and phpBB's Guzzle, SMF's and
-  MyBB's curl;
+  request's `Proxy:` header can fake under CGI), which libcurl reads: Drupal's and phpBB's Guzzle and MyBB's
+  curl;
 - the `php.ini` prepends `/run/panel/egress-streams.php` (read-only, the panel's), which sets PHP's default stream
   context to the proxy, so `file_get_contents("https://...")` goes through it once `allow_url_fopen` is on (MyBB's
   File Verification). A site that sets its own `auto_prepend_file` replaces it, and its streams then have no way

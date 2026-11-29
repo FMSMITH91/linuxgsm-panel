@@ -53,10 +53,10 @@ dated section below lists what that day's releases changed, newest first; the nu
   needs their own.
 - **Resetting a non-administrator's password gives a clear refusal.** The panel answers with a request error,
   not a server error.
-- **MyBB, phpBB, Simple Machines Forum and Drupal reach their own update servers.** Each app can check for
-  updates through its site's egress proxy, which reaches only that project's own servers and answers name
-  lookups for those alone; everything else stays blocked. Sites already installed get it with their next
-  Update.
+- **MyBB, phpBB and Drupal reach their own update servers.** Each app can check for updates through its
+  site's egress proxy, which reaches only that project's own servers and answers name lookups for those alone;
+  everything else stays blocked. Sites already installed get it with their next Update. Simple Machines Forum's
+  own update check refuses any answer that comes through a proxy, so it still needs full internet to show news.
 - **The panel's Update now asks once.** After the panel updated itself from the Updates page, the reload no
   longer opens the update confirmation again, and an old tab or bookmark shows "You're up to date" instead of
   asking. A second click with nothing left to install shows the up-to-date state rather than a red error.

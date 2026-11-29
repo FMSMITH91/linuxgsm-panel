@@ -16,7 +16,7 @@ STALL_MINUTES = 10
 # What a running step waits on, by the step's type (or the site account's part: account, image, container).
 DETAILS = {
     "account": "Making the site account and its folders",
-    "image": "Building or downloading the site image (a few minutes on a small host)",
+    "image": "Waiting for the image build or download to finish",
     "container": "Starting the site container",
     "create-database": "Waiting for the database server",
     "download-verify-unpack": "Downloading the app and checking its checksum",

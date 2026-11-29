@@ -153,12 +153,14 @@ WP_EGRESS_HOSTS = ("api.wordpress.org", "developer.wordpress.org", "downloads.w.
 # The hosts each one-click app's own update and verification requests reach (EGRESS FOR OTHER APPS), read from the
 # projects' source, whatever the signed catalog's recipe lists (a catalog published before a host was added lists
 # fewer): MyBB's version check and File Verification (mybb.com/version_check.php, mybb.com/checksums/), phpBB's
-# version check (version.phpbb.com/phpbb/versions.json, asked over plain HTTP: the proxy fetches it over HTTPS),
-# Simple Machines Forum's admin files (www.simplemachines.org/smf/: versions, news) and Drupal's Update Status
-# (updates.drupal.org/release-history/). Exact names, no wildcards. MyBB's news feed (feeds.feedburner.com, plain
-# HTTP on a third party's host) is not an update host and is left out.
+# version check (version.phpbb.com/phpbb/versions.json, asked over plain HTTP: the proxy fetches it over HTTPS) and
+# Drupal's Update Status (updates.drupal.org/release-history/). Exact names, no wildcards. MyBB's news feed
+# (feeds.feedburner.com, plain HTTP on a third party's host) is not an update host and is left out. Simple Machines
+# Forum gets none: its fetcher (Class-CurlFetchWeb) checks after connecting that the address it reached is the
+# host's own, and through a proxy that address is 127.0.0.1, so it throws every answer away (TEST VPS, SMF 2.1.8);
+# an allowance it cannot use would only widen what the site may reach.
 APP_EGRESS_HOSTS = {"wordpress": WP_EGRESS_HOSTS, "mybb": ("mybb.com",), "phpbb": ("version.phpbb.com",),
-                    "smf": ("www.simplemachines.org",), "drupal": ("updates.drupal.org",)}
+                    "drupal": ("updates.drupal.org",)}
 # What a PHP app other than WordPress reads to use the egress proxy: libcurl reads the environment (https_proxy for
 # HTTPS; http_proxy for plain HTTP, which the proxy fetches over HTTPS for a host it upgrades), and PHP's own URL
 # streams read the default stream context PREPEND_FILE sets. HTTP_PROXY in capitals is never set: a request's

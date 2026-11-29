@@ -10,7 +10,7 @@
   "{address}: it points at a private or internal address, so it cannot be a public website.": "{address}: apunta a una dirección privada o interna, así que no puede ser un sitio web público.",
   "{address}: its DNS has not been checked yet. Press Check again on the Domains tab.": "{address}: su DNS todavía no se ha comprobado. Pulsa Comprobar de nuevo en la pestaña Dominios.",
   "Making the site account and its folders": "Creando la cuenta del sitio y sus carpetas",
-  "Building or downloading the site image (a few minutes on a small host)": "Construyendo o descargando la imagen del sitio (unos minutos en un servidor pequeño)",
+  "Waiting for the image build or download to finish": "Esperando a que termine la construcción o la descarga de la imagen",
   "Starting the site container": "Iniciando el contenedor del sitio",
   "Waiting for the database server": "Esperando al servidor de bases de datos",
   "Downloading the app and checking its checksum": "Descargando la aplicación y comprobando su suma de verificación",

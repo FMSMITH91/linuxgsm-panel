@@ -680,8 +680,11 @@ apps are the exception: each may reach its own project's update servers, so its 
 | WordPress | api.wordpress.org, downloads.wordpress.org, downloads.w.org, developer.wordpress.org | updates, Site Health |
 | MyBB | mybb.com | the version check, File Verification (needs `allow_url_fopen` on) |
 | phpBB | version.phpbb.com | the version check (asked over plain HTTP: the proxy fetches it over HTTPS) |
-| Simple Machines Forum | `www.simplemachines.org` | the admin centre's version and news files |
 | Drupal | updates.drupal.org | Update Status, when you turn that module on |
+
+Simple Machines Forum has no list: its admin centre checks that it connected straight to its own server and throws
+away any answer that came through a proxy, so its version and news boxes stay empty unless a superadmin gives the
+site full outbound. The site's own Update (the panel's) keeps SMF current either way.
 
 It goes through a small proxy that connects only to those servers on port 443, trying each of their checked
 addresses in turn, and answers name lookups for those servers only; every other name and host is refused. When it

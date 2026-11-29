@@ -1032,5 +1032,5 @@ ffc044a6 Cloudflare DNS from the Websites page.
 a3d33542 A proven domain says its TXT record can go.
 92644b5d PHP sites check the certificates of the servers they connect to.
 604391c3 An allow_url_fopen switch on a website's PHP tab.
-68d38516 MyBB, phpBB, Simple Machines Forum and Drupal reach their own update servers.
+f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 6f961c13 The panel's Update now asks once.

@@ -48,8 +48,7 @@ _ROWS340 = {"sites": [], "remotes": [], "users": []}
 _SH340 = []
 # The image's CA bundle, and each app's own update hosts, pinned as literals (read from the projects' source).
 _CA340 = "/etc/ssl/certs/ca-certificates.crt"
-_HOSTS340 = {"mybb": ["mybb.com"], "phpbb": ["version.phpbb.com"], "smf": ["www.simplemachines.org"],
-             "drupal": ["updates.drupal.org"]}
+_HOSTS340 = {"mybb": ["mybb.com"], "phpbb": ["version.phpbb.com"], "drupal": ["updates.drupal.org"]}
 _PREPEND340 = "/run/panel/egress-streams.php"
 _PROBE340 = {"uid": 1006, "gid": 1006, "splice": True, "cpu_delegated": True, "os": "26.04",
              "podman": "podman version 5.7.0"}
@@ -266,7 +265,7 @@ def _s3_apps(host, su):
         view = _egress_view340(stdin, start)
         got[app] = (code, view["hosts"], view["proxy"], view["names"], view["env"], view["prepend"], view["started"])
         want[app] = (200, hosts, True, True, _ENV340, _PREPEND340, True)
-    eq("apps (POST /websites/<id>/update-image, MyBB, phpBB, SMF and Drupal): each gets the egress proxy with its own "
+    eq("apps (POST /websites/<id>/update-image, MyBB, phpBB and Drupal): each gets the egress proxy with its own "
        "project's update hosts only, the container's 3128 and 53/udp forwarded to the proxy's port, the proxy named "
        "for libcurl (never HTTP_PROXY: httpoxy), the stream-context file prepended, and the unit started with the site",
        got, want)
@@ -286,6 +285,12 @@ def _s3_apps(host, su):
 
 def _s3_controls(host, su):
     plain = _egress_view340(*_install340(su, _site340(host, "p340-plain"))[2:4])
+    smf = _egress_view340(*_install340(su, _site340(host, "p340-smf", app_recipe="smf"))[2:4])
+    keys = ("hosts", "proxy", "names", "env", "prepend", "file")
+    eq("apps control (SMF): no proxy, forward, environment or prepend, like a plain PHP site; its fetcher refuses any "
+       "answer whose primary_ip is not the host's own (a proxy's 127.0.0.1), so a list would only widen its reach",
+       ({k: smf[k] for k in keys}, "smf" in _ws340.APP_EGRESS_HOSTS, "www.simplemachines.org" in _wc340.EGRESS_HOSTS),
+       ({"hosts": [], "proxy": False, "names": False, "env": [], "prepend": None, "file": None}, False, False))
     full_site = _site340(host, "p340-full", app_recipe="mybb", full_egress=True)
     _code, full_sh, full_stdin, full_start = _install340(su, full_site)
     full = _egress_view340(full_stdin, full_start)
@@ -322,16 +327,21 @@ def _s3_old_catalog(host, su):
 
 
 def _s3_php_save(host, su):
-    site = _site340(host, "p340-save", app_recipe="smf")
+    site = _site340(host, "p340-save", app_recipe="drupal")
     code, stdin = _php_save340(su, site, {"settings": {"memory_limit": "128M"}})
     plain = _site340(host, "p340-save-plain")
     _c, plain_stdin = _php_save340(su, plain, {"settings": {"memory_limit": "128M"}})
-    eq("apps (POST /websites/<id>/php, an SMF site): the PHP apply writes the prepend file with the php.ini that names "
+    eq("apps (POST /websites/<id>/php, a Drupal site): the PHP apply writes the prepend file with the php.ini that names "
        "it (a site installed before, saving its PHP settings, got a php.ini naming a file it did not have: every "
        "request failed); a plain PHP site's save writes its php.ini alone (control)",
        (code, _last340(_ini340(stdin), "auto_prepend_file"), _file340(stdin, _ws340.PREPEND_FILE) is not None,
         sorted(p.split(" ")[0] for p in plain_stdin.splitlines())),
        (200, _PREPEND340, True, [_ws340.CONF + "/php.ini"]))
+    before = site.php_settings
+    code, stdin = _php_save340(su, site, {"allow_url_fopen": True, "settings": {"memory_limit": "256M"}})
+    eq("apps (POST /websites/<id>/php with a field outside settings, as {\"allow_url_fopen\": true}): 400 naming it, "
+       "nothing stored and nothing written to the host (it answered \"written and restarted\" and changed nothing)",
+       (code, stdin, site.php_settings == before, len(_SH340)), (400, "", True, 0))
 
 
 # ── 4. the proxy ──────────────────────────────────────────────────────────────────────────────────
