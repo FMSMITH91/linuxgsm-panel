@@ -251,8 +251,7 @@
     if (problem) { WS.say('ws-add-msg', problem, 'err'); return; }
     // Put it online when it is installed: the password it may need is asked now, before Create, never as a
     // surprise when the install finishes (asked again then only if the sign-in grew old meanwhile).
-    var auto = WS.el('ws-add-online');
-    if (auto && auto.checked) WS.stepUp(function () { createSite(body); }); else createSite(body);
+    if ((WS.el('ws-add-online') || {}).checked) WS.stepUp(function () { createSite(body); }); else createSite(body);
   };
   function createSite(body) {
     WS.say('ws-add-msg', WS.T('Creating…'));

@@ -811,13 +811,20 @@ def online_refusal(site):
     if not proxy_row(site.remote_id).installed_version:
         return i18n.Sentence(S_NO_PROXY_SUPER if current_user.is_superadmin else S_NO_PROXY)
     mode = _exposure(site)
-    if mode != "tunnel" and not current_user.is_superadmin:
-        off = [p for p in _on.problems(site, mode, domains) if p["kind"] == "dns"]
-        if off:
-            return _on.sentence(_on.S_DNS_FIRST, off)
+    off = _dns_first(site, mode, domains)
+    if off:
+        return _on.sentence(_on.S_DNS_FIRST, off)
     if not _wp.site_domains(site, mode):
         return _on.sentence(_on.S_NONE, _on.problems(site, mode), current_user.is_superadmin)
     return None
+
+
+def _dns_first(site, mode, domains):
+    """The DNS problems that stop anyone below a superadmin (website_online.problems); none in tunnel mode."""
+    from panel.services import website_online as _on
+    if mode == "tunnel" or current_user.is_superadmin:
+        return []
+    return [p for p in _on.problems(site, mode, domains) if p["kind"] == "dns"]
 
 
 def online_ready():

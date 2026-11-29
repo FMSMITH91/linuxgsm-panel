@@ -387,14 +387,18 @@ def config_note(site):
     got = LOCKED_CONFIG.get(getattr(site, "app_recipe", "") or "")
     if not got or site.state == "creating":
         return ""
+    return i18n.tr(got[1]) if _read_only(site.app_recipe, got[0]) else ""
+
+
+def _read_only(recipe, path):
+    """Whether `recipe`'s set-permissions step makes `path` read-only (False when the recipe cannot be read)."""
     from panel.services import websites as _svc
     try:
-        steps = _svc.recipe_steps(site.app_recipe)
+        steps = _svc.recipe_steps(recipe) or []
     except (NotImplementedError, KeyError, TypeError, ValueError):
-        return ""
-    locked = any(isinstance(s, dict) and s.get("type") == "set-permissions" and got[0] in (s.get("readonly") or [])
-                 for s in steps or [])
-    return i18n.tr(got[1]) if locked else ""
+        return False
+    return any(isinstance(s, dict) and s.get("type") == "set-permissions" and path in (s.get("readonly") or [])
+               for s in steps)
 
 
 def software_line(site):

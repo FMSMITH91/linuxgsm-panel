@@ -315,6 +315,10 @@ def _s3_steps_json(st):
        (first.get("state"), 60 <= (first.get("elapsed") or 0) < 120, first.get("detail"), first.get("stalled"),
         [s.get("state") for s in steps[1:]]),
        ("running", True, _prog338.DETAILS["image"], None, ["pending", "pending"]))
+    _s3_stalled(site, su)
+
+
+def _s3_stalled(site, su):
     _apps338._job(site.id, step="create-database-0", part="create-database", at=_time338.time() - 11 * 60)
     _apps338._mark(_db338.session.get(_Site338, site.id), "create-database-0", False)
     steps = (_p9_json(su.get("/api/websites/%d" % site.id)).get("install") or {}).get("steps") or []

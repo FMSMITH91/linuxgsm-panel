@@ -355,20 +355,36 @@ def _check(site, row):
     was, before = _own.proven(row), row.owner_proof
     row.owner_proof = _own.prove(site, row, state, current_user)
     _note_inherited(site, row, before)
-    newly = state in _dns.VERIFIED and row.verified_at is None and _own.proven(row)
-    if newly:
-        row.verified_at = utcnow()
+    newly = _verify_now(row, state)
     dropped = _unshown(row, was)
-    heirs = _own.orphans(row.domain) if dropped else []
+    heirs_online = dropped and any(h.website.enabled for h in _own.orphans(row.domain))
     db.session.commit()
     said = _check_sentence(site, row, state)
-    if (dropped and site.enabled) or any(h.website.enabled for h in heirs):
+    if (dropped and site.enabled) or heirs_online:
         _w.reconcile_proxy(site.remote)
     if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
             "owner_proof": row.owner_proof, "message": i18n.tr(said)}
+
+
+def _remove_row(site, row):
+    """Delete `row` (committed): the next one primary, a site with none offline. -> whether a borrower is online.
+
+    A folder of the same owner that relied on this row's proof is not served any longer (website_ownership).
+    """
+    name, was_primary = row.address, row.is_primary
+    db.session.delete(row)
+    db.session.flush()
+    rest = [d for d in site.domains if d.address != name]
+    if was_primary and rest:
+        rest[0].is_primary = True
+    if not rest:
+        site.enabled = False          # a site with no domain is served by nothing
+    heirs_online = any(h.website.enabled for h in _own.orphans(row.domain))
+    db.session.commit()
+    return heirs_online
 
 
 def release_heirs(remote, domains):
@@ -380,6 +396,14 @@ def release_heirs(remote, domains):
     db.session.commit()
     if any(h.website.enabled for h in heirs):
         _w.reconcile_proxy(remote)
+
+
+def _verify_now(row, state):
+    """Mark `row` verified (served from now on) when its DNS is fine and it is newly shown: whether it was."""
+    newly = state in _dns.VERIFIED and row.verified_at is None and _own.proven(row)
+    if newly:
+        row.verified_at = utcnow()
+    return newly
 
 
 def _note_inherited(site, row, before):
@@ -806,17 +830,8 @@ def register(app):
         row = _row(site, _w.body())
         if row is None:
             return _w.say(404, S_NO_SUCH)
-        name, was_primary, was_online = row.address, row.is_primary, site.enabled
-        db.session.delete(row)
-        db.session.flush()
-        rest = [d for d in site.domains if d.address != name]
-        if was_primary and rest:
-            rest[0].is_primary = True
-        if not rest:
-            site.enabled = False          # a site with no domain is served by nothing
-        # A folder of the same owner that relied on this row's proof is not served any longer (website_ownership).
-        heirs_online = any(h.website.enabled for h in _own.orphans(row.domain))
-        db.session.commit()
+        name, was_online = row.address, site.enabled
+        heirs_online = _remove_row(site, row)
         ok, said = _w.reconcile_proxy(site.remote) if was_online or heirs_online else (True, "")
         return _w.acted(site, "website_domain_remove", ok, said or "Domain removed.", "removed domain %s" % name)
 

@@ -316,12 +316,27 @@ def install_json(site):
     order, labels = ["account"] + [s["name"] for s in recipe_steps], step_labels(recipe_steps)
     steps = [{"key": n, "label": i18n.tr(labels.get(n, n)), "state": _step_word(n, done, current, state, order)}
              for n in order]
-    for entry in steps:
-        if entry["key"] == current:
-            _progress.annotate(entry, job.get("part") or ("account" if current == "account" else ""), job.get("at"))
+    _annotate_current(steps, current, job)
     site_url, admin_url = _urls(site, state)
     return {"state": state, "steps": steps, "error": job.get("error", "") or (site.state_reason or ""),
             "site_url": site_url, "admin_url": admin_url}
+
+
+def _annotate_current(steps, current, job):
+    """Add to the step running now its time since progress and what it does (website_progress), from the job."""
+    kind = job.get("part") or ("account" if current == "account" else "")
+    for entry in steps:
+        if entry["key"] == current:
+            _progress.annotate(entry, kind, job.get("at"))
+
+
+def _plain_word(i, at, state):
+    """A plain site's part `i` for the page, the install being at part `at` in `state`."""
+    if i < at or state == "done":
+        return "done"
+    if i > at:
+        return "pending"
+    return "running" if state == "running" else "failed"
 
 
 def _plain_json(site):
@@ -337,10 +352,8 @@ def _plain_json(site):
     parts = list(_sw.INSTALL_PARTS)
     at = parts.index(got["step"]) if got["step"] in parts else 0
     state = got["state"]
-    steps = [{"key": p, "label": i18n.tr(STEP_WORDS.get(p, p)), "state": "done" if i < at or state == "done" else
-              ("pending" if i > at else "running" if state == "running" else "failed")} for i, p in enumerate(parts)]
-    for entry in steps:
-        _progress.annotate(entry, entry["key"], got.get("at"))
+    steps = [_progress.annotate({"key": p, "label": i18n.tr(STEP_WORDS.get(p, p)), "state": _plain_word(i, at, state)},
+                                p, got.get("at")) for i, p in enumerate(parts)]
     return dict(_NO_INSTALL, state=state, steps=steps, error=(site.state_reason or "") if state == "failed" else "")
 
 
