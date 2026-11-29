@@ -289,8 +289,8 @@ def _s3_controls(host, su):
     keys = ("hosts", "proxy", "names", "env", "prepend", "file")
     eq("apps control (SMF): no proxy, forward, environment or prepend, like a plain PHP site; its fetcher refuses any "
        "answer whose primary_ip is not the host's own (a proxy's 127.0.0.1), so a list would only widen its reach",
-       ({k: smf[k] for k in keys}, "smf" in _ws340.APP_EGRESS_HOSTS, "www.simplemachines.org" in _wc340.EGRESS_HOSTS),
-       ({"hosts": [], "proxy": False, "names": False, "env": [], "prepend": None, "file": None}, False, False))
+       ({k: smf[k] for k in keys}, "smf" in _ws340.APP_EGRESS_HOSTS, list(_wc340.EGRESS_HOSTS).count("www.simplemachines.org")),
+       ({"hosts": [], "proxy": False, "names": False, "env": [], "prepend": None, "file": None}, False, 0))
     full_site = _site340(host, "p340-full", app_recipe="mybb", full_egress=True)
     _code, full_sh, full_stdin, full_start = _install340(su, full_site)
     full = _egress_view340(full_stdin, full_start)
