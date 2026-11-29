@@ -1357,6 +1357,16 @@
       "GET"
     ]
   },
+  "GET /websites/<int:site_id>/update-status": {
+    "endpoint": "website_update_status",
+    "guards": [
+      "utils.py:decorated_view",
+      "view:website_update_status"
+    ],
+    "methods": [
+      "GET"
+    ]
+  },
   "GET /websites/dns-provider": {
     "endpoint": "website_dns_provider",
     "guards": [

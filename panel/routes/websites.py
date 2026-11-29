@@ -28,7 +28,7 @@ import secrets
 import threading
 import time
 
-from flask import abort, current_app, jsonify, render_template, request
+from flask import abort, current_app, jsonify, render_template, request, url_for
 from flask_login import current_user, login_required
 from jinja2 import TemplateNotFound
 from panel.core import i18n
@@ -42,6 +42,7 @@ from panel.security.account_guard import step_up_needed, step_up_refusal, step_u
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
                                  log_website_action)
 from panel.services import website_claims as _claims
+from panel.routes import websites_update as _wu
 from panel.services import websites_access as _wa
 
 _log = logging.getLogger(__name__)
@@ -913,14 +914,25 @@ def _admin_routes(app):
         refused = held_refusal(site, "update")
         if refused is not None:
             return refused
+        # In the background (routes/websites_update), its thread taking this hold over: a PHP image build outlasts a
+        # phone's request. Answered as before when it ends in time; else the page follows it. This request's reads
+        # end before the update writes.
         try:
-            ok, said = install_site(site)
-            if ok:      # it was restarted from its new image: a site that had failed is running again
-                note_run_state(site, ok, said)
-        finally:
+            db.session.commit()
+            finished, ok, said = _wu.start(site, current_user)
+        except Exception:
             _claims.release(site.id)
-        forget_status(site.id)
-        return acted(site, "website_update", ok, said, "image updated" if ok else "")
+            raise
+        if not finished:
+            return jsonify({"success": True, "started": True, "message": i18n.tr(_wu.S_STILL),
+                            "status": url_for("website_update_status", site_id=site.id)}), 202
+        return done(ok, said)
+
+    @app.route("/websites/<int:site_id>/update-status")
+    @login_required
+    def website_update_status(site_id):
+        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
+        return jsonify(_wu.status_json(site.id))
 
     @app.route("/websites/<int:site_id>/settings", methods=["POST"])
     @login_required
@@ -974,6 +986,7 @@ def _delete(site):
         return acted(site, "website_delete", False, said)
     sid, domains = site.id, [d.domain for d in site.domains or []]
     PLAIN.pop(sid, None)
+    _wu.forget(sid)
     audit(site, "website_delete", "removed website %s, its databases and its account" % name)
     db.session.delete(site)
     db.session.commit()

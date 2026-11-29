@@ -753,7 +753,10 @@ first). Its files, databases, settings and secrets stay. A site installed before
 offered Update once. The Overview says how many updates are ready and what they are, and when the site updates by
 itself: websites update in the nightly window (04:00-05:00 on the host's clock by default), one at a time, unless a
 visitor reached the site in the last minutes; a failed update puts the site back on the image it ran before. See
-[updates.md](updates.md). Saving a site's Settings restarts it only when one of its limits changed; the note and the
+[updates.md](updates.md). Update runs on the panel in the background: a quick one answers at once, and a long one
+(a PHP image build) is followed on the page, which says how long it has run, then how it ended. You
+can leave the page meanwhile; the History on the Updates page keeps the result. A failed Update that you pressed is
+put back on the image it ran before too, and sends no alert (you see it). Saving a site's Settings restarts it only when one of its limits changed; the note and the
 access log alone never do.
 
 ## Access logs
