@@ -95,6 +95,10 @@ dated section below lists what that day's releases changed, newest first; the nu
   to Tunnel says the stored rules were not changed instead of saying ports 80 and 443 are closed.
 - **Rate limiting skips the websites' own 80/443 rule.** The Firewall page refuses to rate limit a port the
   websites opened, which used to leave it open after the last site went offline.
+- **A website's Update keeps going when the page loses its connection.** Update now on a PHP site builds a new
+  image on its host, which can take minutes; a phone that slept or a dropped connection used to show "The
+  update failed." while it went on. It now runs in the background: the page says how long it has run, then how
+  it ended, and a failed Update you pressed is put back on the image the site ran before.
 
 ### Security
 

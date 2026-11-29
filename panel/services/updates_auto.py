@@ -164,7 +164,10 @@ def update_site(app, site, who, user=None):
 
 
 def _update_held(site, who, user):
-    """update_site's work, the site held: install it from its new image; on failure put it back."""
+    """update_site's work, the site held: install it from its new image; on failure put it back.
+
+    The failure alert is the nightly window's (no one pressed Update): a person who did sees how it ended.
+    """
     from panel.routes import websites as _w
     prev = site.image_digest or ""
     ok, said = _w.install_site(site)
@@ -178,7 +181,8 @@ def _update_held(site, who, user):
     words = "%s: failed: %s; %s" % (who, i18n.tr(said), "put back on its previous image" if back
                                      else "could not be put back: %s" % i18n.tr(back_said))
     _site_audit(site, "website_update", words, False, who, user)
-    _alert(site.name, back)
+    if user is None:
+        _alert(site.name, back)
     return False, said
 
 

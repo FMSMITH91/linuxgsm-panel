@@ -28,7 +28,10 @@ websites, add-ons on servers with no players on, and LinuxGSM. It asks for your 
 is yours to run (a customer's sites, say), the button stays greyed with the reason beside it: nothing to update,
 an item that kicks players or needs a reboot, a host's packages or the panel's update (they can restart services or
 need a reboot, so their Update now opens their own page), or items their administrators or the nightly window update.
-**Update now** leaves its row in place with the result.
+**Update now** leaves its row in place with the result. A website's Update that is still running after a few seconds
+(a PHP image build takes minutes) is followed in its row, with how long it has run, until it ends; a
+request the panel never answered (a phone that slept) says the update may still be running, and the History shows
+how it ended.
 
 Each row says when it updates by itself on its host's clock: tonight at the window's start, now (while the window
 is open, until its end), or the next night once tonight's window has run.

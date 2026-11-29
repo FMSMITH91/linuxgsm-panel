@@ -76,9 +76,34 @@
   };
   window.wsPutOnline = function () { WS.putOnline(ID, 'ws-offline-msg', function (ok) { if (ok) WS.reload(); }); };
   window.wsRestart = function () { WS.say('ws-msg', WS.T('Restarting…')); WS.siteAct('restart', {}, 'ws-msg'); };
+  // A PHP site's Update builds its image on the host (minutes): answered while it still runs, it is followed here,
+  // saying for how long, until it ends (routes/websites_update).
   window.wsUpdateImage = function () {
-    WS.stepUp(function () { WS.say('ws-msg', WS.T('Updating…')); WS.siteAct('update-image', {}, 'ws-msg'); });
+    WS.stepUp(function () {
+      WS.say('ws-msg', WS.T('Updating…'));
+      WS.post(WS.R.act(ID, 'update-image'), {}).then(function (d) {
+        if (d.success && d.status) followUpdate(d.status, d.message); else if (WS.done(d, 'ws-msg')) WS.reload();
+      });
+    });
   };
+  function followUpdate(url, said) {
+    WS.say('ws-msg', said);
+    var misses = 0;
+    var tick = function () {
+      WS.get(url).then(function (s) {
+        if (s.state === 'done' || s.state === 'failed') { WS.say('ws-msg', s.message, s.state === 'done' ? 'ok' : 'err'); WS.reload(); return; }
+        if (s.state === 'running') {
+          misses = 0;
+          var n = Math.max(0, s.seconds | 0);
+          WS.say('ws-msg', WS.T('Updating…') + ' (' + Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2) + ')');
+        } else if (s.success && !s.state) { WS.say('ws-msg', WS.T(NO_ANSWER), 'err'); return; }
+        if (++misses > 30) { WS.say('ws-msg', WS.T(NO_ANSWER), 'err'); return; }
+        setTimeout(tick, s.success ? 4000 : 8000);
+      });
+    };
+    setTimeout(tick, 3000);
+  }
+  var NO_ANSWER = 'The panel did not answer. The update may still be running: the History shows how it ends.';
 
   // A failed site leads with why, its last log lines and Retry: never an empty page.
   function renderFailed(d) {

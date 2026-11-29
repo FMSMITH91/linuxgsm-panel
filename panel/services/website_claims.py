@@ -54,6 +54,18 @@ def release(site_id):
             _BUSY.pop(site_id, None)
 
 
+def take_over(site_id, from_ident):
+    """Make this thread the holder of the hold thread `from_ident` took on `site_id` (a request's Update going on in
+    the background: routes/websites_update). -> whether it was held by `from_ident` and is now this thread's."""
+    me = threading.get_ident()
+    with _LOCK:
+        held = _BUSY.get(site_id)
+        if held is None or held[1] != from_ident:
+            return False
+        _BUSY[site_id] = (held[0], me, held[2])
+        return True
+
+
 def running(site_id):
     """What holds `site_id` now (a SAID key), or None."""
     with _LOCK:
