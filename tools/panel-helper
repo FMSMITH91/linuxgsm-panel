@@ -3527,6 +3527,10 @@ RUN env -u GOPRIVATE -u GONOSUMDB -u GONOPROXY -u GOINSECURE \
     && grep -qx "http.handlers.cache" /tmp/caddy-modules
 
 FROM ${BASE_IMAGE}
+# Alpine's security updates on the base: Caddy's image is rebuilt some days after Alpine publishes a fix, and CI
+# scans this image (OWASP Docker Security Cheat Sheet, rule 0: keep images up to date). apk checks each package
+# against Alpine's signing keys in the base image.
+RUN apk upgrade --no-cache
 COPY --from=build /usr/bin/caddy-cache /usr/bin/caddy
 USER 65534:65534
 ENTRYPOINT ["/usr/bin/caddy"]

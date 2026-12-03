@@ -17,6 +17,10 @@ dated section below lists what that day's releases changed, newest first; the nu
 - **The player-query tool's XML parser gets a security fix.** gamedig, which reads player counts, now installs
   fast-xml-parser 5.12.1, which fixes a slow-down on crafted XML (GHSA-7cfw-w2rf-f3jc). The panel installs it
   by itself on its next update.
+- **Website images get Alpine's latest security fixes.** Static sites, an app's gate and the object cache now
+  run images built on your server with Alpine's security updates applied, like the PHP, WordPress and Node.js
+  images, and the page cache's build applies them too. Every website offers an Update on its Overview and on
+  the Updates page; BlueMap and IW4MAdmin's add-on images also offer an Update.
 
 ## [2026.11.29] — 2026-11-29
 

@@ -1,0 +1,22 @@
+# The static websites' web server for linuxgsm-panel, also the token gate in front of a Node.js app: the
+# unprivileged nginx image the signed catalog pins, with Alpine's security updates applied. Built on the host, as
+# the site's own account, by rootless Podman (panel/services/websites.py install_sh writes this file into the
+# site's home and runs `podman build` with the one build argument below); CI builds this copy and scans it.
+#
+# Why built and not pulled: the official images are rebuilt some days after Alpine publishes a fix (OWASP Docker
+# Security Cheat Sheet, rule 0: keep images up to date).
+#
+# What the build trusts: the base image, by its digest; Alpine's packages, each checked by apk against Alpine's
+# signing keys in the base image. apk keeps no cache (--no-cache).
+#
+# The value has no default here: it comes from the signed add-on catalog (its source is
+# panel/addon_images/catalog.json, sites.static.image), passed as --build-arg by the panel and by CI's image scan.
+#   BASE_IMAGE  the catalog's sites.static.image: nginx-unprivileged:<x.y>-alpine-slim by digest
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+LABEL org.opencontainers.image.title="nginx for linuxgsm-panel websites"
+# The base image runs as its nginx account (101:101); apk needs root, then the image is handed back to that account.
+# The site's unit sets its own account's user either way.
+USER 0:0
+RUN apk upgrade --no-cache
+USER 101:101

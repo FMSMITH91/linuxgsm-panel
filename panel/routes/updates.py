@@ -233,6 +233,8 @@ def _addon_row(gs, k, seen, cfg, sec):
 # What each revision of a site's files (services/websites.SITE_FILES_REV) changes, for the kinds it changes; a site
 # behind on an older one, or on one that changes nothing it can see, reads the general line.
 FILES_NOTES = {
+    "files-12": (("static", "app"), "Its web server (and its object cache, when on) runs an image built on its "
+                                    "host with Alpine's latest security fixes."),
     "files-11": (("php", "wordpress", "phpbb"), "Apps that check a server's certificate only when PHP names its trusted "
                                                 "authorities (MyBB, for one) now check every server they connect to, "
                                                 "and MyBB, phpBB and Drupal reach their own update servers."),

@@ -42,8 +42,8 @@ panel's own host. A site goes online only once a superadmin has installed the we
 ## One account and one container per site
 
 Each site runs under its own account (`ws` followed by the site's number), in rootless Podman, from an
-image the panel builds on the host from a base pinned by digest in the signed catalog (a static site runs its
-pinned image as it is; see "Images built on the host" below). The container runs as that account's own user,
+image the panel builds on the host from a base pinned by digest in the signed catalog (see "Images built on the
+host" below). The container runs as that account's own user,
 with every capability dropped, no new privileges, a read-only system and limits on memory (no swap), processes
 and open files. Its server listens only on the host's loopback address, and it refuses any request that
 does not carry the web proxy's secret token, so another account on the host cannot reach it directly.
@@ -201,13 +201,20 @@ the panel ships a changed file. Only the built image stays in the account's stor
 intermediate images and removes its bases once it is done.
 
 - **WordPress** (`wordpress/`): the official WordPress image for the site's PHP version, with Debian's updates.
+- **Static sites and an app's gate** (`static/`): the official unprivileged nginx image (Alpine) with Alpine's
+  updates. A static site runs it, and so does the token gate in front of a Node.js app. It runs as the site's
+  account, like every site container.
+- **The object cache** (`object-cache/`): the official Valkey image (Alpine) with Alpine's updates, built when
+  the site's object cache is on.
 - **wp-cli** (`wpcli/`), which WordPress's install steps run: the official wp-cli image (Alpine) with Alpine's
   updates. It runs as `www-data` (82), as upstream's does. It is built when the first step needs it.
 - **Node.js** (`node/`): the official Node.js image for the app's version, with Debian's updates and npm at the
   exact version the catalog names (`sites.runtimes.node.npm`), which npm checks against the registry's sha512
   before installing it. A Node.js release keeps the npm it shipped with, and npm's bundled packages get their
   fixes in later npm releases. The app's `npm ci` runs this npm. npm's update notice is turned off for the
-  app's build, so the build's last lines on the page are the build's own.
+  app's build, so the build's last lines on the page are the build's own. Until an npm release bundles tar
+  7.5.24 or later, the build puts tar 7.5.24 in place of npm's bundled 7.5.22 (same line, same dependencies,
+  the registry's archive checked against its sha512); a newer npm's own tar is left as it is.
 - **The tunnel connector** (`cloudflared/`): Cloudflare's image is a Debian "distroless" image with no package
   manager, so its libraries cannot be updated in place. cloudflared is a single static program that loads none
   of them, so the panel copies it onto an empty image with only the certificate authorities (from Debian's
@@ -255,9 +262,25 @@ Every image and download a site uses is pinned in the signed catalog (`panel/add
 section `sites`): images by sha256 digest, downloads by sha256 and an https address on a fixed list of
 hosts. A refused catalog changes nothing. CI scans what the sites run with Trivy and fails on a High or
 Critical issue that has a fix: each image built on the host, built in CI from the same file and the catalog's
-pins, and each image a site runs as pinned (the static sites' nginx, the object cache's Valkey). A pinned image
+pins, and each image a site runs as pinned (a runtime or tunnel the panel has no file for). A pinned image
 that is only a build's base is not scanned on its own, as no site runs it: the issues the build's updates fix
 would fail the scan although no host has them.
+
+### Known accepted findings
+
+An issue CI's scan finds that cannot be fixed yet is accepted in `.github/trivyignore.yaml`, one entry per
+issue, scoped to the package (and, where it can be, the file) it is in, with its reason and an expiry date
+after which the scan fails again (OWASP Vulnerable Dependency Management Cheat Sheet, cases 2 and 5). For the
+websites:
+
+- **npm's bundled tar, in the Node.js images (until 2026-12-17).** CVE-2026-140230, CVE-2026-140231,
+  CVE-2026-140234, CVE-2026-140235, CVE-2026-140236, CVE-2026-140238, CVE-2026-140239, CVE-2026-140240,
+  CVE-2026-140241, CVE-2026-140244, CVE-2026-140245, CVE-2026-140246, CVE-2026-140247, CVE-2026-140248,
+  CVE-2026-140249, CVE-2026-140250, CVE-2026-140251 and CVE-2026-140252. The newest npm releases (11.21.3 and
+  12.2.3) bundle tar 7.x, and these are fixed only in tar 8, a rewrite npm has not adopted; the image's tar
+  7.5.24 fixes CVE-2026-140242 alone. npm uses tar to unpack the packages an app's `npm ci` installs, which
+  the app's lockfile pins by sha512 from npm's registry, so an attack needs a malicious package the app itself
+  depends on. npm's releases are checked daily; the entries and the build's tar step go when npm bundles tar 8.
 
 How the one-click app releases are pinned: a daily CI job (`.github/workflows/site-app-versions.yml`,
 running `.github/scripts/site_app_versions.py`) finds each app's newest stable release on the supported

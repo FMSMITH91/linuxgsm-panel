@@ -7,9 +7,10 @@ signs and panels fetch, so a catalog change cannot merge without this scan passi
   * every add-on whose entry has an `image` (`registry/name@sha256:...`), pulled by that digest;
   * the websites' images as hosts run them: each image the panel builds on the host from a `sites` pin
     (panel/website_images/<name>/Containerfile: php@<version> and wordpress@php<version> per PHP version,
-    node@<version> per Node.js version with the catalog's npm, wpcli, cloudflared and the page cache's
-    proxy), built from `sites`, and each image a site runs exactly as pinned (static, object cache, and
-    any runtime or tunnel the panel has no Containerfile for), pulled by digest. A pin that is only a
+    node@<version> per Node.js version with the catalog's npm, wpcli, cloudflared, the static sites' nginx
+    (static), the object cache (object-cache) and the page cache's proxy), built from `sites`, and each
+    image a site runs exactly as pinned (any runtime or tunnel the panel has no Containerfile for), pulled
+    by digest. A pin that is only a
     build's base is not scanned on its own: no host runs it (sites_images, site_builds);
   * every add-on the panel builds on the host (panel/addon_images/<name>/Containerfile, an entry with
     a `base`), built here with the catalog's values passed as build arguments, as the panel passes
@@ -163,10 +164,10 @@ TUNNEL_FOLDERS = {"cloudflare": "cloudflared"}
 def _pin_groups(sites):
     """[(the folder that would build them, {label: image})] of every image pin of the `sites` section.
 
-    The folder is "" for the images no folder builds (static, object cache).
+    The folder is "" for an image no folder builds.
     """
-    groups = [("", {"sites-static": _image_of(sites.get("static")),
-                    "sites-object-cache": _image_of(sites.get("object_cache"))}),
+    groups = [("static", {"sites-static": _image_of(sites.get("static"))}),
+              ("object-cache", {"sites-object-cache": _image_of(sites.get("object_cache"))}),
               ("wpcli", {"sites-wpcli": _image_of(sites.get("wpcli"))}),
               ("php", _versioned("sites-php-", sites.get("php"))),
               ("wordpress", _versioned("sites-wordpress-php", (sites.get("wordpress") or {}).get("php")))]
@@ -210,7 +211,9 @@ def _runtime_builds(name, runtime):
 
 _FOLDER_BUILDS = {"php": lambda sites: _bases("php@", sites.get("php")),
                   "wordpress": lambda sites: _bases("wordpress@php", (sites.get("wordpress") or {}).get("php")),
-                  "wpcli": lambda sites: _bases("wpcli", {"": sites.get("wpcli")})}
+                  "wpcli": lambda sites: _bases("wpcli", {"": sites.get("wpcli")}),
+                  "static": lambda sites: _bases("static", {"": sites.get("static")}),
+                  "object-cache": lambda sites: _bases("object-cache", {"": sites.get("object_cache")})}
 
 
 def site_builds(name, sites):
@@ -218,7 +221,7 @@ def site_builds(name, sites):
 
     php: once per PHP version (php@8.4); wordpress: once per PHP version (wordpress@php8.4); a runtime's
     folder (node): once per version, with the runtime's npm (node@24); cloudflared: the tunnel's program on
-    an empty base, with the certificate authorities' image; wpcli and caddy-cache: once.
+    an empty base, with the certificate authorities' image; wpcli, static, object-cache and caddy-cache: once.
     """
     if name in _FOLDER_BUILDS:
         return _FOLDER_BUILDS[name](sites)

@@ -489,9 +489,14 @@ def _s9_php_image(st):
         "podman pull -q %s" % base in sh), (True, True, True, True, False))
     del seen[:]
     su.post("/websites/%d/update-image" % static.id)
-    sh2 = [x[0] for x in seen if "SITE_INSTALLED" in x[0]][-1]
-    eq("PHP image: a static site still pulls its pinned image and builds nothing (control)",
-       ("podman pull -q %s" % _wc305.static_image() in sh2, "podman build" in sh2), (True, False))
+    sh2, stdin2 = [x for x in seen if "SITE_INSTALLED" in x[0]][-1]
+    sb = _ws305.static_build()
+    eq("static image (POST /websites/<id>/update-image): a static site's nginx is built on the host from the catalog's "
+       "pin and the panel's Containerfile (Alpine's security updates applied), never pulled as it is; its unit runs "
+       "that build",
+       ("podman image exists %s ||" % sb["tag"] in sh2, "--build-arg BASE_IMAGE=%s" % _wc305.static_image() in sh2,
+        "podman pull" in sh2, _bundle305(stdin2).get("site/image/Containerfile") == _ws305.containerfile("static"),
+        "Image=%s" % sb["tag"] in _quadlet305(seen)), (True, True, False, True, True))
     exts = _re305.search(r"docker-php-ext-install -j \"\$\{jobs\}\" ([a-z_ ]+)", cf)
     eq("PHP image: the Containerfile adds mysqli, pdo_mysql, gd, intl and zip, takes its base only from the catalog "
        "(no default) and checks every extension loads",
@@ -556,12 +561,14 @@ def _s13_node(st):
     tag = _ws305.build("node", "24", args)["tag"]
     eq("Node.js image (POST /websites/<id>/update-image): built on the host from the catalog's Node.js image and npm "
        "at the catalog's exact version (the pinned image ran with its own npm, whose bundled packages had fixed High "
-       "issues); the app runs it and builds with it; the gate still pulls its pinned nginx (control)",
+       "issues); the app runs it and builds with it; its gate's nginx is built too, from its own file, never pulled",
        ("podman image exists %s ||" % tag in sh, "--build-arg NPM_VERSION=%s" % rt["npm"] in sh,
         files.get("site/image/Containerfile") == _ws305.containerfile("node"), "Image=%s" % tag in _quadlet305(seen),
-        tag in _ws305.build_sh(site.account, site, (1005, 1005)), "podman pull -q %s" % _wc305.static_image() in sh,
+        tag in _ws305.build_sh(site.account, site, (1005, 1005)),
+        ("podman image exists %s ||" % _ws305.static_build()["tag"] in sh, "podman pull" in sh,
+         files.get("site/image/gate.Containerfile") == _ws305.containerfile("static")),
         bool(_re305.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", rt["npm"] or ""))),
-       (True, True, True, True, True, True, True))
+       (True, True, True, True, True, (True, False, True), True))
     no_npm = _json305.loads(_json305.dumps(_wc305.section()[0]))
     del no_npm["runtimes"]["node"]["npm"]
     eq("Node.js image (catalog): a sites section without npm's exact version is refused (a build would take whatever "
