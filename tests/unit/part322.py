@@ -607,8 +607,10 @@ def _pending322(st, name, kind, image_same, files):
 
 def _s9_sites(st):
     from panel.services import updates as _u, updates_auto as _ua, websites as _svc
+    from panel.routes.updates import FILES_NOTES as _notes322
     rev = int(_svc.SITE_FILES_REV.split("-")[1])
-    wp = _pending322(st, "p322wp", "wordpress", True, "files-%d" % (rev - 1))
+    # A kind the newest revision's note is written for (its first), so the row shows that note.
+    wp = _pending322(st, "p322wp", _notes322[_svc.SITE_FILES_REV][0][0], True, "files-%d" % (rev - 1))
     php = _pending322(st, "p322php", "php", False, _svc.SITE_FILES_REV)
     busy = _pending322(st, "p322busy", "php", False, _svc.SITE_FILES_REV)
     now = _time322.gmtime()
@@ -626,8 +628,7 @@ def _s9_sites(st):
     su = _Client322(st.su.id)
     rows, body = _updates322(su)
     r_wp, r_php, r_busy = (rows.get("website:%d" % s.id) or {} for s in (wp, php, busy))
-    from panel.routes.updates import FILES_NOTES as _notes322
-    eq("Updates (GET /api/updates, websites): a WordPress site whose only change is the site files' new revision says "
+    eq("Updates (GET /api/updates, websites): a site whose only change is the site files' new revision says "
        "what it is (that revision's note) and costs a few seconds, no build; a PHP site with a new image says its "
        "image is built first",
        (_notes322[_svc.SITE_FILES_REV][1] in (r_wp.get("what") or []), r_wp.get("cost"), r_php.get("cost")),
