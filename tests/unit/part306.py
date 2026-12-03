@@ -448,10 +448,12 @@ def _f26a_cache_switch(st):
     r_on = su.post("/websites/%d/performance" % site.id, json={"object_cache": True})
     unit_on, conf_on = _unit306(site, "lgsm-site-cache"), os.path.exists(conf)
     started = _called306("systemctl", "start", "lgsm-site-cache.service")
-    pulled = _called306("podman", "pull", valkey)
+    pulled = (_called306("podman", "image", "exists", _ws306.object_cache_build()["tag"])
+              and not _called306("podman", "pull", valkey))
     restarted = [_called306("systemctl", "restart", "lgsm-site.service")]
     eq("F26a (POST /websites/<id>/performance, object cache on): its unit and its 0600 config are written, its image "
-       "pulled and the unit started with the site (it only rewrote the php.ini: no cache ever ran)",
+       "the build from the catalog's Valkey (never pulled as it is) and the unit started with the site (it only "
+       "rewrote the php.ini: no cache ever ran)",
        (r_on.status_code, "Network=container:lgsm-site" in unit_on, conf_on, pulled, started),
        (200, True, True, True, True))
     _reset306(FAKE_IMAGE_EXISTS=0)
@@ -1043,10 +1045,11 @@ def _m11_build_dir(st):
     os.makedirs(os.path.join(_home306(sites["static"].account), "site", "image"))
     _reset306(FAKE_IMAGE_EXISTS=0)
     codes = [_Client306(st.su.id).post("/websites/%d/update-image" % s.id).status_code for s in sites.values()]
-    eq("M11 (POST /websites/<id>/update-image): only a kind whose image is built on the host (PHP, WordPress) has "
-       "~/site/image (every site, static included, got an empty one); the empty one an earlier install left is gone",
-       (codes, {k: os.path.isdir(os.path.join(_home306(s.account), "site", "image")) for k, s in sites.items()}),
-       ([200, 200, 200], {"static": False, "wordpress": True, "php": True}))
+    eq("M11 (POST /websites/<id>/update-image): every kind's image is built on the host now (static sites' nginx "
+       "too), so each has ~/site/image holding its own Containerfile",
+       (codes, {k: os.path.isfile(os.path.join(_home306(s.account), "site", "image", "Containerfile"))
+                for k, s in sites.items()}),
+       ([200, 200, 200], {"static": True, "wordpress": True, "php": True}))
 
 
 # ── S11. The website account's enrolment ──────────────────────────────────────────────────────

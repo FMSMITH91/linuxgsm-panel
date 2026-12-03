@@ -576,7 +576,7 @@ def _s5_permalinks_update(su, wp, bb):
     eq("Update (GET /api/websites/<id>, a site installed with main's files-7): a WordPress site is offered Update and "
        "told it brings pretty links that survive a Permalinks save and redirects that keep https; a phpBB site is told "
        "only the redirects (control)", (_ws331.SITE_FILES_REV, got),
-       ("files-11", {"p331pw": (True, True, True), "p331pb": (True, False, True)}))
+       ("files-12", {"p331pw": (True, True, True), "p331pb": (True, False, True)}))
 
 
 # ── 6. The pages ─────────────────────────────────────────────────────────────────────────────────
