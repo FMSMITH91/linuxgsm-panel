@@ -16,6 +16,8 @@
 
 # GHSA-474x-hrwr-fgx4 (fast-xml-parser, quadratic CPU on unterminated stop-node tags) was exempted
 # here while gamedig 5.3.3 pinned fast-xml-parser to exactly 5.8.0. package.json now overrides it to
-# 5.12.0, the fixed release: no API change in between, and gamedig's only use (its Farming Simulator
+# 5.12.1 (5.12.0 fixed this one; 5.12.1 fixes GHSA-7cfw-w2rf-f3jc, quadratic time in XMLValidator's attribute
+# scanner, which gamedig's validate call reaches; xml-naming stays at 0.3.0 until 0.3.1 is past the 7-day
+# cool-down): no API change in between, and gamedig's only use (its Farming Simulator
 # query: XMLValidator.validate, then XMLParser({ ignoreAttributes: false })) parses a sample identically
 # under both. Drop the override once a gamedig release requires 5.12.0 or later itself.
