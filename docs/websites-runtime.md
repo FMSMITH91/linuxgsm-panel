@@ -207,7 +207,9 @@ intermediate images and removes its bases once it is done.
   exact version the catalog names (`sites.runtimes.node.npm`), which npm checks against the registry's sha512
   before installing it. A Node.js release keeps the npm it shipped with, and npm's bundled packages get their
   fixes in later npm releases. The app's `npm ci` runs this npm. npm's update notice is turned off for the
-  app's build, so the build's last lines on the page are the build's own.
+  app's build, so the build's last lines on the page are the build's own. Until an npm release bundles tar
+  7.5.24 or later, the build puts tar 7.5.24 in place of npm's bundled 7.5.22 (same line, same dependencies,
+  the registry's archive checked against its sha512); a newer npm's own tar is left as it is.
 - **The tunnel connector** (`cloudflared/`): Cloudflare's image is a Debian "distroless" image with no package
   manager, so its libraries cannot be updated in place. cloudflared is a single static program that loads none
   of them, so the panel copies it onto an empty image with only the certificate authorities (from Debian's
@@ -258,6 +260,22 @@ Critical issue that has a fix: each image built on the host, built in CI from th
 pins, and each image a site runs as pinned (the static sites' nginx, the object cache's Valkey). A pinned image
 that is only a build's base is not scanned on its own, as no site runs it: the issues the build's updates fix
 would fail the scan although no host has them.
+
+### Known accepted findings
+
+An issue CI's scan finds that cannot be fixed yet is accepted in `.github/trivyignore.yaml`, one entry per
+issue, scoped to the package (and, where it can be, the file) it is in, with its reason and an expiry date
+after which the scan fails again (OWASP Vulnerable Dependency Management Cheat Sheet, cases 2 and 5). For the
+websites:
+
+- **npm's bundled tar, in the Node.js images (until 2026-12-17).** CVE-2026-140230, CVE-2026-140231,
+  CVE-2026-140234, CVE-2026-140235, CVE-2026-140236, CVE-2026-140238, CVE-2026-140239, CVE-2026-140240,
+  CVE-2026-140241, CVE-2026-140244, CVE-2026-140245, CVE-2026-140246, CVE-2026-140247, CVE-2026-140248,
+  CVE-2026-140249, CVE-2026-140250, CVE-2026-140251 and CVE-2026-140252. The newest npm releases (11.21.3 and
+  12.2.3) bundle tar 7.x, and these are fixed only in tar 8, a rewrite npm has not adopted; the image's tar
+  7.5.24 fixes CVE-2026-140242 alone. npm uses tar to unpack the packages an app's `npm ci` installs, which
+  the app's lockfile pins by sha512 from npm's registry, so an attack needs a malicious package the app itself
+  depends on. npm's releases are checked daily; the entries and the build's tar step go when npm bundles tar 8.
 
 How the one-click app releases are pinned: a daily CI job (`.github/workflows/site-app-versions.yml`,
 running `.github/scripts/site_app_versions.py`) finds each app's newest stable release on the supported

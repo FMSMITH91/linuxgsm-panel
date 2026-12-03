@@ -642,11 +642,11 @@
           },
           "24": {
             "eol": "2028-04-30",
-            "image": "docker.io/library/node@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530"
+            "image": "docker.io/library/node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f"
           },
           "26": {
             "eol": "2029-04-30",
-            "image": "docker.io/library/node@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9"
+            "image": "docker.io/library/node@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c"
           }
         }
       }

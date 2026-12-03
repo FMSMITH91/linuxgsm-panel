@@ -20,6 +20,7 @@ POST /websites/<id>/update-image and tunnel_apply) are part305's section 13.
 import importlib.util as _ilu310
 import json as _json310
 import os
+import re as _re310
 import shutil as _shutil310
 import subprocess as _sp310  # nosec B404 - bash over the panel's own status shell, in a scratch folder
 import tempfile as _tf310
@@ -131,6 +132,13 @@ def _s2_containerfiles():
     eq("Containerfiles: every value comes from the catalog (no ARG has a default)",
        {f: _AI310.defaulted_args(_cf310(f)) for f in ("wordpress", "wpcli", "node", "cloudflared")},
        {f: [] for f in ("wordpress", "wpcli", "node", "cloudflared")})
+    tar = node[node.find("tar_dir="):node.find("npm cache clean")] if "tar_dir=" in node else ""
+    eq("Containerfiles: Node.js's swaps npm's bundled tar for 7.5.24 only when it is a 7.x older than that, from an "
+       "archive checked against its sha512 before it is unpacked",
+       ("v[0] === 7 && (v[1] < 5 || (v[1] === 5 && v[2] < 24))" in tar, "tar@7.5.24" in tar,
+        -1 < tar.find("sha512sum -c") < tar.find("tar -xzf"),
+        bool(_re310.search(r"printf '%s  %s\\n' [0-9a-f]{128} \\\n +/tmp/tar-7\.5\.24\.tgz", tar))),
+       (True, True, True, True))
 
 
 # ── 3. the add-ons' Podman version read ───────────────────────────────────────────────────────────────
