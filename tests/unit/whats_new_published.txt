@@ -1036,3 +1036,4 @@ f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 6f961c13 The panel's Update now asks once.
 9fba8213 A website's Update keeps going when the page loses its connection.
 008fe1f5 A MyBB site's PHP tab says File Verification needs allow_url_fopen.
+9fd281b5 Website images get Alpine's latest security fixes.
