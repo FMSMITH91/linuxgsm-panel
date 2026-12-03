@@ -123,7 +123,9 @@ KINDS_PHP = ("php", "wordpress", "phpbb")
 # 11: the php.ini names the image's CA bundle (openssl.cafile, curl.cainfo: PHP_FORCED), so an app that asks PHP for
 # its bundle verifies certificates; every PHP app with update hosts of its own gets the egress proxy (its unit, its
 # name service's forward, the container's proxy environment and the php.ini's prepend file: EGRESS FOR OTHER APPS).
-SITE_FILES_REV = "files-11"
+# 12: a static site, an app's gate and the object cache run images built on the host with Alpine's security updates
+# (STATIC_FOLDER, CACHE_FOLDER), no longer the pinned images as they are.
+SITE_FILES_REV = "files-12"
 DOCROOT = {"static": "/usr/share/nginx/html", "app": "/app"}
 DOCROOT_PHP = "/var/www/html"
 GATE_HEADER = "X-Panel-Proxy-Token"
@@ -660,14 +662,19 @@ def _tail(restart="always"):
 # rootless Podman. The pins are only the builds' bases: the builds apply the distribution's security updates (and
 # Node.js's npm at the catalog's version), so a fix published after upstream's last rebuild still reaches the site.
 # A built image's tag names its folder, version and a hash of its build arguments and Containerfile, so a new pin
-# or a changed Containerfile is a new build. Every kind but static runs one (an app's runtime when a folder has its
-# name); WordPress's install steps run wp-cli from one (WPCLI_FOLDER), and the tunnel connector is one (tunnel_apply).
+# or a changed Containerfile is a new build. Every kind runs one (an app's runtime when a folder has its name; a
+# static site the nginx image, STATIC_FOLDER, which is also an app's gate); WordPress's install steps run wp-cli from
+# one (WPCLI_FOLDER), the object cache is one (CACHE_FOLDER), and the tunnel connector is one (tunnel_apply).
 IMAGES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "website_images")
 IMAGE_REPO = "localhost/lgsm-site-"        # + the folder's name
 BUILD_DIR = SITE + "/image"
 BUILD_FILE = BUILD_DIR + "/Containerfile"   # the image the account runs
 WPCLI_FOLDER = "wpcli"
 WPCLI_FILE = BUILD_DIR + "/wpcli.Containerfile"
+STATIC_FOLDER = "static"
+GATE_FILE = BUILD_DIR + "/gate.Containerfile"            # an app's gate: the static sites' image
+CACHE_FOLDER = "object-cache"
+CACHE_FILE = BUILD_DIR + "/object-cache.Containerfile"
 TUNNEL_FOLDER = "cloudflared"
 _ARG_RE = re.compile(r"^ARG[ \t]+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
@@ -718,22 +725,57 @@ def site_build(site):
     from panel.services import websites_catalog as _wc     # imported here: the unit text is tested without it
     if pinned_image(site):
         return None
+    if site.kind == "static":
+        return static_build()
     if site.kind in ("php", "phpbb", "wordpress"):
         base = _wc.php_image("wordpress" if site.kind == "wordpress" else "php", site.php_version)
         folder, label = ("wordpress", "php") if site.kind == "wordpress" else ("php", "")
         return build(folder, label + site.php_version, [("BASE_IMAGE", base)]) if base else None
-    if site.kind == "app" and builds_image(site.runtime):
-        rt = _wc.runtimes().get(site.runtime, {})
-        base = rt.get("versions", {}).get(site.runtime_version)
-        args = [("BASE_IMAGE", base)] + ([("NPM_VERSION", rt["npm"])] if rt.get("npm") else [])
-        return build(site.runtime, site.runtime_version, args) if base else None
-    return None
+    return _runtime_build(site) if site.kind == "app" else None
+
+
+def _runtime_build(site):
+    """The build of an app's runtime image (its version's pin, npm's exact version), or None when none is built."""
+    from panel.services import websites_catalog as _wc
+    if not builds_image(site.runtime):
+        return None
+    rt = _wc.runtimes().get(site.runtime, {})
+    base = rt.get("versions", {}).get(site.runtime_version)
+    args = [("BASE_IMAGE", base)] + ([("NPM_VERSION", rt["npm"])] if rt.get("npm") else [])
+    return build(site.runtime, site.runtime_version, args) if base else None
 
 
 def wpcli_build():
     """The build of the wp-cli image WordPress's install steps run ({folder, tag, args}), or None."""
     from panel.services import websites_catalog as _wc
     return build(WPCLI_FOLDER, _wc.pins("wpcli").get("version") or "cli", [("BASE_IMAGE", _wc.pins("wpcli")["image"])])
+
+
+def _pinned_build(folder, kind):
+    """The build of `folder` from the catalog's sites.<kind> pin ({folder, tag, args}), or None without one."""
+    from panel.services import websites_catalog as _wc
+    try:
+        pin = _wc.pins(kind)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return build(folder, pin.get("version") or kind, [("BASE_IMAGE", pin.get("image"))])
+
+
+def static_build():
+    """The build of the static sites' nginx image ({folder, tag, args}), also an app's gate; None without a pin."""
+    return _pinned_build(STATIC_FOLDER, "static")
+
+
+def object_cache_build():
+    """The build of the object cache's Valkey image ({folder, tag, args}), or None without a pin."""
+    return _pinned_build(CACHE_FOLDER, "object_cache")
+
+
+def _built_tag(b, what):
+    """The tag of build `b`, or ValueError naming `what` when the catalog has nothing to build it from."""
+    if not b:
+        raise ValueError("the catalog has no %s image to build" % what)
+    return b["tag"]
 
 
 def tunnel_build(provider="cloudflare"):
@@ -754,14 +796,12 @@ def uses_wpcli(site):
 def image_for(site):
     """The image `site` runs (its kind and PHP or runtime version), or None when the catalog offers none.
 
-    The tag of the image built on the host from its pinned base (site_build), except a static site's (and an app
-    runtime the panel has no Containerfile for), which runs its pinned image by digest.
+    The tag of the image built on the host from its pinned base (site_build), except an app runtime the panel has
+    no Containerfile for, which runs its pinned image by digest.
     """
     from panel.services import websites_catalog as _wc
     if pinned_image(site):
         return pinned_image(site)
-    if site.kind == "static":
-        return _wc.static_image()
     if site.kind == "app" and not builds_image(site.runtime):
         return _wc.runtimes().get(site.runtime, {}).get("versions", {}).get(site.runtime_version)
     b = site_build(site)
@@ -901,8 +941,7 @@ def gate_quadlet(site, ids, image):
 def object_cache_quadlet(site, ids, image=None):
     """The site's object cache (Valkey) Quadlet text, in the site's own network namespace (private to it)."""
     if image is None:
-        from panel.services import websites_catalog as _wc
-        image = _wc.pins("object_cache")["image"]
+        image = _built_tag(object_cache_build(), "object cache")
     home = _home(site.account)
     lines = _head("website %s (object cache)" % site.name, [unit_service(UNIT)]) + [
         "BindsTo=%s" % unit_service(UNIT), "", "[Container]", "Image=%s" % image, "ContainerName=%s" % CACHE_UNIT,
@@ -1102,7 +1141,7 @@ FILE_NAMES = ("%s/%s.container" % (QUADLET_DIR, UNIT), "%s/%s.container" % (QUAD
               "%s/%s.service" % (USER_UNIT_DIR, EGRESS_UNIT), "%s/%s.socket" % (USER_UNIT_DIR, DB_RELAY_UNIT),
               "%s/%s.service" % (USER_UNIT_DIR, DB_RELAY_UNIT), "%s/%s.service" % (USER_UNIT_DIR, CRON_UNIT),
               "%s/%s.timer" % (USER_UNIT_DIR, CRON_UNIT), CONF + "/nginx.conf", CONF + "/apache.conf",
-              BUILD_FILE, WPCLI_FILE,
+              BUILD_FILE, WPCLI_FILE, GATE_FILE, CACHE_FILE,
               CONF + "/ports.conf", CONF + "/php.ini", CONF + "/valkey.conf", CONF + "/app.env", CONF + "/start.sh",
               CONF + "/build.sh", RESOLV_FILE, HOME_DIR + "/" + META_FILE, HOME_DIR + "/egress_proxy.py", "tunnel/token",
               TOKEN_FILE, CACHE_PASSWORD_FILE, EGRESS_HOSTS_FILE, PAGE_CACHE_FILE, PREPEND_FILE)
@@ -1144,6 +1183,7 @@ def _cache_and_run_files(site, ids, token, cache_password):
     if site.object_cache and cache_password:
         files[CONF + "/valkey.conf"] = valkey_conf(cache_password)
         files["%s/%s.container" % (QUADLET_DIR, CACHE_UNIT)] = object_cache_quadlet(site, ids)
+        files[CACHE_FILE] = containerfile(CACHE_FOLDER)
         if site.kind in KINDS_PHP:
             files[CACHE_PASSWORD_FILE] = cache_password
     if site.kind == "wordpress":
@@ -1162,9 +1202,10 @@ def site_files(site, ids, net, token, cache_password=None, image=None, egress_ho
     if site.kind == "static":
         files[CONF + "/nginx.conf"] = nginx_conf(token, base=getattr(site, "base_path", ""))
     elif site.kind == "app":
-        from panel.services import websites_catalog as _wc
         files[CONF + "/nginx.conf"] = nginx_conf(token, site.app_port)
-        files["%s/%s.container" % (QUADLET_DIR, GATE_UNIT)] = gate_quadlet(site, ids, _wc.static_image())
+        gate = _built_tag(static_build(), "gate")
+        files["%s/%s.container" % (QUADLET_DIR, GATE_UNIT)] = gate_quadlet(site, ids, gate)
+        files[GATE_FILE] = containerfile(STATIC_FOLDER)
         files[CONF + "/start.sh"] = start_script(site)
         files[CONF + "/build.sh"] = build_script(site)
         files[CONF + "/app.env"] = env_file(site)
@@ -1196,6 +1237,21 @@ def _units(site):
     return units
 
 
+def _side_builds_sh(site):
+    """([builds], shell) of the images beside the site's own: an app's gate and the object cache, built from their pins.
+
+    With the object cache off, the shell stops its container and removes its unit and its config (with the password).
+    """
+    extra = [(static_build(), GATE_FILE)] if site.kind == "app" else []
+    extra += [(object_cache_build(), CACHE_FILE)] if site.object_cache else []
+    sh = "".join(image_build_sh(xb, path) if xb else "echo SITE_BUILD_FAILED; exit 24; " for xb, path in extra)
+    if not site.object_cache:
+        sh += "systemctl --user stop %s 2>/dev/null; rm -f %s %s %s; " % (
+            unit_service(CACHE_UNIT), _q("%s/%s.container" % (QUADLET_DIR, CACHE_UNIT)), _q(CONF + "/valkey.conf"),
+            _q(CACHE_PASSWORD_FILE))
+    return extra, sh
+
+
 def install_sh(account, site, image=None):
     """Bash that lays out the site's folders, writes its files from stdin, builds or pulls its image and reloads units.
 
@@ -1208,19 +1264,9 @@ def install_sh(account, site, image=None):
     if pinned_image(site):
         # A rollback: the image the site ran before is still on the host (a built one has no registry to pull from).
         pull = "podman image exists %s || { echo SITE_PULL_FAILED; exit 23; }; " % _q(image)
-    if site.kind == "app":
-        from panel.services import websites_catalog as _wc
-        pull += "podman pull -q %s >/dev/null || { echo SITE_PULL_FAILED; exit 23; }; " % _q(_wc.static_image())
-    if site.object_cache:
-        from panel.services import websites_catalog as _wc
-        pull += "podman pull -q %s >/dev/null || { echo SITE_PULL_FAILED; exit 23; }; " % _q(
-            _wc.pins("object_cache")["image"])
-    else:
-        # The object cache turned off: its container stopped, its unit and its config (with the password) removed.
-        pull += "systemctl --user stop %s 2>/dev/null; rm -f %s %s %s; " % (
-            unit_service(CACHE_UNIT), _q("%s/%s.container" % (QUADLET_DIR, CACHE_UNIT)), _q(CONF + "/valkey.conf"),
-            _q(CACHE_PASSWORD_FILE))
-    if not b:
+    extra, extra_sh = _side_builds_sh(site)
+    pull += extra_sh
+    if not b and not extra:
         pull += "rmdir %s 2>/dev/null; " % _q(BUILD_DIR)     # the empty folder an earlier install made
     if site.kind == "app":
         # An app with no files yet (a new site) is not started: its start command has nothing to run.
@@ -1229,7 +1275,7 @@ def install_sh(account, site, image=None):
         pull += loopback_sh()
     pull += no_egress_sh(site)
     run_dir = "umask 077; mkdir -p %s || exit 1; " % _q(RUN_DIR) if site.kind in KINDS_PHP else ""
-    return (_ENV + run_dir + write_files_sh(bool(b)) + "mkdir -p %s && chmod 0700 %s %s || exit 1; " % (
+    return (_ENV + run_dir + write_files_sh(bool(b or extra)) + "mkdir -p %s && chmod 0700 %s %s || exit 1; " % (
         _q(BACKUPS), _q(SITE), _q(BACKUPS)) + pull + "systemctl --user daemon-reload; echo %s" % _MARK_INSTALLED)
 
 

@@ -407,7 +407,9 @@
         "panel/website_images/caddy-cache/Containerfile",
         "panel/website_images/cloudflared/Containerfile",
         "panel/website_images/node/Containerfile",
+        "panel/website_images/object-cache/Containerfile",
         "panel/website_images/php/Containerfile",
+        "panel/website_images/static/Containerfile",
         "panel/website_images/wordpress/Containerfile",
         "panel/website_images/wpcli/Containerfile"
       ],

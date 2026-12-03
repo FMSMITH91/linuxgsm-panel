@@ -20,6 +20,7 @@ POST /websites/<id>/update-image and tunnel_apply) are part305's section 13.
 import importlib.util as _ilu310
 import json as _json310
 import os
+import re as _re310
 import shutil as _shutil310
 import subprocess as _sp310  # nosec B404 - bash over the panel's own status shell, in a scratch folder
 import tempfile as _tf310
@@ -48,10 +49,11 @@ def _s1_scope():
     node = _SITES310["runtimes"]["node"]
     tun = _SITES310["tunnel"]["cloudflare"]
     eq("image scan (plan): the images the panel builds from a pin are built and scanned as built, never pulled on "
-       "their own (the raw WordPress, wp-cli, Node.js and cloudflared pins were scanned, though no site runs them)",
+       "their own (the raw WordPress, wp-cli, Node.js, cloudflared, nginx and Valkey pins were scanned, though no site "
+       "runs them)",
        (sorted(up), sorted(k for k in builds if not k.startswith(("php@", "caddy-cache")))),
-       (["sites-object-cache", "sites-static"],
-        sorted(["cloudflared", "wpcli"] + ["node@" + v for v in node["versions"]]
+       ([],
+        sorted(["cloudflared", "wpcli", "static", "object-cache"] + ["node@" + v for v in node["versions"]]
                + ["wordpress@php" + v for v in _SITES310["wordpress"]["php"]])))
     eq("image scan (plan): each build takes its catalog pins as build arguments: Node.js its version's image and "
        "npm's exact version, the tunnel connector its program's image and the certificate authorities' image",
@@ -83,8 +85,9 @@ def _s1_folders(p):
     files = sorted({a[a.index("-f") + 1].split(os.sep)[-2] for a in built})
     eq("image scan (_images): every build runs from its own folder's Containerfile, and hadolint lints each",
        (files, sorted(t for t, _p in _AI310.lint_targets(p) if t.startswith("websites "))),
-       (["caddy-cache", "cloudflared", "node", "php", "wordpress", "wpcli"],
-        ["websites %s Containerfile" % f for f in ("caddy-cache", "cloudflared", "node", "php", "wordpress", "wpcli")]))
+       (["caddy-cache", "cloudflared", "node", "object-cache", "php", "static", "wordpress", "wpcli"],
+        ["websites %s Containerfile" % f for f in ("caddy-cache", "cloudflared", "node", "object-cache", "php",
+                                                   "static", "wordpress", "wpcli")]))
 
 
 def _s1_missing():
@@ -106,6 +109,9 @@ def _s1_missing():
 
 
 # ── 2. the Containerfiles ─────────────────────────────────────────────────────────────────────────────
+_BUILT310 = ("wordpress", "wpcli", "node", "cloudflared", "static", "object-cache")
+
+
 def _s2_containerfiles():
     wp, cli, node, cfd = (_cf310(f) for f in ("wordpress", "wpcli", "node", "cloudflared"))
     eq("Containerfiles: WordPress's and Node.js's apply Debian's security updates and keep no package lists; "
@@ -129,8 +135,26 @@ def _s2_containerfiles():
         "/out/etc/ssl/certs" in cfd),
        ("FROM scratch", False, True, True, True, True))
     eq("Containerfiles: every value comes from the catalog (no ARG has a default)",
-       {f: _AI310.defaulted_args(_cf310(f)) for f in ("wordpress", "wpcli", "node", "cloudflared")},
-       {f: [] for f in ("wordpress", "wpcli", "node", "cloudflared")})
+       {f: _AI310.defaulted_args(_cf310(f)) for f in _BUILT310}, {f: [] for f in _BUILT310})
+    _s2_alpine_and_tar(node)
+
+
+def _s2_alpine_and_tar(node):
+    nginx, valkey = _cf310("static"), _cf310("object-cache")
+    eq("Containerfiles: the static sites' nginx upgrades Alpine's packages as root and then runs as upstream's nginx "
+       "account again (101:101, numeric); the object cache's Valkey (root in upstream's image) upgrades them with no "
+       "other change",
+       ([ln for ln in nginx.splitlines() if ln.startswith(("USER", "RUN", "FROM"))],
+        [ln for ln in valkey.splitlines() if ln.startswith(("USER", "RUN", "FROM"))]),
+       (["FROM ${BASE_IMAGE}", "USER 0:0", "RUN apk upgrade --no-cache", "USER 101:101"],
+        ["FROM ${BASE_IMAGE}", "RUN apk upgrade --no-cache"]))
+    tar = node[node.find("tar_dir="):node.find("npm cache clean")] if "tar_dir=" in node else ""
+    eq("Containerfiles: Node.js's swaps npm's bundled tar for 7.5.24 only when it is a 7.x older than that, from an "
+       "archive checked against its sha512 before it is unpacked",
+       ("v[0] === 7 && (v[1] < 5 || (v[1] === 5 && v[2] < 24))" in tar, "tar@7.5.24" in tar,
+        -1 < tar.find("sha512sum -c") < tar.find("tar -xzf"),
+        bool(_re310.search(r"printf '%s  %s\\n' [0-9a-f]{128} \\\n +/tmp/tar-7\.5\.24\.tgz", tar))),
+       (True, True, True, True))
 
 
 # ── 3. the add-ons' Podman version read ───────────────────────────────────────────────────────────────

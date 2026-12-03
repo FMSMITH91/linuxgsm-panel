@@ -1,0 +1,20 @@
+# The websites' object cache for linuxgsm-panel: the Valkey image the signed catalog pins, with Alpine's security
+# updates applied. Built on the host, as the site's own account, by rootless Podman (panel/services/websites.py
+# install_sh writes this file into the site's home and runs `podman build` with the one build argument below); CI
+# builds this copy and scans it.
+#
+# Why built and not pulled: the official images are rebuilt some days after Alpine publishes a fix (OWASP Docker
+# Security Cheat Sheet, rule 0: keep images up to date).
+#
+# What the build trusts: the base image, by its digest; Alpine's packages, each checked by apk against Alpine's
+# signing keys in the base image. apk keeps no cache (--no-cache).
+#
+# The value has no default here: it comes from the signed add-on catalog (its source is
+# panel/addon_images/catalog.json, sites.object_cache.image), passed as --build-arg by the panel and by CI's image
+# scan.
+#   BASE_IMAGE  the catalog's sites.object_cache.image: valkey:<major>-alpine by digest
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+LABEL org.opencontainers.image.title="Valkey for linuxgsm-panel websites"
+# The base image runs as root (no USER); the cache's unit sets the site account's user.
+RUN apk upgrade --no-cache

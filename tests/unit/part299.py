@@ -521,11 +521,11 @@ def _s299_shell():
     inst = _ws299.install_sh("ws5", site, image="x/n@sha256:" + "7" * 64)
     stdin = _ws299.bundle(files)
     eq("site install: the token travels in the stdin bundle, never in the shell text; the writer accepts only the "
-       "panel's own file names; the image is pulled by digest",
+       "panel's own file names; the image is built from its pin, never pulled",
        (_TOKEN299 in inst, _TOKEN299 in "".join(__import__("base64").b64decode(ln.split()[1]).decode()
                                                  for ln in stdin.splitlines()),
-        "SITE_FILES_REFUSED" in inst, "podman pull -q x/n@sha256:" + "7" * 64 in inst),
-       (False, True, True, True))
+        "SITE_FILES_REFUSED" in inst, "podman build " in inst, "podman pull" in inst),
+       (False, True, True, True, False))
     try:
         _ws299.bundle({"../../.ssh/authorized_keys": "x"})
         stray = False
@@ -1262,12 +1262,13 @@ def _s299_image_scan():
     sites_up = p["sites"]["upstream"]
     want = set(_floor_digests299())
     built = _built_bases299(p)
-    eq("image scan (plan): every image a site runs is scanned: the ones it runs as pinned pulled, the others built "
-       "from the catalog's pins (each pin of the sites section is one or the other), nothing wrong on this tree",
+    eq("image scan (plan): every image a site runs is scanned: built from the catalog's pins (the static sites' "
+       "nginx and the object cache included), none run as pinned on this tree, nothing wrong",
        (sorted(sites_up), set(sites_up.values()) | built >= want, [n for n, _v in p["sites"]["builds"]["caddy-cache"]],
-        p["problems"]),
-       (["sites-object-cache", "sites-static"], True,
-        ["BUILDER_IMAGE", "BASE_IMAGE", "PANEL_CADDY_VERSION", "CACHE_MODULE", "CACHE_VERSION"], []))
+        p["problems"], sorted(b for b in p["sites"]["builds"] if b in ("static", "object-cache"))),
+       ([], True,
+        ["BUILDER_IMAGE", "BASE_IMAGE", "PANEL_CADDY_VERSION", "CACHE_MODULE", "CACHE_VERSION"], [],
+        ["object-cache", "static"]))
     _s299_image_scan_builds(p)
 
 
@@ -1300,14 +1301,17 @@ def _s299_image_scan2():
         __import__("shutil").rmtree(d, ignore_errors=True)
     eq("image scan (plan): a sites image pinned by tag, run as pinned or a build's base, stops the scan before "
        "anything is pulled",
-       (any("sites-static" in x for x in probs), any(x.startswith("php@8.4: base ") for x in probs)), (True, True))
+       (any(x.startswith("static: base ") for x in probs), any(x.startswith("php@8.4: base ") for x in probs)),
+       (True, True))
     static = _ws299.image_for(_NS299(kind="static"))
-    gate = _ws299.gate_quadlet(_NS299(name="s1", account="ws1", pids=64), (1001, 1001), _wc299.static_image())
-    eq("static image (image_for, gate_quadlet): static sites and app gates run nginx-unprivileged from docker.io/nginx/, "
-       "where its maintainers publish since 1.30.6 (docker.io/nginxinc/ gets no rebuilds: its last pin carried 26 fixed "
-       "High or Critical issues), by digest",
-       (static.split("@")[0], "Image=%s" % static in gate, bool(_AI299.PINNED_RE.match(static))),
-       ("docker.io/nginx/nginx-unprivileged", True, True))
+    base = dict(_ws299.static_build()["args"])["BASE_IMAGE"]
+    gate = _ws299.gate_quadlet(_NS299(name="s1", account="ws1", pids=64), (1001, 1001), _ws299.static_build()["tag"])
+    eq("static image (image_for, gate_quadlet): static sites and app gates run the image built on the host from "
+       "nginx-unprivileged from docker.io/nginx/, where its maintainers publish since 1.30.6 (docker.io/nginxinc/ gets "
+       "no rebuilds: its last pin carried 26 fixed High or Critical issues), by digest",
+       (base.split("@")[0], static.startswith(_ws299.IMAGE_REPO + "static:"), "Image=%s" % static in gate,
+        bool(_AI299.PINNED_RE.match(base))),
+       ("docker.io/nginx/nginx-unprivileged", True, True, True))
 
 
 def _unb64_299(word):

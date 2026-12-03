@@ -18,7 +18,7 @@
 #     -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' -D - -o /dev/null \
 #     | grep -i docker-content-digest
 # Keep FROM on line 21: SonarCloud tracks its Accepted docker:S6471 by rule, line and message.
-FROM gcr.io/oss-fuzz-base/base-builder-python:ubuntu-24-04@sha256:56c7b79a492890e6ca979816a09f25ce6393802a3917bfba0cfd76f1c9ded1b7
+FROM gcr.io/oss-fuzz-base/base-builder-python:ubuntu-24-04@sha256:ddef36ee22c7f36b3e0782a4c336cd863d9f13a276c0c2dc57e42dc06e2e842b
 # No USER line, deliberately: root is the base-builder contract. ClusterFuzzLite's build step runs
 # `cd / && rm -rf /src/linuxgsm-panel/* && cp -r <checkout> /src && cd - && compile` in this image
 # (oss-fuzz infra/cifuzz/continuous_integration.py), with no --user (infra/cifuzz/docker.py). As

@@ -203,9 +203,10 @@ def _s293_publish(rig):
     b = _commit293(rig, {"panel/addon_images/catalog.json": _src293(new)})
     r4 = _sign293(rig, b)
     pub4 = _json293.loads(_blob293(rig, "catalog/latest.json") or "{}")
+    # The review starts with the old value: read from the catalog source, so a digest update does not break this.
     eq("sign-catalog: a changed catalog is published as the next seq, and the review names the field that changed",
        (r4.returncode, pub4.get("seq"), pub4.get("addons", {}).get("bluemap"),
-        "bluemap.image: ghcr.io/bluemap-minecraft/bluemap@sha256:36e0" in r4.stdout),
+        "bluemap.image: " + src["addons"]["bluemap"]["image"][:45] in r4.stdout),
        (0, 3, new["addons"]["bluemap"], True))
     return a, b
 

@@ -6,10 +6,10 @@
       "tag": "v2.0.2"
     },
     "bluemap": {
-      "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:36e037916fa7c452bf969e70b4d16313820deeb2453f00ecf28185bc7787cab0"
+      "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:ce950e1cfe7cbeacf4c04cb66420db4116da2c0a19fa42a9e88c3323e168aad7"
     },
     "iw4madmin": {
-      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21",
+      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5",
       "sha256": "5c00c45297e3ee80cbc3d042561253a4673319ff3c5e641ab89aae6a1977fe1e",
       "tag": "2026.2.4.1-prerelease"
     }
@@ -642,17 +642,17 @@
           },
           "24": {
             "eol": "2028-04-30",
-            "image": "docker.io/library/node@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530"
+            "image": "docker.io/library/node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f"
           },
           "26": {
             "eol": "2029-04-30",
-            "image": "docker.io/library/node@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9"
+            "image": "docker.io/library/node@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c"
           }
         }
       }
     },
     "static": {
-      "image": "docker.io/nginx/nginx-unprivileged@sha256:04c98c78c1de60ddeada00d7d2207dcd146ecd07b61b9941c9a5799cfb258d28",
+      "image": "docker.io/nginx/nginx-unprivileged@sha256:bb9e3d088ffe714630d4b7bc8f76dd27dd905b24c4436819069555db5fd81e00",
       "version": "1.30"
     },
     "tunnel": {

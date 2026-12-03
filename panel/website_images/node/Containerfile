@@ -25,11 +25,27 @@ ARG NPM_VERSION
 LABEL org.opencontainers.image.title="Node.js for linuxgsm-panel websites"
 # The base image runs as root (no USER); the site's unit sets its own account's user. The last line fails the
 # build when the npm that runs is not the one asked for.
+#
+# npm's bundled tar (TEMPORARY, remove once npm bundles tar 7.5.24 or later): npm 11.21.3 and 12.2.3 bundle tar
+# 7.5.22, and tar 7.5.24 fixes CVE-2026-140242 on the same line with the same dependencies. The build swaps it in
+# only when the bundled tar is a 7.x older than 7.5.24 (a later npm's own tar is never touched), from the registry's
+# tarball checked against the sha512 below. The other tar CVEs are fixed only in tar 8, which npm has not adopted:
+# accepted until it does (.github/trivyignore.yaml, docs/websites-runtime.md).
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global --no-audit --no-fund --no-update-notifier "npm@${NPM_VERSION}" \
+    && tar_dir="$(npm root --global)/npm/node_modules/tar" \
+    && if node -e 'const v = require(process.argv[1] + "/package.json").version.split(".").map(Number); \
+            process.exit(v[0] === 7 && (v[1] < 5 || (v[1] === 5 && v[2] < 24)) ? 0 : 1)' "${tar_dir}"; then \
+        npm pack --silent --no-update-notifier --pack-destination /tmp tar@7.5.24 > /dev/null \
+        && printf '%s  %s\n' b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db \
+            /tmp/tar-7.5.24.tgz > /tmp/tar.sha512 \
+        && sha512sum -c --quiet /tmp/tar.sha512 \
+        && rm -rf "${tar_dir}" && mkdir "${tar_dir}" \
+        && tar -xzf /tmp/tar-7.5.24.tgz -C "${tar_dir}" --strip-components=1 --no-same-owner \
+        && test "$(node -p "require('${tar_dir}/package.json').version")" = 7.5.24; fi \
     && npm cache clean --force \
     && rm -rf /root/.npm /tmp/* \
     && test "$(npm --version)" = "${NPM_VERSION}"
