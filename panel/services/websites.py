@@ -731,12 +731,18 @@ def site_build(site):
         base = _wc.php_image("wordpress" if site.kind == "wordpress" else "php", site.php_version)
         folder, label = ("wordpress", "php") if site.kind == "wordpress" else ("php", "")
         return build(folder, label + site.php_version, [("BASE_IMAGE", base)]) if base else None
-    if site.kind == "app" and builds_image(site.runtime):
-        rt = _wc.runtimes().get(site.runtime, {})
-        base = rt.get("versions", {}).get(site.runtime_version)
-        args = [("BASE_IMAGE", base)] + ([("NPM_VERSION", rt["npm"])] if rt.get("npm") else [])
-        return build(site.runtime, site.runtime_version, args) if base else None
-    return None
+    return _runtime_build(site) if site.kind == "app" else None
+
+
+def _runtime_build(site):
+    """The build of an app's runtime image (its version's pin, npm's exact version), or None when none is built."""
+    from panel.services import websites_catalog as _wc
+    if not builds_image(site.runtime):
+        return None
+    rt = _wc.runtimes().get(site.runtime, {})
+    base = rt.get("versions", {}).get(site.runtime_version)
+    args = [("BASE_IMAGE", base)] + ([("NPM_VERSION", rt["npm"])] if rt.get("npm") else [])
+    return build(site.runtime, site.runtime_version, args) if base else None
 
 
 def wpcli_build():
@@ -1231,6 +1237,21 @@ def _units(site):
     return units
 
 
+def _side_builds_sh(site):
+    """([builds], shell) of the images beside the site's own: an app's gate and the object cache, built from their pins.
+
+    With the object cache off, the shell stops its container and removes its unit and its config (with the password).
+    """
+    extra = [(static_build(), GATE_FILE)] if site.kind == "app" else []
+    extra += [(object_cache_build(), CACHE_FILE)] if site.object_cache else []
+    sh = "".join(image_build_sh(xb, path) if xb else "echo SITE_BUILD_FAILED; exit 24; " for xb, path in extra)
+    if not site.object_cache:
+        sh += "systemctl --user stop %s 2>/dev/null; rm -f %s %s %s; " % (
+            unit_service(CACHE_UNIT), _q("%s/%s.container" % (QUADLET_DIR, CACHE_UNIT)), _q(CONF + "/valkey.conf"),
+            _q(CACHE_PASSWORD_FILE))
+    return extra, sh
+
+
 def install_sh(account, site, image=None):
     """Bash that lays out the site's folders, writes its files from stdin, builds or pulls its image and reloads units.
 
@@ -1243,16 +1264,8 @@ def install_sh(account, site, image=None):
     if pinned_image(site):
         # A rollback: the image the site ran before is still on the host (a built one has no registry to pull from).
         pull = "podman image exists %s || { echo SITE_PULL_FAILED; exit 23; }; " % _q(image)
-    extra = [(static_build(), GATE_FILE)] if site.kind == "app" else []
-    extra += [(object_cache_build(), CACHE_FILE)] if site.object_cache else []
-    for xb, path in extra:
-        # The app's gate and the object cache: built from their pins like the site's own image.
-        pull += image_build_sh(xb, path) if xb else "echo SITE_BUILD_FAILED; exit 24; "
-    if not site.object_cache:
-        # The object cache turned off: its container stopped, its unit and its config (with the password) removed.
-        pull += "systemctl --user stop %s 2>/dev/null; rm -f %s %s %s; " % (
-            unit_service(CACHE_UNIT), _q("%s/%s.container" % (QUADLET_DIR, CACHE_UNIT)), _q(CONF + "/valkey.conf"),
-            _q(CACHE_PASSWORD_FILE))
+    extra, extra_sh = _side_builds_sh(site)
+    pull += extra_sh
     if not b and not extra:
         pull += "rmdir %s 2>/dev/null; " % _q(BUILD_DIR)     # the empty folder an earlier install made
     if site.kind == "app":

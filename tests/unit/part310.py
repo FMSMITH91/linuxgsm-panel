@@ -136,6 +136,10 @@ def _s2_containerfiles():
        ("FROM scratch", False, True, True, True, True))
     eq("Containerfiles: every value comes from the catalog (no ARG has a default)",
        {f: _AI310.defaulted_args(_cf310(f)) for f in _BUILT310}, {f: [] for f in _BUILT310})
+    _s2_alpine_and_tar(node)
+
+
+def _s2_alpine_and_tar(node):
     nginx, valkey = _cf310("static"), _cf310("object-cache")
     eq("Containerfiles: the static sites' nginx upgrades Alpine's packages as root and then runs as upstream's nginx "
        "account again (101:101, numeric); the object cache's Valkey (root in upstream's image) upgrades them with no "
