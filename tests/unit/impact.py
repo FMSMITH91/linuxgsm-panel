@@ -4,8 +4,13 @@ RECORDING (UNIT_IMPACT_RECORD=<file>, set by CI's coverage job, which runs every
 main). While each part runs, the runner's recorder notes, under that part's name, every file of the
 checkout the part EXECUTES (a sys.monitoring tool: the first call of each code object in each part,
 re-armed between parts), READS (the "open" audit event), LISTS (os.listdir, os.scandir, glob) or
-names on a command line it starts (subprocess.Popen). `impact.py build` merges the shards' records
-into one map: {path: [parts]} for each of the three, plus when and from which commit it was made.
+names on a command line it starts (subprocess.Popen). It also notes, in or out of a part, every file
+of the checkout a module of the code reads WHILE IT IS IMPORTED (an "open" from inside that module's
+top-level code): the module keeps what it read for the whole run, so a part that only uses the module
+later never opens the file itself (catalog.json, read once by services/addons_catalog.py, is the case
+that slipped through). `impact.py build` merges the shards' records into one map: {path: [parts]} for
+each of the three, "loads" {file: [modules that read it at import]}, plus when and from which commit
+it was made.
 
 SELECTING (`select`, used by CI on a pull request through .github/scripts/unit_select.py, and by the
 runner for UNIT_SELECT=auto). The parts run are:
@@ -14,7 +19,9 @@ runner for UNIT_SELECT=auto). The parts run are:
     i18n, What's-new, route-list and workflow-text gates read whatever is there, so they always run;
   - every part the change edits, and every part that imports one of those;
   - every part the map says executed, read or named a changed file (a deleted or renamed one's old
-    path included), and every part that listed the directory a file was added to or removed from.
+    path included), and every part that listed the directory a file was added to or removed from;
+  - for a changed file a module reads at import ("loads"): every part that ran or imports that module
+    or a module importing it directly (part_importers(), read from the parts' own source).
 Everything runs instead (the answer is None, with the reason) when the change touches the runner, a
 shared test module, the requirements, a workflow, install.sh or tools/; when a changed file is one
 the map has no record of; and when the map is missing, unreadable, of another version, or older than
@@ -37,6 +44,7 @@ VERSION = 1
 MAX_AGE_DAYS = 7
 SETUP = 12
 TAIL = ("part15",)
+LOADS_KEY = "@loads"   # a record's files read by a module at import: {file: [module paths]}
 _PART = re.compile(r"part\d+\Z")
 _PART_FILE = re.compile(r"tests/unit/(part\d+)\.py\Z")
 # A change to any of these can change what every part does, or how the suite is run: everything runs.
@@ -164,6 +172,22 @@ def importers(root):
     return direct
 
 
+def part_importers(root):
+    """{path of a code module: {parts whose own file imports it}}, read from tests/unit/part*.py."""
+    files = _code_files(root)
+    out = {}
+    folder = os.path.join(root, "tests", "unit")
+    for name in sorted(os.listdir(folder)):
+        rel = "tests/unit/" + name
+        m = _PART_FILE.match(rel)
+        tree = _parsed(root, rel) if m else None
+        if tree is None:
+            continue
+        for target in {files.get(n) for n in _imported_names(tree, "tests.unit." + name[:-3], False)} - {None}:
+            out.setdefault(target, set()).add(m.group(1))
+    return out
+
+
 def walkers(imap):
     """Every part that listed the checkout's own top directory while it ran: the gates that walk the whole tree.
 
@@ -188,12 +212,33 @@ def _always(parts, imap, since_map):
     return keep | {m.group(1) for m in map(_PART_FILE.match, since_map or ()) if m}
 
 
-def _file_hits(path, gone, imap, users, since_map):
+def _load_hits(path, imap, users, part_users):
+    """The parts that ran or import a module reading `path` at import, or a direct importer of it (None: not known)."""
+    loaders = set((imap.get("loads") or {}).get(path, ()))
+    if not loaders:
+        return set()
+    if part_users is None:
+        return None
+    for mod in set(loaders):
+        loaders |= set(users.get(mod, ()))
+    hit = set()
+    for mod in loaders:
+        hit |= set(imap["run"].get(mod, ())) | set(part_users.get(mod, ()))
+    return hit
+
+
+def _file_hits(path, gone, imap, users, since_map, part_users=None):
     """The parts the map ties to the changed file `path` (None: none, everything must run).
 
     `gone`: the path was added, removed or renamed, so the parts that listed its directory count too.
+    A file a module reads at import selects the parts that ran or import that module or a direct
+    importer of it; when `part_users` is not known, such a file runs everything.
     """
     hit = set(imap["run"].get(path, ())) | set(imap["read"].get(path, ()))
+    loaded = _load_hits(path, imap, users, part_users)
+    if loaded is None:
+        return None
+    hit |= loaded
     if gone:
         hit |= set(imap["listed"].get(os.path.dirname(path) or ".", ()))
     if not hit:
@@ -204,12 +249,14 @@ def _file_hits(path, gone, imap, users, since_map):
     return hit
 
 
-def _path_parts(path, gone, parts, imap, users, since_map):
+def _path_parts(path, gone, parts, imap, users, since_map, part_users=None):
     """(whether `path` is a part's own file, the parts it selects, why everything runs instead or "")."""
     m = _PART_FILE.match(path)
     if m:
         return True, {m.group(1)}, ("" if m.group(1) in parts else "%s is not in _PARTS" % path)
-    hit = _file_hits(path, gone, imap, users, since_map)
+    hit = _file_hits(path, gone, imap, users, since_map, part_users)
+    if hit is None and (imap.get("loads") or {}).get(path):
+        return False, set(), "%s is read when a module is imported, and which parts import it is not known" % path
     return False, hit or set(), ("" if hit else "%s is a file no part was recorded touching" % path)
 
 
@@ -222,7 +269,7 @@ def _touched(changes):
             yield old, True
 
 
-def select(changes, parts, graph, imap, now, users=None, since_map=None):
+def select(changes, parts, graph, imap, now, users=None, since_map=None, part_users=None):
     """(set of parts to run, why) for `changes`; (None, why) when everything must run.
 
     `changes` is [(status, path, old_path or None)] with git's status letter (A, M, D, R...),
@@ -234,6 +281,8 @@ def select(changes, parts, graph, imap, now, users=None, since_map=None):
     also selects every part that ran a module importing it (`users`, {path: paths importing it}, read
     from the tree under test by importers()), when that importer changed since the map, so a call
     added after the map is followed; when `since_map` is not known, every importer counts.
+    `part_users` ({module path: parts importing it}, part_importers()) is used for the files the map says
+    a module reads at import.
     """
     if not changes:
         return None, "no changed file was listed"
@@ -242,7 +291,7 @@ def select(changes, parts, graph, imap, now, users=None, since_map=None):
         return None, why
     keep, edited = _always(parts, imap, since_map), set()
     for path, gone in _touched(changes):
-        part, hit, why = _path_parts(path, gone, parts, imap, users or {}, since_map)
+        part, hit, why = _path_parts(path, gone, parts, imap, users or {}, since_map, part_users)
         if why:
             return None, why
         (edited if part else keep).update(hit)
@@ -255,12 +304,24 @@ def build_map(records, made, commit):
     out = {"version": VERSION, "made": made, "commit": commit, "run": {}, "read": {}, "listed": {}}
     for rec in records:
         for part, kinds in rec.items():
+            if part == LOADS_KEY:
+                continue
             for kind in ("run", "read", "listed"):
                 for path in kinds.get(kind, ()):
                     out[kind].setdefault(path, set()).add(part)
     for kind in ("run", "read", "listed"):
         out[kind] = {p: sorted(s, key=lambda q: int(q[4:])) for p, s in sorted(out[kind].items())}
+    out["loads"] = _merged_loads(records)
     return out
+
+
+def _merged_loads(records):
+    """{file: sorted modules} from every record's import-time loads."""
+    loads = {}
+    for rec in records:
+        for path, mods in (rec.get(LOADS_KEY) or {}).items():
+            loads.setdefault(path, set()).update(mods)
+    return {p: sorted(m) for p, m in sorted(loads.items())}
 
 
 def git_changes(root, base):
@@ -322,7 +383,8 @@ def from_env(environ, parts, graph, root, now=None):
         changes = git_changes(root, base)
     except (OSError, ValueError, subprocess.CalledProcessError) as e:
         return None, "auto: %s: %s" % (type(e).__name__, str(e)[:200])
-    return select(changes, parts, graph, imap, now, importers(root), changed_since(root, imap.get("commit"), base))
+    return select(changes, parts, graph, imap, now, importers(root), changed_since(root, imap.get("commit"), base),
+                  part_importers(root))
 
 
 def _closure_of(seeds, graph):
@@ -356,6 +418,7 @@ class Recorder:
         self.path = environ.get("UNIT_IMPACT_RECORD") or None
         self.part = None
         self.data = {}
+        self.loads = {}
         if not self.path:
             return
         mon = getattr(sys, "monitoring", None)
@@ -389,12 +452,26 @@ class Recorder:
         self._add("run", code.co_filename)
         return self._mon.DISABLE
 
+    def _loaded(self, path):
+        """Note `path` when the innermost module-level frame reading it is a module of the code being imported."""
+        rel = self._rel(path)
+        if rel is None or rel.endswith((".py", ".pyc")):
+            return
+        frame = sys._getframe(2)
+        while frame is not None and frame.f_code.co_name != "<module>":
+            frame = frame.f_back
+        mod = self._rel(frame.f_code.co_filename) if frame is not None else None
+        if mod and mod.endswith(".py") and not mod.startswith(_SKIP):
+            self.loads.setdefault(rel, set()).add(mod)
+
     def _audit(self, event, args):
+        if event == "open" and isinstance(args[0], (str, bytes)):
+            self._loaded(args[0])
+            self._add("read", args[0])
+            return
         if self.part is None:
             return
-        if event == "open" and isinstance(args[0], (str, bytes)):
-            self._add("read", args[0])
-        elif event in ("os.listdir", "os.scandir") and isinstance(args[0], (str, bytes)):
+        if event in ("os.listdir", "os.scandir") and isinstance(args[0], (str, bytes)):
             self._add("listed", args[0])
         elif event == "glob.glob" and isinstance(args[0], str):
             self._add("listed", os.path.dirname(args[0].split("*", 1)[0]) or ".")
@@ -427,10 +504,12 @@ class Recorder:
         self.part = None
 
     def save(self):
-        """Write this run's record: {part: {"run": [...], "read": [...], "listed": [...]}}."""
+        """Write this run's record: {part: {"run": [...], "read": [...], "listed": [...]}, "@loads": {...}}."""
         if self.path:
+            rec = {p: {k: sorted(v) for k, v in kinds.items()} for p, kinds in self.data.items()}
+            rec[LOADS_KEY] = {f: sorted(m) for f, m in self.loads.items()}
             with open(self.path, "w", encoding="utf-8") as fh:
-                json.dump({p: {k: sorted(v) for k, v in kinds.items()} for p, kinds in self.data.items()}, fh)
+                json.dump(rec, fh)
 
 
 def main(argv):
