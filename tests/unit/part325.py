@@ -261,6 +261,8 @@ with open(os.path.join(root, "pkg", "mod.py"), "w") as fh:
     fh.write("def f():\n    return 7\n")
 with open(os.path.join(root, "data.txt"), "w") as fh:
     fh.write("x")
+with open(os.path.join(root, "pkg", "loader.py"), "w") as fh:
+    fh.write("import os\nDATA = open(os.path.join(os.path.dirname(__file__), '..', 'data.txt')).read()\n")
 sys.path.insert(0, os.path.join(root, "pkg"))
 out = os.path.join(root, "rec.json")
 try:
@@ -270,7 +272,7 @@ except SystemExit as e:
     raise SystemExit(0)
 import mod
 open(os.path.join(root, "data.txt")).read()   # outside any part: not recorded
-rec.start("partA"); mod.f(); open(os.path.join(root, "data.txt")).read(); rec.stop()
+rec.start("partA"); mod.f(); open(os.path.join(root, "data.txt")).read(); import loader; rec.stop()
 rec.start("partB"); mod.f(); os.listdir(os.path.join(root, "pkg")); open("/etc/hostname" if os.path.exists("/etc/hostname") else __file__); rec.stop()
 rec.save()
 print(json.dumps(json.load(open(out))))
@@ -281,19 +283,55 @@ if _sys325.version_info >= (3, 12):
         _rec325 = _json325.loads(_rec_out325.strip().splitlines()[-1])
     except (ValueError, IndexError):
         _rec325 = {}
-    _ok325 = (_rec325.get("partA") == {"run": ["pkg/mod.py"], "read": ["data.txt"], "listed": []}
+    _pa325 = _rec325.get("partA") or {}
+    _ok325 = (_pa325.get("run") == ["pkg/loader.py", "pkg/mod.py"] and _pa325.get("listed") == []
+              and [r for r in _pa325.get("read", ()) if not r.startswith("pkg/")] == ["data.txt"]
+              and _rec325.get(_im325.LOADS_KEY) == {"data.txt": ["pkg/loader.py"]}
               and _rec325.get("partB") == {"run": ["pkg/mod.py"], "read": [], "listed": ["pkg"]})
 else:
     _ok325 = "REFUSED" in _rec_out325 and "3.12" in _rec_out325
 check("recorder: each part's own record holds what it ran (a function already called by an earlier part too), "
-      "read and listed inside the checkout, and nothing outside a part or the tree (before 3.12 it refuses to start)",
+      "read and listed inside the checkout, and nothing outside a part or the tree; a file a module of the code reads "
+      "while it is imported is kept apart as a load of that module, and a script's own read is not "
+      "(before 3.12 it refuses to start)",
       _rc325 == 0 and _ok325, _rec_out325[-600:])
 
-_built325 = _im325.build_map([{"part2": {"run": ["a.py"], "read": [], "listed": []}},
-                              {"part10": {"run": ["a.py"], "read": ["b"], "listed": ["d"]}}], "2026-11-28T00:00:00+00:00", "c")
-eq("impact map: the shards' records merge into {path: parts}, the parts in _PARTS order",
-   (_built325["run"], _built325["read"], _built325["listed"], _built325["version"]),
-   ({"a.py": ["part2", "part10"]}, {"b": ["part10"]}, {"d": ["part10"]}, _im325.VERSION))
+_built325 = _im325.build_map([{"part2": {"run": ["a.py"], "read": [], "listed": []}, "@loads": {"c.json": ["m.py"]}},
+                              {"part10": {"run": ["a.py"], "read": ["b"], "listed": ["d"]}, "@loads": {"c.json": ["n.py"]}}],
+                             "2026-11-28T00:00:00+00:00", "c")
+eq("impact map: the shards' records merge into {path: parts}, the parts in _PARTS order, and their import-time loads "
+   "into {file: modules}",
+   (_built325["run"], _built325["read"], _built325["listed"], _built325["loads"], _built325["version"]),
+   ({"a.py": ["part2", "part10"]}, {"b": ["part10"]}, {"d": ["part10"]}, {"c.json": ["m.py", "n.py"]}, _im325.VERSION))
+
+# A data file a module reads once, at import (catalog.json, read by services/addons_catalog.py), is never opened
+# by the parts that use the module later, so the map alone missed them: #634's B3 digest left out part280, which
+# reads the pins through services/addons.py. Such a file selects the parts that ran or import the loading module
+# or a module importing it directly; with the parts' imports unknown, everything runs.
+_LD325 = "panel/addon_images/catalog.json"
+_ldmap325 = _map325(loads={_LD325: ["panel/services/addons_catalog.py"]},
+                    run={"panel/ops/backup.py": [_A325], "panel/services/addons.py": [_B325]})
+_ldsel325 = _im325.select([("M", _LD325, None)], _PARTS325, _GRAPH325, _ldmap325, _NOW325,
+                          {"panel/services/addons_catalog.py": {"panel/services/addons.py"}}, set(), {})
+_ldsel325b = _im325.select([("M", _LD325, None)], _PARTS325, _GRAPH325, _ldmap325, _NOW325,
+                           {"panel/services/addons_catalog.py": {"panel/services/addons.py"}}, set(),
+                           {"panel/services/addons.py": {"part280"}})
+_ldnone325 = _im325.select([("M", _LD325, None)], _PARTS325, _GRAPH325, _ldmap325, _NOW325, {}, set(), None)
+check("select: a file a module reads at import selects the parts that ran a module importing the loader, and the "
+      "parts whose own file imports it; with the parts' imports unknown, everything runs, saying why",
+      _ldsel325[0] is not None and _B325 in _ldsel325[0] and _ldsel325b[0] is not None
+      and {"part280", _B325} <= _ldsel325b[0] and _ldnone325[0] is None and "imported" in _ldnone325[1],
+      repr((_ldsel325, _ldsel325b, _ldnone325[1]))[:600])
+_pi325 = _im325.part_importers(_root)
+check("part_importers: read from the parts' own source (part280 imports services/addons.py; part325 imports "
+      "no module of the code under tests/)",
+      "part280" in _pi325.get("panel/services/addons.py", ())
+      and not any(p.startswith("tests/") for p in _pi325), repr(sorted(_pi325)[:5]))
+with open(os.path.join(_root, ".github", "scripts", "unit_select.py"), encoding="utf-8") as _fh325:
+    _usrc325 = _fh325.read()
+check("unit_select and the runner's UNIT_SELECT=auto both hand select() the parts' imports (part_importers)",
+      "impact.part_importers(root))" in _usrc325 and "\n                  part_importers(root))" in open(_im325.__file__, encoding="utf-8").read(),
+      "")
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
 # 3. CI: who selects, and what main reads

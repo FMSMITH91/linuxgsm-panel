@@ -192,7 +192,7 @@ def decide(event, repo, pr, head_sha, root=_ROOT, now=None):
     parts = unit_parts(root)
     now = now or datetime.datetime.now(datetime.timezone.utc)
     return impact.select(rows, parts, shard.import_graph(parts, root), imap, now, impact.importers(root),
-                         since_map(slug, imap.get("commit"), base))
+                         since_map(slug, imap.get("commit"), base), impact.part_importers(root))
 
 
 def main(argv=None):

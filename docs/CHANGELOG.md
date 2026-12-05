@@ -10,6 +10,14 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.5] — 2026-12-05
+
+### Security
+
+- **B3 is rebuilt on Python's latest 3.15 image.** The B3 add-on's base image moves to the newest build of the
+  official Python 3.15 image, with its latest operating-system updates. Panels running B3 offer an Update on
+  its card; its data, settings and database stay.
+
 ## [2026.12.3] — 2026-12-03
 
 ### Security

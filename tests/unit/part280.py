@@ -39,7 +39,7 @@ _atexit280.register(_shutil280.rmtree, _TMP280, True)
 _root280 = os.path.join(os.path.dirname(_ad280.__file__), "..", "..")
 # The pins, as literals: a check reading the constant it tests would move with it.
 _COMMIT280 = "7c3bbe8c2fc3e9e75673ceb58c98e54cfc48170f"
-_BASE280 = "docker.io/library/python@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928"
+_BASE280 = "docker.io/library/python@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
 _OLD280 = "7da5ac8685c34665cb10670810656a3bf99fcf91"
 
 
