@@ -1,7 +1,7 @@
 {
   "addons": {
     "b3": {
-      "base": "docker.io/library/python@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928",
+      "base": "docker.io/library/python@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
       "commit": "7c3bbe8c2fc3e9e75673ceb58c98e54cfc48170f",
       "tag": "v2.0.2"
     },
@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-02T14:32:38Z",
-  "issued": "2026-12-03T14:32:38Z",
+  "expires": "2027-01-04T05:34:25Z",
+  "issued": "2026-12-05T05:34:25Z",
   "schema": 1,
-  "seq": 7,
+  "seq": 8,
   "sites": {
     "caddy": {
       "assets": {
