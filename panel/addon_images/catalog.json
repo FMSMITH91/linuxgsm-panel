@@ -1,7 +1,7 @@
 {
   "addons": {
     "b3": {
-      "base": "docker.io/library/python@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928",
+      "base": "docker.io/library/python@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
       "commit": "7c3bbe8c2fc3e9e75673ceb58c98e54cfc48170f",
       "tag": "v2.0.2"
     },
