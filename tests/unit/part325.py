@@ -284,7 +284,9 @@ if _sys325.version_info >= (3, 12):
     except (ValueError, IndexError):
         _rec325 = {}
     _pa325 = _rec325.get("partA") or {}
-    _ok325 = (_pa325.get("run") == ["pkg/loader.py", "pkg/mod.py"] and _pa325.get("listed") == []
+    # Importing pkg/loader.py inside partA reads its source and cache, and on some versions lists pkg/ to
+    # write the cache: only what the part itself reads outside pkg/ is pinned.
+    _ok325 = (_pa325.get("run") == ["pkg/loader.py", "pkg/mod.py"] and set(_pa325.get("listed", ())) <= {"pkg"}
               and [r for r in _pa325.get("read", ()) if not r.startswith("pkg/")] == ["data.txt"]
               and _rec325.get(_im325.LOADS_KEY) == {"data.txt": ["pkg/loader.py"]}
               and _rec325.get("partB") == {"run": ["pkg/mod.py"], "read": [], "listed": ["pkg"]})
