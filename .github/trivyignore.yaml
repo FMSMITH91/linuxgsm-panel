@@ -41,11 +41,19 @@ vulnerabilities:
     statement: "BlueMap image: needs another local user on a shared /tmp; the container's /tmp is private"
     expired_at: 2026-12-21
   # npm's bundled tar in the websites' Node.js images (node@22, node@24, node@26), TEMPORARY. npm 11.21.3 and
-  # 12.2.3 (the newest releases) bundle tar ^7.5.22, and these advisories (2026-12-01/02) are fixed only in tar 8.x,
-  # a rewrite npm/cli has not adopted; tar 7.5.24, which the image build swaps in, fixes CVE-2026-140242 only. npm
-  # extracts the packages an app's `npm ci` installs, which its lockfile pins by sha512 from registry.npmjs.org.
-  # Re-check npm's releases daily and remove these entries (and the build's tar swap) when npm ships tar 8. Each
-  # is scoped to npm's own copy of tar. Listed in docs/websites-runtime.md (Known accepted findings).
+  # 12.2.3 (the newest releases) bundle tar ^7.5.22, and these advisories (2026-12-01/02, and CVE-2026-140229
+  # of 2026-12-05) are fixed only in tar 8.x, a rewrite npm/cli has not adopted; tar 7.5.24, which the image
+  # build swaps in, fixes CVE-2026-140242 only. npm extracts the packages an app's `npm ci` installs, which its
+  # lockfile pins by sha512 from registry.npmjs.org. Re-check npm's releases daily and remove these entries
+  # (and the build's tar swap) when npm ships tar 8. Each is scoped to npm's own copy of tar. Listed in
+  # docs/websites-runtime.md (Known accepted findings).
+  - id: CVE-2026-140229
+    purls:
+      - "pkg:npm/tar"
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
+    expired_at: 2026-12-17
   - id: CVE-2026-140230
     purls:
       - "pkg:npm/tar"
