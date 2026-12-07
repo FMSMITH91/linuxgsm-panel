@@ -14,10 +14,10 @@ dated section below lists what that day's releases changed, newest first; the nu
 
 ### Security
 
-- **WordPress sites on PHP 8.3 and 8.4 get WordPress's latest images.** WordPress sites that run PHP 8.3 or
-  8.4 move to the newest builds of the official WordPress 7.1.5 images, with their latest operating-system and
-  PHP updates. Those sites offer an Update on their Overview and on the Updates page; their files, database
-  and settings stay.
+- **WordPress sites get WordPress's latest images.** WordPress sites on PHP 8.3, 8.4 and 8.5 move to the
+  newest builds of the official WordPress 7.1.5 images, with their latest operating-system and PHP updates.
+  Those sites offer an Update on their Overview and on the Updates page; their files, database and settings
+  stay.
 
 ## [2026.12.5] — 2026-12-05
 

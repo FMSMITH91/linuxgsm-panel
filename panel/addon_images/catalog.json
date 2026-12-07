@@ -671,7 +671,7 @@
           "image": "docker.io/library/wordpress@sha256:7aa67f566e296026d1c318fd052d8d32dca54382cf834a8083c147a5ecc53f23"
         },
         "8.5": {
-          "image": "docker.io/library/wordpress@sha256:05feeed1131c96103154f7a7a405a983a5b65a197b812f68cade590d3189d1de"
+          "image": "docker.io/library/wordpress@sha256:d06359ad3dd77b89e3f49f4ab633222b5367a81d63d4bdf02013b94442147674"
         }
       },
       "version": "7.1.5"
