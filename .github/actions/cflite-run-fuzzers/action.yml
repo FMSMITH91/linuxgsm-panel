@@ -79,7 +79,7 @@ inputs:
     default: false
 runs:
   using: 'docker'
-  image: 'docker://gcr.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers:ubuntu-24-04-v1@sha256:d25ca5532acc7b43f53357e3886d0e6d3654670dfe4b1b629be9c10acd2ef830'
+  image: 'docker://gcr.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers:ubuntu-24-04-v1@sha256:729cd282b38b0d4256f123996dad248fd99b26f1d7ca25482c34908e608b2ea1'
   env:
     FUZZ_SECONDS: ${{ inputs.fuzz-seconds }}
     MODE: ${{ inputs.mode }}
