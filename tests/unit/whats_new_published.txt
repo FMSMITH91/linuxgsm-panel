@@ -1039,3 +1039,4 @@ f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 908b0f6f The player-query tool's XML parser gets a security fix.
 9fd281b5 Website images get Alpine's latest security fixes.
 2b0e472d B3 is rebuilt on Python's latest 3.15 image.
+e156fa57 WordPress sites on PHP 8.3 get WordPress's latest image.

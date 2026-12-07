@@ -665,7 +665,7 @@
     "wordpress": {
       "php": {
         "8.3": {
-          "image": "docker.io/library/wordpress@sha256:9b46af6a41fd0dcb2e5cf85033a6350d05010356847ede1cfcac5cf94292eb26"
+          "image": "docker.io/library/wordpress@sha256:5514072bf6fadd563e98959724880fbc0afb99455a8644e878d373aabf7706d5"
         },
         "8.4": {
           "image": "docker.io/library/wordpress@sha256:98a3fba3639b89fe1ade0cf6d37e61bc8934de872cf26d9dc5286962b554e3d1"
