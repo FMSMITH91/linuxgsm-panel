@@ -10,8 +10,3 @@
 id = "GHSA-c6wh-w8c3-cv3g"
 ignoreUntil = 2027-01-05
 reason = "CI-only (Lighthouse). glob 7.2.3 comes via rimraf 3 from chrome-launcher 0.13.4 (@lhci/cli 0.16.1, the newest). rimraf 3 never passes ignore patterns, the advisory's only path; glob 7.x has no fix and rimraf 4+ breaks chrome-launcher. Dependabot alert 102 is dismissed on the same grounds. Recheck on a new @lhci/cli."
-
-[[IgnoredVulns]]
-id = "GHSA-3924-r96c-gp9w"
-ignoreUntil = 2026-12-08
-reason = "CI-only (Lighthouse), low severity. The fix, minimatch 11.0.10 (published 2026-11-30), is inside the project's 7-day release cool-down until 2026-12-07; the lockfile moves to it then and this entry goes."
