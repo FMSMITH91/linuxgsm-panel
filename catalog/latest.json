@@ -9,15 +9,15 @@
       "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:ce950e1cfe7cbeacf4c04cb66420db4116da2c0a19fa42a9e88c3323e168aad7"
     },
     "iw4madmin": {
-      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5",
+      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7",
       "sha256": "5c00c45297e3ee80cbc3d042561253a4673319ff3c5e641ab89aae6a1977fe1e",
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-06T04:27:40Z",
-  "issued": "2026-12-07T04:27:40Z",
+  "expires": "2027-01-08T17:13:05Z",
+  "issued": "2026-12-09T17:13:05Z",
   "schema": 1,
-  "seq": 9,
+  "seq": 10,
   "sites": {
     "caddy": {
       "assets": {
