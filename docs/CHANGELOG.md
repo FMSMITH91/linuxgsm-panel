@@ -10,6 +10,14 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.9] — 2026-12-09
+
+### Security
+
+- **IW4MAdmin moves to Microsoft's newest .NET 10 image.** IW4MAdmin is rebuilt on the latest build of
+  Microsoft's ASP.NET Core 10 image, with the operating-system updates Microsoft added to it. Panels running
+  IW4MAdmin offer an Update on its card.
+
 ## [2026.12.7] — 2026-12-07
 
 ### Security

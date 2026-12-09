@@ -1040,3 +1040,4 @@ f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 9fd281b5 Website images get Alpine's latest security fixes.
 2b0e472d B3 is rebuilt on Python's latest 3.15 image.
 7936b782 WordPress sites get WordPress's latest images.
+72306c92 IW4MAdmin moves to Microsoft's newest .NET 10 image.
