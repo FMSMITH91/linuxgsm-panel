@@ -12,6 +12,19 @@ vulnerabilities:
       - "pkg:deb/debian/zlib1g"
     statement: "B3 base image (python:3.15-slim): gz* API only, which Python's zlib and gzip never call"
     expired_at: 2026-12-21
+  # glibc's OUTPUT_CHARSET (CVE-2026-136270, published 2026-12-08), in the two Ubuntu-based add-on images:
+  # BlueMap's pinned image (22.04) and IW4MAdmin's base, Microsoft's ASP.NET Core 10 image (24.04). Ubuntu's
+  # fixed glibc (2.35-0ubuntu3.19, 2.39-0ubuntu8.13) is not in either upstream image yet; Renovate proposes
+  # their new digests when they are rebuilt. Not reachable as deployed: the flaw needs a setuid program run
+  # with a crafted environment, and every add-on container runs with NoNewPrivileges=true and every
+  # capability dropped (panel/services/addons.py), so a setuid bit never raises privileges.
+  - id: CVE-2026-136270
+    purls:
+      - "pkg:deb/ubuntu/libc-bin"
+      - "pkg:deb/ubuntu/libc6"
+      - "pkg:deb/ubuntu/locales"
+    statement: "BlueMap and IW4MAdmin images: needs setuid; add-on containers run with NoNewPrivileges"
+    expired_at: 2026-12-16
   # BlueMap's pinned image (Ubuntu 22.04). Upstream rebuilt its v5 tag on 2026-11-21 with these OS
   # packages refreshed, and Renovate proposes that digest daily. Not reachable as deployed: apt never
   # runs in the container; the JVM does its own TLS and the container reaches nothing outside
@@ -40,13 +53,28 @@ vulnerabilities:
       - "pkg:maven/at.yawk.lz4/lz4-java"
     statement: "BlueMap image: needs another local user on a shared /tmp; the container's /tmp is private"
     expired_at: 2026-12-21
-  # npm's bundled tar in the websites' Node.js images (node@22, node@24, node@26), TEMPORARY. npm 11.21.3 and
-  # 12.2.3 (the newest releases) bundle tar ^7.5.22, and these advisories (2026-12-01/02, and CVE-2026-140229
-  # of 2026-12-05) are fixed only in tar 8.x, a rewrite npm/cli has not adopted; tar 7.5.24, which the image
-  # build swaps in, fixes CVE-2026-140242 only. npm extracts the packages an app's `npm ci` installs, which its
-  # lockfile pins by sha512 from registry.npmjs.org. Re-check npm's releases daily and remove these entries
-  # (and the build's tar swap) when npm ships tar 8. Each is scoped to npm's own copy of tar. Listed in
-  # docs/websites-runtime.md (Known accepted findings).
+  # npm's bundled tar in the websites' Node.js images (node@22, node@24, node@26), TEMPORARY. npm 11.21.3
+  # and 12.2.3 (the newest releases) bundle tar ^7.5.22, and these advisories (2026-12-01/02,
+  # CVE-2026-140229 of 2026-12-05, CVE-2026-140118/140119 of 2026-12-07) are fixed only in tar 8.x, a
+  # rewrite npm/cli has not adopted; tar 7.5.24, which the image build swaps in, fixes CVE-2026-140242 only.
+  # npm extracts the packages an app's `npm ci` installs, which its lockfile pins by sha512 from
+  # registry.npmjs.org. Re-check npm's releases daily and remove these entries (and the build's tar swap)
+  # when npm ships tar 8. Each is scoped to npm's own copy of tar. Listed in docs/websites-runtime.md (Known
+  # accepted findings).
+  - id: CVE-2026-140118
+    purls:
+      - "pkg:npm/tar"
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
+    expired_at: 2026-12-17
+  - id: CVE-2026-140119
+    purls:
+      - "pkg:npm/tar"
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
+    expired_at: 2026-12-17
   - id: CVE-2026-140229
     purls:
       - "pkg:npm/tar"
