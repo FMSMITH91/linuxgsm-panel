@@ -497,7 +497,7 @@ def _s314_script_text():
          r["drupal"]["steps"][1]["strip"], r["smf"]["steps"][1]["strip"]],
         [ln[:ln.index(":")] for ln in (body or "").splitlines() if ln.startswith("- ")],
         "https://www.drupal.org/project/drupal/releases/11.4.15" in (body or ""),
-        ["An existing site is not changed" in (body or ""), "Approve workflows to run" in (body or "")]),
+        ["An existing site is not changed" in (body or ""), "Open the pull request from the branch" in (body or "")]),
        ([True, "drupal-11.4.15", "SMF-2.1.9"],
         ["- **Drupal** 11.4.14 -> 11.4.15", "- **MyBB** 1.8.41 -> 1.8.42", "- **phpBB** 3.3.19 -> 3.3.20",
          "- **SMF** 2.1.8 -> 2.1.9", "- **WordPress** 7.1.5 -> 7.1.6"], True, [True, True]))
@@ -632,13 +632,13 @@ def _s314_workflow():
     mode, hosts = _egress223(job)
     on = code[code.find("\non:"):code.find("\nconcurrency:")]
     eq("site app versions (workflow): daily and on demand only, no top-level grant, the job token may write contents "
-       "and pull requests and nothing else, Harden-Runner first in block mode with exactly the script's hosts, a "
+       "and issues and nothing else, Harden-Runner first in block mode with exactly the script's hosts, a "
        "checkout that keeps no credentials, and no secret but the job token",
        (_re314.findall(r"^  ([a-z_]+):", on, _re314.M), "permissions: {}" in code,
         _re314.findall(r"^      ([a-z-]+): write", job, _re314.M), _name29(steps[0]), mode,
         sorted(hosts), "persist-credentials: false" in steps[1],
         sorted(set(_re314.findall(r"secrets\.[A-Za-z0-9_]+", code)))),
-       (["schedule", "workflow_dispatch"], True, ["contents", "pull-requests"], "Harden Runner", "block",
+       (["schedule", "workflow_dispatch"], True, ["contents", "issues"], "Harden Runner", "block",
         sorted(h + ":443" for h in _SAV314.HOSTS), True, []))
 
 
@@ -650,18 +650,20 @@ def _step_has314(steps, name, *needles):
 
 def _s314_workflow_steps():
     steps = _steps29(_job29(_wf29("site-app-versions.yml"), "versions"))
-    pr = [s for s in steps if _name29(s) == "Open a pull request with the new releases"] + [""]
-    eq("site app versions (workflow): the check step runs the script isolated into the step's outputs, a pull request "
-       "is opened only when the catalog changed and no other from this workflow is open, with the script's text, and "
+    pr = [s for s in steps if _name29(s) == "Push a branch and open an issue with the new releases"] + [""]
+    eq("site app versions (workflow): the check step runs the script isolated into the step's outputs, a branch and an "
+       "issue are made only when the catalog changed and this workflow's issue is not open, with the script's text "
+       "and no pull request (Actions may not open one), and "
        "a refused release fails the run",
        (_step_has314(steps, "Find, download and check the newest releases",
                      'python3 -I .github/scripts/site_app_versions.py check site-app-versions.md >> "$GITHUB_OUTPUT"'),
-        _step_has314(steps, "Open a pull request with the new releases", "if: steps.check.outputs.changed == 'true'",
-                     'startswith("site-app-versions/")', '--body-file site-app-versions.md'),
-        pr[0].count("exit 0"),
+        _step_has314(steps, "Push a branch and open an issue with the new releases",
+                     "if: steps.check.outputs.changed == 'true'", "select(.title == env.TITLE)",
+                     "gh issue create", "--body-file site-app-versions.md"),
+        (pr[0].count("exit 0"), "gh pr " in pr[0]),
         _step_has314(steps, "Fail when a release source or archive was refused", "if: steps.check.outputs.refused != ''",
                      "exit 1")),
-       (True, True, 1, True))
+       (True, True, (1, False), True))
 
 
 def _s314_gate():
@@ -672,10 +674,9 @@ def _s314_gate():
        "changes the catalog",
        ("github-actions | Add-on images (Trivy, hadolint)" in required.splitlines(), "    name: Add-on images (Trivy, hadolint)"
         in scan, "              'panel/addon_images/**'" in scan), (True, True, True))
-    cf = [s for s in _steps29(_job29(_wf29("cdn-ranges.yml"), "ranges")) if "gh pr create" in s]
-    eq("CDN ranges (workflow): its pull request says to approve the checks GitHub holds for a pull request a "
-       "workflow's own token opened, before merging",
-       [("press Approve workflows to run in the merge box to run the required checks before merging" in s) for s in cf],
+    cf = [s for s in _steps29(_job29(_wf29("cdn-ranges.yml"), "ranges")) if "gh issue create" in s]
+    eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it",
+       [("Branch: " in s and "Open the pull request from it" in s and "/compare/main..." in s) for s in cf],
        [True])
 
 

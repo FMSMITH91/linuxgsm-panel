@@ -10,6 +10,13 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.10] — 2026-12-10
+
+### Security
+
+- **BlueMap moves to its newest image.** BlueMap's image is the latest build of its version 5 release, rebuilt
+  by its developers with Ubuntu's newest security updates. Panels running BlueMap offer an Update on its card.
+
 ## [2026.12.9] — 2026-12-09
 
 ### Security

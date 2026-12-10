@@ -5,20 +5,19 @@ name: Site app versions
 # .github/scripts/site_app_versions.py finds each app's newest stable release on the branch its recipe
 # supports, from the project's own release source; downloads the official archive over https; checks it
 # against the checksum the publisher publishes (where there is one: each app's source is named in the
-# script); and, when a release is newer and passed, this opens ONE pull request with the new version, url
-# and sha256 (one branch per run; the commit is made through GitHub's API, so GitHub signs it). WordPress's
-# code comes from the official WordPress image, so its version moves with that image's digests. Nothing
-# merges by itself: a person reviews the pull request, the required checks scan it, and the release reaches
-# panels with the next signed catalog. An existing site is never changed by it.
+# script); and, when a release is newer and passed, this pushes ONE branch with the new version, url and
+# sha256 (the commit is made through GitHub's API, so GitHub signs it) and opens ONE issue that names it.
+# WordPress's code comes from the official WordPress image, so its version moves with that image's digests.
 #
-# GitHub holds the checks of a pull request the job's own token opened until someone with write access
-# approves them (its rule against workflows triggering workflows), so the body says to press "Approve
-# workflows to run" in the merge box first. While another pull request from this workflow is open, no
-# second one is opened.
+# It opens no pull request: the repository does not let GitHub Actions create or approve pull requests
+# (Settings > Actions > General, kept off so no workflow can put up or approve its own change: OWASP Top 10
+# CI/CD Security Risks, CICD-SEC-1). A person opens the pull request from the branch, the required checks
+# run as theirs and scan it, they review and merge it, and the release reaches panels with the next signed
+# catalog. While this workflow's issue is open, no second branch or issue is made.
 #
-# Egress is blocked except the release sources, the archives' hosts and GitHub's API (OWASP Top 10 CI/CD
-# Security Risks, CICD-SEC-3 and CICD-SEC-7); the job's token may write contents and pull requests only
-# (CICD-SEC-5), and no other secret is used (CICD-SEC-6).
+# Egress is blocked except the release sources, the archives' hosts and GitHub's API (CICD-SEC-3 and
+# CICD-SEC-7); the job's token may write contents and issues only (CICD-SEC-5), and no other secret is used
+# (CICD-SEC-6).
 on:
   schedule:
     - cron: "17 6 * * *"   # daily 06:17 UTC
@@ -37,7 +36,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write        # a branch and its one commit, through the API
-      pull-requests: write   # the pull request
+      issues: write          # the issue that names the branch
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -64,17 +63,18 @@ jobs:
       - name: Find, download and check the newest releases
         id: check
         run: python3 -I .github/scripts/site_app_versions.py check site-app-versions.md >> "$GITHUB_OUTPUT"
-      - name: Open a pull request with the new releases
+      - name: Push a branch and open an issue with the new releases
         if: steps.check.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TITLE: "Catalog: new app releases for website installs"
         run: |
           set -euo pipefail
-          open="$(gh pr list --repo "${REPO}" --state open --limit 100 --json headRefName \
-            --jq '[.[] | select(.headRefName | startswith("site-app-versions/"))] | length')"
+          open="$(gh issue list --repo "${REPO}" --state open --limit 100 --json title \
+            --jq '[.[] | select(.title == env.TITLE)] | length')"
           if [ "${open}" != "0" ]; then
-            echo "::notice::A pull request from this workflow is still open; no second one is opened."
+            echo "::notice::This workflow's issue is still open; no second branch or issue is made."
             exit 0
           fi
           branch="site-app-versions/$(date -u +%Y-%m-%d-%H%M%S)"
@@ -83,11 +83,11 @@ jobs:
           gh api "repos/${REPO}/git/refs" -f ref="refs/heads/${branch}" -f sha="${base}" >/dev/null
           blob="$(gh api "repos/${REPO}/contents/${path}?ref=${branch}" --jq .sha)"
           gh api -X PUT "repos/${REPO}/contents/${path}" -f branch="${branch}" -f sha="${blob}" \
-            -f message="Catalog: new app releases for website installs" \
+            -f message="${TITLE}" \
             -f content="$(base64 -w0 "${path}")" >/dev/null
-          gh pr create --repo "${REPO}" --base main --head "${branch}" \
-            --title "Catalog: new app releases for website installs" \
-            --body-file site-app-versions.md
+          printf '\nBranch: %s. Open the pull request from it: https://github.com/%s/compare/main...%s\n' \
+            "${branch}" "${REPO}" "${branch}" >> site-app-versions.md
+          gh issue create --repo "${REPO}" --title "${TITLE}" --body-file site-app-versions.md
       - name: Fail when a release source or archive was refused
         if: steps.check.outputs.refused != ''
         env:
