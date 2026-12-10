@@ -143,13 +143,13 @@ installs without a panel update. This is how a new release gets there:
    publisher publishes: phpBB's `.sha256` file, the SHA-256 on Drupal's release page, the SHA-256 GitHub
    records for MyBB's release. SMF publishes none, so its archive's SHA-256 is recorded as downloaded.
    WordPress comes inside the official WordPress image, so its new version is that image's.
-2. When a release is newer, the job opens one pull request that changes the release's version, address and
-   SHA-256 in the catalog. The site images (PHP, Node.js, WordPress, the static sites' web server, the
-   object cache, the tunnel connector) and npm are kept current the same way, each within its supported
-   version line, by the project's dependency bot.
-3. A person with write access starts the pull request's checks (GitHub holds them for a pull request a job
-   opened), which build and scan the images and check the catalog, then reviews and merges it. The catalog
-   is then signed, and panels pick it up within a day.
+2. When a release is newer, the job pushes a branch that changes the release's version, address and
+   SHA-256 in the catalog, and opens an issue naming it. The site images (PHP, Node.js, WordPress, the
+   static sites' web server, the object cache, the tunnel connector) and npm are kept current the same way,
+   each within its supported version line, by the project's dependency bot.
+3. A person with write access opens the pull request from that branch (the project's jobs may not open or
+   approve pull requests themselves). Its checks build and scan the images and check the catalog, and the
+   person reviews and merges it. The catalog is then signed, and panels pick it up within a day.
 4. The next install uses the new release.
 
 **An existing site is not changed by any of this.** WordPress keeps itself up to date through WordPress's

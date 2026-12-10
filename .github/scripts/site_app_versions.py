@@ -23,7 +23,7 @@ sites_problems) before anything is written.
                                        to BODY (a path inside the folder it runs in: the workspace);
                                        print "changed=true|false" and "refused=<apps>"
 
-Run daily by .github/workflows/site-app-versions.yml, which opens one pull request when the catalog changed.
+Run daily by .github/workflows/site-app-versions.yml, which pushes a branch and opens an issue when the catalog changed.
 """
 import collections
 import hashlib
@@ -415,9 +415,8 @@ def pr_text(changes):
     head = ("New app releases for new website installs (sites.recipes in the add-on catalog), found and checked "
             "by .github/scripts/site_app_versions.py:")
     tail = ("An existing site is not changed: a new install uses these releases once panels have the next "
-            "signed catalog. GitHub holds the checks of a pull request a workflow's own token opened until "
-            "someone with write access approves them: press Approve workflows to run in the merge box to run "
-            "the required checks (the add-on image scan and the unit suite's catalog checks) before merging.")
+            "signed catalog. Open the pull request from the branch named below: its required checks (the add-on "
+            "image scan and the unit suite's catalog checks) run then, before it is reviewed and merged.")
     items = ["- **%s** %s -> %s: [release notes](%s). %s." % (names[app], old, new, note, HOW[app][:1].upper() + HOW[app][1:])
              for app, old, new, note in changes]
     return "\n".join([head, ""] + items + ["", tail]) + "\n"

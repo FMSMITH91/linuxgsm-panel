@@ -8,7 +8,7 @@ from the fixed URLs in PROVIDERS (https only, no redirect followed, size capped)
 list only when every entry is a canonical, public network (no host bits, no private, loopback,
 link-local or reserved range, a prefix no wider than /8 or /16) and both families are there. A CDN
 whose list is refused keeps the catalog's networks it had; the others are still updated. Run by
-.github/workflows/cdn-ranges.yml, which opens one pull request when the catalog changed.
+.github/workflows/cdn-ranges.yml, which pushes a branch and opens an issue when the catalog changed.
 
     cloudflare  https://www.cloudflare.com/ips-v4 and /ips-v6, a network per line
     fastly      https://api.fastly.com/public-ip-list, JSON {"addresses": [...], "ipv6_addresses": [...]}

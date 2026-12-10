@@ -287,8 +287,9 @@ websites:
 How the one-click app releases are pinned: a daily CI job (`.github/workflows/site-app-versions.yml`,
 running `.github/scripts/site_app_versions.py`) finds each app's newest stable release on the supported
 version line from the app's own release source, downloads the archive from the official host, checks it as
-below and that it still holds the folder the recipe unpacks, and opens a pull request with the new version,
-address and sha256. A release older than the pinned one is never proposed; an archive that fails a check
+below and that it still holds the folder the recipe unpacks, and pushes a branch with the new version,
+address and sha256 and opens an issue naming it; a person opens the pull request from that branch (GitHub
+Actions may not open or approve pull requests in this repository). A release older than the pinned one is never proposed; an archive that fails a check
 fails the job and is left out.
 
 - **phpBB**: phpBB's own update check (`version.phpbb.com`), the release archive and the `.sha256` file phpBB
@@ -314,7 +315,7 @@ within its major. WordPress's image tag carries WordPress's version, so the dail
 The CDN network lists used by the "restricted" exposure mode (Cloudflare's and Fastly's presets) are also
 part of the catalog. A daily CI job (`.github/workflows/cdn-ranges.yml`, `.github/scripts/cdn_ranges.py`)
 reads each CDN's official list from fixed https URLs (no redirect, size capped), checks every entry is a
-canonical public network, and opens one pull request when they change. Other CDNs are not presets: Amazon
+canonical public network, and pushes a branch and opens an issue when they change. Other CDNs are not presets: Amazon
 CloudFront's list is over the 200-network cap (each network is two firewall rules), Bunny's and Gcore's
 are single server addresses by the hundred that change often, and Sucuri and KeyCDN publish no official
 machine-readable list. Add their networks by hand, or as a list from an address.

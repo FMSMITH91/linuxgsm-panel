@@ -246,14 +246,16 @@ def _s1_workflow():
         text = fh.read()
     steps = text.split("\n      - ")
     check_step = next((s for s in steps if "id: check" in s), "")
-    pr_step = next((s for s in steps if "gh pr create" in s), "")
+    pr_step = next((s for s in steps if "gh issue create" in s), "")
     hosts = sorted(ln.strip() for ln in text.splitlines() if ln.strip().endswith(":443"))
     eq("CDN ranges (workflow): egress allows Fastly's list host beside Cloudflare's; the check step runs bash with "
-       "pipefail, so a refused list fails it through the tee; the pull request is still opened for the CDNs that "
-       "passed",
+       "pipefail, so a refused list fails it through the tee; the branch and issue are still made for the CDNs that "
+       "passed, and no pull request (Actions may not open one)",
        (hosts, "shell: bash" in check_step,
-        "cdn_ranges.py check" in check_step, "!cancelled()" in pr_step, "steps.check.outputs.changed == 'true'" in pr_step),
-       (["api.fastly.com:443", "api.github.com:443", "github.com:443", "www.cloudflare.com:443"], True, True, True, True))
+        "cdn_ranges.py check" in check_step, "!cancelled()" in pr_step, "steps.check.outputs.changed == 'true'" in pr_step,
+        "gh pr " in text),
+       (["api.fastly.com:443", "api.github.com:443", "github.com:443", "www.cloudflare.com:443"], True, True, True, True,
+        False))
 
 
 def _s1_render(st):
