@@ -6,7 +6,7 @@
       "tag": "v2.0.2"
     },
     "bluemap": {
-      "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:ce950e1cfe7cbeacf4c04cb66420db4116da2c0a19fa42a9e88c3323e168aad7"
+      "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:5826e8e0239d65fc02d3bc1312598cbf329452152b4f334b1296cb4e1637fae3"
     },
     "iw4madmin": {
       "base": "mcr.microsoft.com/dotnet/aspnet@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7",
