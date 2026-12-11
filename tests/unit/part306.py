@@ -576,6 +576,10 @@ def _f27_build_scan():
        "or later (Caddy 2.11.9 asks for v0.60.0, CVE-2026-78661 in the linked HTML parser) as a minimum through --with, "
        "never a --replace that would pin it and could take a later Caddy's newer x/net back down",
        (rc, bool(floor) and tuple(int(n) for n in floor.groups()) >= (0, 62, 0), "--replace" in stage), (0, True, False))
+    zfloor = _re306.search(r"--with github\.com/klauspost/compress@v([0-9]+)\.([0-9]+)\.([0-9]+) ", stage)
+    eq("F27d2 (website-proxy-install-cache, the Containerfile its build reads): github.com/klauspost/compress is raised "
+       "to v1.20.2 or later (Caddy 2.11.9 asks for v1.20.1, CVE-2026-116591 in its zstd decoder) through --with",
+       bool(zfloor) and tuple(int(n) for n in zfloor.groups()) >= (1, 20, 2), True)
     run = stage[stage.index("\nRUN "):]
     env = " ".join(ln for ln in stage.split("\n") if ln.startswith("ENV "))
     eq("F27e (website-proxy-install-cache, the Containerfile its build reads; the image scan's hadolint): the build "
