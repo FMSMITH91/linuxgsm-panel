@@ -215,7 +215,7 @@ def _s314_renovate_updates():
     base = _json314.loads(_TEXT314)
     bad, deps = [], _deps314(_site_mgrs314(), _TEXT314)
     for dep in deps:
-        new_value = "2026.12.0" if dep["depName"].endswith("/cloudflared") else "11.99.0" if dep["depName"] == "npm" \
+        new_value = "2099.12.0" if dep["depName"].endswith("/cloudflared") else "11.99.0" if dep["depName"] == "npm" \
             else dep["currentValue"]
         new_digest = "sha256:" + _hash314.sha256(dep["replaceString"].encode()).hexdigest() if dep["currentDigest"] else None
         doc = _json314.loads(_apply314(_TEXT314, dep, new_value, new_digest))

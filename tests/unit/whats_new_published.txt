@@ -1042,3 +1042,4 @@ f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 7936b782 WordPress sites get WordPress's latest images.
 72306c92 IW4MAdmin moves to Microsoft's newest .NET 10 image.
 6fb0baf8 BlueMap moves to its newest image.
+4861baf4 Cloudflare Tunnel uses cloudflared 2026.12.0.

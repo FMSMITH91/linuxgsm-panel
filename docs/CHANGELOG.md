@@ -10,6 +10,13 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.11] — 2026-12-11
+
+### Changed
+
+- **Cloudflare Tunnel uses cloudflared 2026.12.0.** Websites reached through a Cloudflare Tunnel run
+  Cloudflare's latest connector release, 2026.12.0, in place of 2026.11.2.
+
 ## [2026.12.10] — 2026-12-10
 
 ### Security
