@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-09T17:03:46Z",
-  "issued": "2026-12-10T17:03:46Z",
+  "expires": "2027-01-10T03:30:24Z",
+  "issued": "2026-12-11T03:30:24Z",
   "schema": 1,
-  "seq": 11,
+  "seq": 12,
   "sites": {
     "caddy": {
       "assets": {
@@ -661,8 +661,8 @@
     "tunnel": {
       "cloudflare": {
         "certs": "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
-        "image": "docker.io/cloudflare/cloudflared@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6",
-        "version": "2026.11.2"
+        "image": "docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254",
+        "version": "2026.12.0"
       }
     },
     "wordpress": {
