@@ -176,11 +176,23 @@ def _keep_operator_cert(existing, key_path):
     return False
 
 
+def _self_signed_current(existing):
+    """Whether a self-signed certificate already there is kept: 30 days or more left, and an ECDSA key of 384+ bits."""
+    import datetime as _dt
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = existing.public_key()
+    return (existing.not_valid_after_utc > aware_utcnow() + _dt.timedelta(days=30)
+            and isinstance(key, ec.EllipticCurvePublicKey) and key.curve.key_size >= 384)
+
+
 def _ensure_self_signed_cert(cert_path, key_path, hostname):
-    """Create a self-signed ECDSA P-256 cert/key (397 days) unless a current one is already present.
+    """Create a self-signed ECDSA P-384 cert/key (397 days) unless a current one is already present.
 
     A new pair is made when either file is missing, the cert has (nearly) expired, or its key is
-    not an elliptic-curve key (an RSA-2048 / 10-year certificate from before is replaced once). Used
+    not an elliptic-curve key of at least 384 bits (an RSA-2048 / 10-year certificate, or a P-256 one,
+    from before is replaced once). P-384: OWASP's Transport Layer Security Cheat Sheet ("Use Strong
+    Keys and Protect Them") says to replace P-256 server keys and use ECDSA P-384. Used
     when use_https is on and there's no reverse proxy. Returns (cert_path, key_path).
     """
     import datetime as _dt
@@ -195,13 +207,12 @@ def _ensure_self_signed_cert(cert_path, key_path, hostname):
                 existing = x509.load_pem_x509_certificate(f.read())
             if _keep_operator_cert(existing, key_path):
                 return cert_path, key_path
-            if (existing.not_valid_after_utc > aware_utcnow() + _dt.timedelta(days=30)
-                    and isinstance(existing.public_key(), ec.EllipticCurvePublicKey)):
+            if _self_signed_current(existing):
                 return cert_path, key_path
         except Exception:
             _log.debug("_ensure_self_signed_cert: ignored non-fatal error", exc_info=True)
 
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname or "linuxgsm-panel")])
     cert = (x509.CertificateBuilder()
             .subject_name(name).issuer_name(name)

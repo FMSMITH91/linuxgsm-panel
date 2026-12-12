@@ -68,6 +68,8 @@ def _user218(name, superadmin=False, servers=(), hosts=()):
 
 def _browser218(n):
     """A stand-in browser: its P-256 key, auth secret and the subscription JSON it would post."""
+    # A browser's Web Push key: RFC 8291 names P-256 alone.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = _ec218.generate_private_key(_ec218.SECP256R1())
     auth = bytes([n % 256]) * 16
     sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/p218-%d-%s" % (n, "x" * 40),

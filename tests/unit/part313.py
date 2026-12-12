@@ -90,7 +90,7 @@ def _name313(cn, ou=None):
 
 
 def _ec_key313():
-    return _ec313.generate_private_key(_ec313.SECP256R1())
+    return _ec313.generate_private_key(_ec313.SECP384R1())
 
 
 _CA_KEY313 = _ec_key313()
@@ -442,6 +442,8 @@ def _notes_for313(st, cert, key):
 
 def _s4_notes(st, _rec):
     # A key browsers do not accept (an ECDSA curve outside P-256 and P-384); part232 holds the RSA size verdicts.
+    # A deliberately weak curve: the check under test must refuse it.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     weak = _ec313.generate_private_key(_ec313.SECP256K1())
     cases = {
         "weak key": (_pem313(_cert313(weak, [_DOMAIN313])) + _ca_pem313(), _keypem313(weak), "Browsers accept P-256 and P-384"),

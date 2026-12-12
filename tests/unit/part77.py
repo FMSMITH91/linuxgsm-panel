@@ -226,7 +226,7 @@ def _cert77(days):
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "p77")])
     now = _dt77.datetime.now(_dt77.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)

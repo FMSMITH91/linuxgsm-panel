@@ -10,6 +10,18 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.12] — 2026-12-12
+
+### Security
+
+- **The panel's own HTTPS certificate moves to a stronger key.** The built-in self-signed certificate now uses
+  an ECDSA P-384 key, as OWASP recommends, and a panel still on the older P-256 one makes a new certificate at
+  its next start, so browsers show the self-signed warning once more. Website certificates from Let's Encrypt
+  get P-384 keys at their next renewal, and an uploaded certificate with a P-256 key is noted with OWASP's
+  recommended value.
+- **Panel libraries updated.** The panel's Python libraries move to cryptography 51.0.1, bcrypt 5.1.0 and
+  eventlet 0.41.4; the update installs them.
+
 ## [2026.12.11] — 2026-12-11
 
 ### Changed

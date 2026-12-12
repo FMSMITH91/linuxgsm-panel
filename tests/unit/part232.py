@@ -77,9 +77,9 @@ def _key232(key, pw=None):
     return key.private_bytes(_s232.Encoding.PEM, _s232.PrivateFormat.TraditionalOpenSSL, enc)
 
 
-_CA_KEY232 = _ec232.generate_private_key(_ec232.SECP256R1())
+_CA_KEY232 = _ec232.generate_private_key(_ec232.SECP384R1())
 _CA232 = _cert232("Unit 232 CA", _CA_KEY232, days=3650, san=())
-_LEAF_KEY232 = _ec232.generate_private_key(_ec232.SECP256R1())
+_LEAF_KEY232 = _ec232.generate_private_key(_ec232.SECP384R1())
 _LEAF232 = _cert232("panel.example.com", _LEAF_KEY232, _CA_KEY232, _CA232.subject)
 _GOOD_CHAIN232, _GOOD_KEY232 = _pem232(_LEAF232, _CA232), _key232(_LEAF_KEY232)
 _NAMES232 = ["panel.example.com"]
@@ -89,7 +89,7 @@ _NAMES232 = ["panel.example.com"]
 # 1. The check: what is refused, what is only noted
 # ════════════════════════════════════════════════════════════════════════════════════════════════
 def _refusals232():
-    other = _ec232.generate_private_key(_ec232.SECP256R1())
+    other = _ec232.generate_private_key(_ec232.SECP384R1())
     expired = _cert232("panel.example.com", _LEAF_KEY232, _CA_KEY232, _CA232.subject, days=-1)
     got = {
         "unreadable": _own232.check(b"-----BEGIN CERTIFICATE-----\nnope\n", _GOOD_KEY232).refusal,
@@ -116,10 +116,20 @@ def _notes232():
         _p9_restore_all()
     eq("own cert: RSA under 2048 bits is noted (OWASP: at least 2048)", [n.split(".")[0] for n in short],
        ["The key is RSA 1024 bits"])
+    # An RSA certificate at OWASP's 2048-bit floor: the RSA path under test.
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     rsa_key = _rsa232.generate_private_key(public_exponent=65537, key_size=2048)
     c_rsa = _own232.check(_pem232(_cert232("panel.example.com", rsa_key, _CA_KEY232, _CA232.subject), _CA232),
                           _key232(rsa_key), _NAMES232)
     eq("own cert: an RSA-2048 certificate with its chain is put in with no notes", (c_rsa.refusal, c_rsa.notes), ("", []))
+    # A P-256 certificate the check must note.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
+    p256_key = _ec232.generate_private_key(_ec232.SECP256R1())
+    c_p256 = _own232.check(_pem232(_cert232("panel.example.com", p256_key, _CA_KEY232, _CA232.subject), _CA232),
+                           _key232(p256_key), _NAMES232)
+    eq("own cert: a P-256 certificate is put in with one note naming OWASP's P-384 (TLS Cheat Sheet: replace P-256 "
+       "server keys)", (c_p256.refusal, c_p256.notes),
+       ("", ["The key is on the P-256 curve. OWASP recommends P-384, or RSA of at least 2048 bits."]))
     # cryptography no longer signs with SHA-1, so the signature is described rather than made.
     sha1 = _own232._hash_notes(_NS232(signature_hash_algorithm=_NS232(name="sha1")))
     eq("own cert: a SHA-1 signature is noted (OWASP: SHA-256 or stronger)", [n.split(".")[0] for n in sha1],
@@ -191,7 +201,7 @@ def _paste_refused232():
     _sh232.rmtree(_SSL232, ignore_errors=True)
     _CFG232.clear()
     _RESTARTS232.clear()
-    other = _key232(_ec232.generate_private_key(_ec232.SECP256R1()))
+    other = _key232(_ec232.generate_private_key(_ec232.SECP384R1()))
     r = _p9_client(P9_ADMIN).post("/settings/tls/paste", data={"cert_pem": _GOOD_CHAIN232.decode(),
                                                              "key_pem": other.decode()})
     v = _p9_client(P9_VIEWER).post("/settings/tls/paste", data={"cert_pem": _GOOD_CHAIN232.decode(),
@@ -368,6 +378,8 @@ def _generator232():
     _sh232.rmtree(_SSL232, ignore_errors=True)
     _SSL232.mkdir(parents=True)
     cert_path, key_path = str(_SSL232 / "cert.pem"), str(_SSL232 / "key.pem")
+    # An RSA certificate at OWASP's 2048-bit floor: the RSA path under test.
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     rsa_key = _rsa232.generate_private_key(public_exponent=65537, key_size=2048)
     rsa_self = _cert232("mine.example.org", rsa_key, san=("mine.example.org",))
     results = []

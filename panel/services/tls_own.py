@@ -101,14 +101,16 @@ def _with_leaf_first(chain, key):
 
 
 def _key_notes(leaf):
-    """OWASP "Use Strong Keys": RSA of at least 2048 bits, or an ECDSA key on a curve browsers accept."""
+    """OWASP "Use Strong Keys and Protect Them": RSA of at least 2048 bits, or ECDSA P-384 (P-256 is noted, not refused)."""
     _x, _s, ec, rsa = _x509()
     key = leaf.public_key()
     if isinstance(key, rsa.RSAPublicKey):
         return [] if key.key_size >= 2048 else [
             i18n.Sentence("The key is RSA {bits} bits. OWASP recommends at least 2048.", bits=key.key_size)]
     if isinstance(key, ec.EllipticCurvePublicKey):
-        return [] if key.curve.name in ("secp256r1", "secp384r1") else [
+        if key.curve.name == "secp256r1":
+            return ["The key is on the P-256 curve. OWASP recommends P-384, or RSA of at least 2048 bits."]
+        return [] if key.curve.name == "secp384r1" else [
             i18n.Sentence("The key is on the {curve} curve. Browsers accept P-256 and P-384.", curve=key.curve.name)]
     return ["The key is neither RSA nor ECDSA. Browsers may refuse it."]
 

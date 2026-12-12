@@ -105,7 +105,7 @@ jobs:
       # TEST-NET address gets "connection refused" at once, as tools/nosudo_runner.py refuses it
       # locally, and an unlisted name resolves to the agent's sinkhole address and is refused too.
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -485,7 +485,7 @@ jobs:
     steps:
       # Block mode. This job reaches nothing; GitHub's two hosts are every block list's floor (part223).
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -558,7 +558,7 @@ jobs:
       # (pull requests and pushes) beyond the Actions service names the agent allows by itself. The
       # suites' TEST-NET hosts are refused at once, as tools/smoke-local.sh refuses them locally.
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -745,7 +745,7 @@ jobs:
       COVERAGE_CORE: sysmon
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -937,7 +937,7 @@ jobs:
       # Block mode, the same hosts as coverage: Chrome's own calls to Google services are refused,
       # which changes nothing the walk measures (the panel's JavaScript, served from loopback).
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -1076,7 +1076,7 @@ jobs:
     steps:
       # Block mode: the checkout, the scope step's API reads and the artifact service only.
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -1179,7 +1179,7 @@ jobs:
         node: ["18.19", "22", "24"]
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -1223,7 +1223,7 @@ jobs:
           --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --workflow .github/workflows/ci.yml
           --check-name "$CHECK_NAME"
           --work-step "npm ci from the lockfile, then run gamedig once"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.scope.outputs.docs_only != 'true' && steps.reuse.outputs.reuse != 'true'
         with:
           node-version: ${{ matrix.node }}

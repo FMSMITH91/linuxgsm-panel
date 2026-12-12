@@ -66,7 +66,7 @@ jobs:
       # and Lighthouse scores the page's requests and console, so refusing it changes no measured
       # request. The js coverage job (ci.yml) has run headless Chrome under the same refusal.
       - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -152,7 +152,7 @@ jobs:
       # moves the folder (.github/dependabot.yml); osv-scanner audits its lockfile
       # (security-code.yml). It replaced a third-party action whose newest release resolved an
       # @lhci/cli with sixteen published advisories.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.scope.outputs.skip != 'true' && steps.reuse.outputs.reuse != 'true'
         with:
           node-version: "24"

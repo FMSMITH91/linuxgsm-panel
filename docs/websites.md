@@ -385,7 +385,9 @@ say **Not started yet**. A step with no progress for 10 minutes says so and what
 free memory and disk for an image build, the database server for a database step). Nothing is stopped
 by that note: the step still ends on its own when it fails.
 
-Certificates come from Let's Encrypt automatically, for the domains you added and no others.
+Certificates come from Let's Encrypt automatically, for the domains you added and no others. Their keys
+are ECDSA P-384 (OWASP Transport Layer Security Cheat Sheet, "Use Strong Keys and Protect Them"); a
+certificate issued before keeps its key until its next renewal.
 Let's Encrypt sees your domain names, the host's address and, if you set one, the contact email. A
 test service (certificates browsers do not trust) can be chosen in Security settings for trying things
 out. A site has at most 5 domains, and at most 3 can be added per hour.
@@ -482,7 +484,7 @@ What is checked (OWASP Transport Layer Security Cheat Sheet, "Certificates"):
 
 | Refused (nothing is saved) | Noted, and saved anyway (OWASP's value beside it) |
 |----------------------------|----------------------------------------------------|
-| a certificate or key that cannot be read, or input over 64 KB | an RSA key under 2048 bits, or an ECDSA key not on P-256 or P-384 ("Use Strong Keys and Protect Them": at least 2048 bits) |
+| a certificate or key that cannot be read, or input over 64 KB | an RSA key under 2048 bits, or an ECDSA key not on P-384 ("Use Strong Keys and Protect Them": RSA of at least 2048 bits, or ECDSA P-384) |
 | a key protected by a passphrase | a certificate signed with SHA-1 or MD5 ("Use Strong Cryptographic Hashing Algorithms": SHA-256) |
 | a key that is not the certificate's | a self-signed certificate ("Use an Appropriate Certification Authority": a well-known CA) |
 | a certificate already expired, or not valid yet | only the server certificate, with no intermediates, or a chain out of order |

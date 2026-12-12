@@ -494,7 +494,7 @@ def _b_tls():
     from cryptography.x509.oid import NameOID
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "p21.example")])
     now = datetime.now(timezone.utc)
     pem = (x509.CertificateBuilder().subject_name(name).issuer_name(name)

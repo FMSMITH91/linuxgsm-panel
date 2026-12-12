@@ -126,7 +126,7 @@ def _deps196(tag, req_text, check_out=""):
     return rc, [ln.replace(pd, "PD") for ln in lines], err
 
 
-_TOLERATED196 = ["eventlet 0.41.3 requires dnspython, which is not installed.",
+_TOLERATED196 = ["eventlet 0.41.4 requires dnspython, which is not installed.",
                  "paramiko 5.1.0 requires invoke, which is not installed.",
                  "python-engineio 4.15.1 requires simple-websocket, which is not installed.",
                  "cffi 2.1.1 requires pycparser, which is not installed."]

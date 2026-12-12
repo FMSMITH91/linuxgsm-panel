@@ -402,6 +402,8 @@ def _s3_local(st, got):
     eq("proxy apply (route): the local CA when saved, and with no option saved the defaults (control)",
        ("local_certs" in lines, "protocols tls1.2 tls1.3" in lines, any(ln.startswith("email ") for ln in lines)),
        (True, True, False))
+    eq("proxy apply (route): the sites' certificate keys are ECDSA P-384 (key_type p384; OWASP TLS Cheat Sheet: "
+       "replace P-256 server keys, Caddy's default)", lines.count("key_type p384"), 1)
 
 
 # ── 4. Podman, and the undo of a failed install ─────────────────────────────────────────────────
