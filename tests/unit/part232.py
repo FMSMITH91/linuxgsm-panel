@@ -116,12 +116,14 @@ def _notes232():
         _p9_restore_all()
     eq("own cert: RSA under 2048 bits is noted (OWASP: at least 2048)", [n.split(".")[0] for n in short],
        ["The key is RSA 1024 bits"])
-    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- an RSA certificate at OWASP's 2048-bit floor: the RSA path under test
+    # An RSA certificate at OWASP's 2048-bit floor: the RSA path under test.
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     rsa_key = _rsa232.generate_private_key(public_exponent=65537, key_size=2048)
     c_rsa = _own232.check(_pem232(_cert232("panel.example.com", rsa_key, _CA_KEY232, _CA232.subject), _CA232),
                           _key232(rsa_key), _NAMES232)
     eq("own cert: an RSA-2048 certificate with its chain is put in with no notes", (c_rsa.refusal, c_rsa.notes), ("", []))
-    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size -- a P-256 certificate the check must note
+    # A P-256 certificate the check must note.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     p256_key = _ec232.generate_private_key(_ec232.SECP256R1())
     c_p256 = _own232.check(_pem232(_cert232("panel.example.com", p256_key, _CA_KEY232, _CA232.subject), _CA232),
                            _key232(p256_key), _NAMES232)
@@ -376,7 +378,8 @@ def _generator232():
     _sh232.rmtree(_SSL232, ignore_errors=True)
     _SSL232.mkdir(parents=True)
     cert_path, key_path = str(_SSL232 / "cert.pem"), str(_SSL232 / "key.pem")
-    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- an RSA certificate at OWASP's 2048-bit floor: the RSA path under test
+    # An RSA certificate at OWASP's 2048-bit floor: the RSA path under test.
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     rsa_key = _rsa232.generate_private_key(public_exponent=65537, key_size=2048)
     rsa_self = _cert232("mine.example.org", rsa_key, san=("mine.example.org",))
     results = []

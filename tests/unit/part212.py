@@ -503,11 +503,13 @@ def _old_rsa_cert212(cert_path, key_path, p256=False):
     from cryptography.x509.oid import NameOID as _NameOID
     from cryptography.hazmat.primitives import hashes as _hashes, serialization as _ser
     from cryptography.hazmat.primitives.asymmetric import rsa as _rsa
-    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- an RSA certificate at OWASP's 2048-bit floor: the RSA path under test
+    # An RSA certificate at OWASP's 2048-bit floor: the RSA path under test.
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     key = _rsa.generate_private_key(public_exponent=65537, key_size=2048)
     if p256:
         from cryptography.hazmat.primitives.asymmetric import ec as _ec
-        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size -- the older P-256 certificate the panel must replace
+        # The older P-256 certificate the panel must replace.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         key = _ec.generate_private_key(_ec.SECP256R1())
     name = _x509.Name([_x509.NameAttribute(_NameOID.COMMON_NAME, "old.invalid")])
     start = _dtc212.datetime.now(_dtc212.timezone.utc)
@@ -530,7 +532,8 @@ def _operator_cert212(cp, kp):
     from cryptography.x509.oid import NameOID
     ca_key = _ec.generate_private_key(_ec.SECP384R1())
     ca = _x509.Name([_x509.NameAttribute(NameOID.COMMON_NAME, "p212 test CA")])
-    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size -- an RSA certificate at OWASP's 2048-bit floor: the RSA path under test
+    # An RSA certificate at OWASP's 2048-bit floor: the RSA path under test.
+    # nosemgrep: python.cryptography.security.insufficient-rsa-key-size.insufficient-rsa-key-size
     leaf_key = _rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = _dt.datetime.now(_dt.timezone.utc)
     cert = (_x509.CertificateBuilder()
