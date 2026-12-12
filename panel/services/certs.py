@@ -176,6 +176,16 @@ def _keep_operator_cert(existing, key_path):
     return False
 
 
+def _self_signed_current(existing):
+    """Whether a self-signed certificate already there is kept: 30 days or more left, and an ECDSA key of 384+ bits."""
+    import datetime as _dt
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = existing.public_key()
+    return (existing.not_valid_after_utc > aware_utcnow() + _dt.timedelta(days=30)
+            and isinstance(key, ec.EllipticCurvePublicKey) and key.curve.key_size >= 384)
+
+
 def _ensure_self_signed_cert(cert_path, key_path, hostname):
     """Create a self-signed ECDSA P-384 cert/key (397 days) unless a current one is already present.
 
@@ -197,9 +207,7 @@ def _ensure_self_signed_cert(cert_path, key_path, hostname):
                 existing = x509.load_pem_x509_certificate(f.read())
             if _keep_operator_cert(existing, key_path):
                 return cert_path, key_path
-            if (existing.not_valid_after_utc > aware_utcnow() + _dt.timedelta(days=30)
-                    and isinstance(existing.public_key(), ec.EllipticCurvePublicKey)
-                    and existing.public_key().curve.key_size >= 384):
+            if _self_signed_current(existing):
                 return cert_path, key_path
         except Exception:
             _log.debug("_ensure_self_signed_cert: ignored non-fatal error", exc_info=True)
