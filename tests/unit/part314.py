@@ -676,15 +676,24 @@ def _s314_gate():
         in scan, "              'panel/addon_images/**'" in scan), (True, True, True))
 
 
+def _issue_steps314(wf, job):
+    """The steps of `wf`'s `job` that open its issue."""
+    return [s for s in _steps29(_job29(_wf29(wf), job)) if "gh issue create" in s]
+
+
+def _has_all314(text, parts):
+    """Whether every one of `parts` is in `text`."""
+    return all(p in text for p in parts)
+
+
 def _s314_gate_catalog():
-    cf = [s for s in _steps29(_job29(_wf29("cdn-ranges.yml"), "ranges")) if "gh issue create" in s]
+    cdn = ("Branch: ", "Open the pull request from it", "/compare/catalog...", "git/ref/heads/catalog")
     eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it, into the "
        "catalog's own branch (the branch is made from `catalog`, which the job also checks out)",
-       [("Branch: " in s and "Open the pull request from it" in s and "/compare/catalog..." in s
-         and "git/ref/heads/catalog" in s) for s in cf], [True])
-    sv = [s for s in _steps29(_job29(_wf29("site-app-versions.yml"), "versions")) if "gh issue create" in s]
+       [_has_all314(s, cdn) for s in _issue_steps314("cdn-ranges.yml", "ranges")], [True])
     eq("site app versions (workflow): its branch is made from `catalog` and its issue links the pull request into it",
-       [("git/ref/heads/catalog" in s and "/compare/catalog...%s" in s) for s in sv], [True])
+       [_has_all314(s, ("git/ref/heads/catalog", "/compare/catalog...%s"))
+        for s in _issue_steps314("site-app-versions.yml", "versions")], [True])
 
 
 for _step314 in (_s314_renovate_pins, _s314_renovate_apart, _s314_renovate_controls, _s314_renovate_updates, _s314_rules,
