@@ -674,6 +674,9 @@ def _s314_gate():
        "changes the catalog",
        ("github-actions | Add-on images (Trivy, hadolint)" in required.splitlines(), "    name: Add-on images (Trivy, hadolint)"
         in scan, "              'panel/addon_images/**'" in scan), (True, True, True))
+
+
+def _s314_gate_catalog():
     cf = [s for s in _steps29(_job29(_wf29("cdn-ranges.yml"), "ranges")) if "gh issue create" in s]
     eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it, into the "
        "catalog's own branch (the branch is made from `catalog`, which the job also checks out)",
@@ -686,6 +689,7 @@ def _s314_gate():
 
 for _step314 in (_s314_renovate_pins, _s314_renovate_apart, _s314_renovate_controls, _s314_renovate_updates, _s314_rules,
                  _s314_daily, _s314_shape, _s314_script_writes, _s314_script_confined, _s314_script_text,
-                 _s314_script_refuses, _s314_script_skips, _s314_fetch, _s314_workflow, _s314_workflow_steps, _s314_gate):
+                 _s314_script_refuses, _s314_script_skips, _s314_fetch, _s314_workflow, _s314_workflow_steps, _s314_gate,
+                 _s314_gate_catalog):
     _step314()
 _sh314.rmtree(_TMP314, ignore_errors=True)
