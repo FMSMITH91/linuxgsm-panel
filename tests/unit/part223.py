@@ -110,7 +110,7 @@ _BLOCK223 = {("actionlint.yml", "actionlint"), ("ci.yml", "gamedig-lockfile"), (
              ("codacy-alerts.yml", "open-errors"), ("codacy-coverage.yml", "upload"),
              ("sonar-main-issues.yml", "sonar-main-issues"), ("codeql-alerts.yml", "open-alerts"),
              ("cflite_cleanup.yml", "cleanup"), ("cdn-ranges.yml", "ranges"),
-             ("site-app-versions.yml", "versions")}
+             ("site-app-versions.yml", "versions"), ("catalog.yml", "catalog")}
 _MAIN_ONLY223 = "runs only on main (a push, a schedule or workflow_run), so no pull request can show a block list " \
                 "is complete before it holds every panel's update"
 _AUDIT223 = {

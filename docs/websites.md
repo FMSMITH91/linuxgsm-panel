@@ -147,9 +147,10 @@ installs without a panel update. This is how a new release gets there:
    SHA-256 in the catalog, and opens an issue naming it. The site images (PHP, Node.js, WordPress, the
    static sites' web server, the object cache, the tunnel connector) and npm are kept current the same way,
    each within its supported version line, by the project's dependency bot.
-3. A person with write access opens the pull request from that branch (the project's jobs may not open or
-   approve pull requests themselves). Its checks build and scan the images and check the catalog, and the
-   person reviews and merges it. The catalog is then signed, and panels pick it up within a day.
+3. A person with write access opens the pull request from that branch into the catalog's own branch,
+   `catalog` (the project's jobs may not open or approve pull requests themselves). Its checks build and
+   scan the images and check the catalog, and the person reviews and merges it. The catalog is then
+   signed, and panels pick it up within a day, with no panel release.
 4. The next install uses the new release.
 
 **An existing site is not changed by any of this.** WordPress keeps itself up to date through WordPress's

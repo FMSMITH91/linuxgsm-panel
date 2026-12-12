@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Sign the add-on catalog: tools/sign-catalog.sh [--yes] [--refresh-catalog] <full commit id on main>
+# Sign the add-on catalog: tools/sign-catalog.sh [--yes] [--refresh-catalog] <full commit id on catalog>
 #
 # Panels take the images and versions their add-ons run from a catalog signed with the release key,
-# fetched from the release-signatures branch, so a new add-on image needs no panel update. The same
+# fetched from the release-signatures branch, so a new add-on image needs no panel update. The catalog
+# is kept on its own branch, `catalog` (main plus catalog changes, each a reviewed pull request that
+# .github/workflows/catalog.yml and the image scan check), so a new app version needs no commit on main
+# either. SIGN_CATALOG_BRANCH=main signs from main instead (the catalog's home before `catalog`). The same
 # catalog carries the websites' pins in its `sites` section (proxy binary, site images, runtimes, app
 # recipes, the CDN ranges); tools/addon_catalog.py refuses a catalog without a valid one, checked
 # by the panels' own panel/services/websites_catalog.py. The source
-# is panel/addon_images/catalog.json at the commit given. tools/sign-release.sh runs this after it
-# signs a main commit (with --yes, its own confirmation already typed); run it by hand to publish or
-# refresh the catalog alone.
+# is panel/addon_images/catalog.json at the commit given. tools/sign-release.sh runs this on the
+# `catalog` branch's tip after it signs a main commit (with --yes, its own confirmation already typed);
+# run it by hand after merging a catalog pull request.
 #
 # What it does, in order, and it stops at the first thing that is not right:
-#   1. fetches main by its full name and refuses unless <sha> is a full commit id on its FIRST-PARENT
+#   1. fetches the branch by its full name and refuses unless <sha> is a full commit id on its FIRST-PARENT
 #      line, and reads the commit's catalog;
 #   2. fetches release-signatures, and checks the published catalog/latest.json against its signature
 #      (namespace linuxgsm-panel-addons) before trusting its seq;
@@ -20,7 +23,8 @@
 #   4. decides: the commit's catalog differs from the published one, or the published one expires
 #      within tools/addon_catalog.py's REFRESH_DAYS, or --refresh-catalog was given. Otherwise there
 #      is nothing to publish and it stops here, with success;
-#   5. refuses unless every check the commit must pass has passed (the set deploy.yml waits for);
+#   5. refuses unless every check the commit must pass has passed (tools/addon_catalog.py's
+#      CATALOG_REQUIRED on `catalog`; on main, the set deploy.yml waits for);
 #   6. shows what changes and asks you to type the first 12 characters of the commit id. --yes skips
 #      the typing only when stdin is not a terminal (a script);
 #   7. signs the exact bytes with ssh-keygen -Y sign -n linuxgsm-panel-addons (its OWN namespace: a
@@ -37,7 +41,8 @@ set -euo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 LANGUAGE=
 
 NS="linuxgsm-panel-addons"
-BRANCH="main"
+BRANCH="${SIGN_CATALOG_BRANCH:-catalog}"
+case "${BRANCH}" in catalog|main) ;; *) die_early=1 ;; esac
 SIG_BRANCH="release-signatures"
 SRC_PATH="panel/addon_images/catalog.json"
 die() { echo "sign-catalog: $*" >&2; exit 1; }
@@ -52,7 +57,8 @@ for a in "$@"; do
         *) ARGS+=("${a}") ;;
     esac
 done
-[[ ${#ARGS[@]} -eq 1 ]] || die "usage: tools/sign-catalog.sh [--yes] [--refresh-catalog] <full commit id on main>"
+[[ -z "${die_early:-}" ]] || die "SIGN_CATALOG_BRANCH must be catalog or main."
+[[ ${#ARGS[@]} -eq 1 ]] || die "usage: tools/sign-catalog.sh [--yes] [--refresh-catalog] <full commit id on ${BRANCH}>"
 SHA="${ARGS[0]}"
 if [[ "${YES}" -eq 1 ]] && [[ -t 0 ]]; then
     die "--yes is refused at a terminal: run without it and type the commit id when asked."
@@ -142,7 +148,9 @@ command -v "${GH[0]}" >/dev/null 2>&1 || die "${GH[0]} is not installed: the com
 "${GH[@]}" api --paginate "repos/{owner}/{repo}/commits/${SHA}/check-runs?per_page=100" \
     --jq '.check_runs[] | [.name, .status, (.conclusion // "")] | @tsv' > "${TMP}/checks" \
     || die "could not read ${SHA:0:12}'s check runs."
-catalog_py checks < "${TMP}/checks" 2> "${TMP}/why" \
+CHECKSET=()
+[[ "${BRANCH}" = "main" ]] || CHECKSET=(catalog)
+catalog_py checks "${CHECKSET[@]}" < "${TMP}/checks" 2> "${TMP}/why" \
     || die "${SHA:0:12}: $(cat "${TMP}/why"). Re-run once its checks have passed; nothing was signed."
 
 # 6. What is being signed.

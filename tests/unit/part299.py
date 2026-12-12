@@ -132,9 +132,11 @@ def _with_stored299(sites, issued="2099-01-01T00:00:00Z", floor_time=1):
     if sites is not None:
         stored["sites"] = sites
     _cat299._state.update(loaded=True, stored=stored, floor_time=floor_time)
+    seq_was, _cat299.FLOOR_SEQ = _cat299.FLOOR_SEQ, None    # the date rule; part292 holds the seq rule
     try:
         return _wc299.section(), _wc299.pins("static"), _wc299.preset_ranges("cloudflare")
     finally:
+        _cat299.FLOOR_SEQ = seq_was
         _cat299._state.clear()
         _cat299._state.update(saved)
 

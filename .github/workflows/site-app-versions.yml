@@ -11,9 +11,10 @@ name: Site app versions
 #
 # It opens no pull request: the repository does not let GitHub Actions create or approve pull requests
 # (Settings > Actions > General, kept off so no workflow can put up or approve its own change: OWASP Top 10
-# CI/CD Security Risks, CICD-SEC-1). A person opens the pull request from the branch, the required checks
-# run as theirs and scan it, they review and merge it, and the release reaches panels with the next signed
-# catalog. While this workflow's issue is open, no second branch or issue is made.
+# CI/CD Security Risks, CICD-SEC-1). A person opens the pull request from the branch into the `catalog`
+# branch (.github/workflows/catalog.yml), the required checks run as theirs and scan it, they review and
+# merge it, and the release reaches panels with the next signed catalog. While this workflow's issue is
+# open, no second branch or issue is made.
 #
 # Egress is blocked except the release sources, the archives' hosts and GitHub's API (CICD-SEC-3 and
 # CICD-SEC-7); the job's token may write contents and issues only (CICD-SEC-5), and no other secret is used
@@ -59,6 +60,8 @@ jobs:
             mybb.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The catalog's own branch: its pins are what panels fetch, and its change goes there.
+          ref: catalog
           persist-credentials: false
       - name: Find, download and check the newest releases
         id: check
@@ -79,13 +82,13 @@ jobs:
           fi
           branch="site-app-versions/$(date -u +%Y-%m-%d-%H%M%S)"
           path="panel/addon_images/catalog.json"
-          base="$(gh api "repos/${REPO}/git/ref/heads/main" --jq .object.sha)"
+          base="$(gh api "repos/${REPO}/git/ref/heads/catalog" --jq .object.sha)"
           gh api "repos/${REPO}/git/refs" -f ref="refs/heads/${branch}" -f sha="${base}" >/dev/null
           blob="$(gh api "repos/${REPO}/contents/${path}?ref=${branch}" --jq .sha)"
           gh api -X PUT "repos/${REPO}/contents/${path}" -f branch="${branch}" -f sha="${blob}" \
             -f message="${TITLE}" \
             -f content="$(base64 -w0 "${path}")" >/dev/null
-          printf '\nBranch: %s. Open the pull request from it: https://github.com/%s/compare/main...%s\n' \
+          printf '\nBranch: %s. Open the pull request from it: https://github.com/%s/compare/catalog...%s\n' \
             "${branch}" "${REPO}" "${branch}" >> site-app-versions.md
           gh issue create --repo "${REPO}" --title "${TITLE}" --body-file site-app-versions.md
       - name: Fail when a release source or archive was refused

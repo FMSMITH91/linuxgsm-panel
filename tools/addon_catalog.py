@@ -12,6 +12,8 @@ Usage:
   addon_catalog.py checks
       Stdin is one check run a line, `name TAB status TAB conclusion`; exit 0 when every check the
       commit must pass has passed, else 1 and why on stderr.
+  addon_catalog.py checks catalog
+      The same for a commit on the `catalog` branch (CATALOG_REQUIRED).
 
 The source holds `schema`, `addons` and `sites` (the websites' pins, checked by the same function the
 panels use: panel/services/websites_catalog.py's sites_problems, loaded by path). A catalog without
@@ -71,6 +73,9 @@ _CS_SPEC.loader.exec_module(_CS)
 # waits for (a unit check holds the two lists equal). A name ending in "(" is a prefix, for a matrix job.
 REQUIRED = ("checks (", "coverage", "js coverage", "gamedig lockfile (", "Analyze (", "Open code-scanning alerts",
             "Secret scanning (Gitleaks)", "Dependency vulnerabilities (pip-audit)")
+# The checks a commit on the `catalog` branch must have passed (.github/workflows/catalog.yml and the image
+# scan, which run on its pushes): `checks catalog`. The rest of the CI runs on main, which `catalog` takes.
+CATALOG_REQUIRED = ("Catalog (the catalog alone, the panels' check)", "Add-on images (Trivy, hadolint)")
 IGNORED = ("deploy", "Upload coverage to Codacy", "Code-scanning alerts gate", "Scorecard analysis",
            "Scorecard image pin", "Scorecard image pulled", "Dependabot", "update-pip-graph")
 _FAILED = ("failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale")
@@ -244,12 +249,15 @@ def _ran(required, runs):
                for n, _, c in runs)
 
 
-def checks_problem(lines):
-    """Why the check runs in `lines` do not all pass; "" when they do."""
+def checks_problem(lines, required=REQUIRED):
+    """Why the check runs in `lines` do not all pass; "" when they do.
+
+    `required` is REQUIRED (a main commit) or CATALOG_REQUIRED (a commit on the `catalog` branch).
+    """
     runs = _runs(lines)
     found = (("a check failed: ", sorted({n for n, s, c in runs if s == "completed" and c in _FAILED})),
              ("checks still running: ", sorted({n for n, s, _ in runs if s != "completed"})),
-             ("checks it must pass have not run: ", [r for r in REQUIRED if not _ran(r, runs)]))
+             ("checks it must pass have not run: ", [r for r in required if not _ran(r, runs)]))
     return next((label + ", ".join(names) for label, names in found if names), "")
 
 
@@ -273,8 +281,8 @@ def _cmd_seq(text):
     return 0
 
 
-def _cmd_checks(text):
-    why = checks_problem(text.splitlines())
+def _cmd_checks(text, required=REQUIRED):
+    why = checks_problem(text.splitlines(), required)
     if why:
         sys.stderr.write(why + "\n")
     return 1 if why else 0
@@ -289,6 +297,8 @@ def main(argv, stdin=None):
         return _cmd_seq(text)
     if argv[1:] == ["checks"]:
         return _cmd_checks(text)
+    if argv[1:] == ["checks", "catalog"]:
+        return _cmd_checks(text, CATALOG_REQUIRED)
     sys.stderr.write(__doc__)
     return 2
 

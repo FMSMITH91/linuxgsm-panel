@@ -674,14 +674,31 @@ def _s314_gate():
        "changes the catalog",
        ("github-actions | Add-on images (Trivy, hadolint)" in required.splitlines(), "    name: Add-on images (Trivy, hadolint)"
         in scan, "              'panel/addon_images/**'" in scan), (True, True, True))
-    cf = [s for s in _steps29(_job29(_wf29("cdn-ranges.yml"), "ranges")) if "gh issue create" in s]
-    eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it",
-       [("Branch: " in s and "Open the pull request from it" in s and "/compare/main..." in s) for s in cf],
-       [True])
+
+
+def _issue_steps314(wf, job):
+    """The steps of `wf`'s `job` that open its issue."""
+    return [s for s in _steps29(_job29(_wf29(wf), job)) if "gh issue create" in s]
+
+
+def _has_all314(text, parts):
+    """Whether every one of `parts` is in `text`."""
+    return all(p in text for p in parts)
+
+
+def _s314_gate_catalog():
+    cdn = ("Branch: ", "Open the pull request from it", "/compare/catalog...", "git/ref/heads/catalog")
+    eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it, into the "
+       "catalog's own branch (the branch is made from `catalog`, which the job also checks out)",
+       [_has_all314(s, cdn) for s in _issue_steps314("cdn-ranges.yml", "ranges")], [True])
+    eq("site app versions (workflow): its branch is made from `catalog` and its issue links the pull request into it",
+       [_has_all314(s, ("git/ref/heads/catalog", "/compare/catalog...%s"))
+        for s in _issue_steps314("site-app-versions.yml", "versions")], [True])
 
 
 for _step314 in (_s314_renovate_pins, _s314_renovate_apart, _s314_renovate_controls, _s314_renovate_updates, _s314_rules,
                  _s314_daily, _s314_shape, _s314_script_writes, _s314_script_confined, _s314_script_text,
-                 _s314_script_refuses, _s314_script_skips, _s314_fetch, _s314_workflow, _s314_workflow_steps, _s314_gate):
+                 _s314_script_refuses, _s314_script_skips, _s314_fetch, _s314_workflow, _s314_workflow_steps, _s314_gate,
+                 _s314_gate_catalog):
     _step314()
 _sh314.rmtree(_TMP314, ignore_errors=True)
