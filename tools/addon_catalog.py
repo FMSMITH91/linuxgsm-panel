@@ -250,8 +250,10 @@ def _ran(required, runs):
 
 
 def checks_problem(lines, required=REQUIRED):
-    """Why the check runs in `lines` do not all pass; "" when they do. `required`: REQUIRED (a main commit) or
-    CATALOG_REQUIRED (a commit on the `catalog` branch)."""
+    """Why the check runs in `lines` do not all pass; "" when they do.
+
+    `required` is REQUIRED (a main commit) or CATALOG_REQUIRED (a commit on the `catalog` branch).
+    """
     runs = _runs(lines)
     found = (("a check failed: ", sorted({n for n, s, c in runs if s == "completed" and c in _FAILED})),
              ("checks still running: ", sorted({n for n, s, _ in runs if s != "completed"})),

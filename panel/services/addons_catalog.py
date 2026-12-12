@@ -308,8 +308,11 @@ FLOOR_SEQ = read_floor_seq()
 
 
 def _counts(stored, floor_time, floor_seq):
-    """Whether the checked catalog `stored` counts over the floor: its seq at least `floor_seq` when the
-    floor names one, else (a panel from before the seq file) issued after `floor_time`."""
+    """Whether the checked catalog `stored` counts over the floor.
+
+    Its seq must be at least `floor_seq` when the floor names one; else (a panel from before the seq
+    file) it must be issued after `floor_time`.
+    """
     if not stored:
         return False
     if floor_seq:
