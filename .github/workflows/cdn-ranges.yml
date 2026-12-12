@@ -45,6 +45,8 @@ jobs:
             api.fastly.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The catalog's own branch: its pins are what panels fetch, and its change goes there.
+          ref: catalog
           persist-credentials: false
       - name: Fetch and check the published ranges
         id: check
@@ -66,10 +68,10 @@ jobs:
           fi
           branch="cdn-ranges/$(date -u +%Y-%m-%d-%H%M%S)"
           path="panel/addon_images/catalog.json"
-          base="$(gh api "repos/${REPO}/git/ref/heads/main" --jq .object.sha)"
+          base="$(gh api "repos/${REPO}/git/ref/heads/catalog" --jq .object.sha)"
           gh api "repos/${REPO}/git/refs" -f ref="refs/heads/${branch}" -f sha="${base}" >/dev/null
           blob="$(gh api "repos/${REPO}/contents/${path}?ref=${branch}" --jq .sha)"
           gh api -X PUT "repos/${REPO}/contents/${path}" -f branch="${branch}" -f sha="${blob}" \
             -f message="${TITLE}" \
             -f content="$(base64 -w0 "${path}")" >/dev/null
-          gh issue create --repo "${REPO}" --title "${TITLE}" --body "A CDN's published ranges (Cloudflare: www.cloudflare.com/ips-v4 and ips-v6; Fastly: api.fastly.com/public-ip-list) differ from the catalog's sites.presets. Every entry was checked as a canonical public network by .github/scripts/cdn_ranges.py. Branch: \`${branch}\`. Open the pull request from it (https://github.com/${REPO}/compare/main...${branch}); its required checks then run, and panels receive the ranges with the next signed catalog."
+          gh issue create --repo "${REPO}" --title "${TITLE}" --body "A CDN's published ranges (Cloudflare: www.cloudflare.com/ips-v4 and ips-v6; Fastly: api.fastly.com/public-ip-list) differ from the catalog's sites.presets. Every entry was checked as a canonical public network by .github/scripts/cdn_ranges.py. Branch: \`${branch}\`. Open the pull request from it (https://github.com/${REPO}/compare/catalog...${branch}); its required checks then run, and panels receive the ranges with the next signed catalog."

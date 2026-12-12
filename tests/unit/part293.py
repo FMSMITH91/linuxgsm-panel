@@ -126,8 +126,8 @@ def _commit293(rig, files, branch="main"):
 def _env293(rig, **extra):
     env = dict(_ENV293, SIGN_RELEASE_KEY=rig["key"], SIGN_RELEASE_GH="bash " + rig["gh"],
                FAKEGH293_LOG=os.path.join(rig["sb"], "gh.log"), FAKEGH293_CHECKS=os.path.join(rig["sb"], "checks.tsv"),
-               PYTHON=_sys293.executable)
-    env.update(extra)   # a case may name its own key
+               PYTHON=_sys293.executable, SIGN_CATALOG_BRANCH="main")
+    env.update(extra)   # a case may name its own key, or SIGN_CATALOG_BRANCH="catalog"
     return env
 
 
@@ -448,6 +448,79 @@ def _s293_build_on_older():
        _AC293.build(src, _json293.dumps(frameless), 1800000000, "auto")[0], 1)
 
 
+# ── 3b. the catalog's own branch ───────────────────────────────────────────────────────────────
+_CATGREEN293 = [(n, "completed", "success") for n in _AC293.CATALOG_REQUIRED]
+
+
+def _s293_catalog_branch():
+    rig = _rig293()
+    base = _commit293(rig, {"panel/a.py": "A = 1\n"})
+    _git293("-C", rig["dev"], "push", "-q", "origin", base + ":refs/heads/catalog")
+    src = _json293.loads(_read293(_CATALOG293))
+    new = dict(src, addons=dict(src["addons"], b3=dict(src["addons"]["b3"], base="docker.io/library/python@sha256:" + "d" * 64)))
+    cat = _commit293(rig, {"panel/addon_images/catalog.json": _src293(new)}, branch="catalog")
+    _checks293(rig["sb"], _GREEN293)
+    r0 = _sign293(rig, cat, SIGN_CATALOG_BRANCH="catalog")
+    check("sign-catalog (catalog branch): a catalog commit with only main's checks is refused, naming the catalog job "
+          "it must pass", r0.returncode != 0 and "Catalog (the catalog alone" in r0.stderr
+          and _blob293(rig, "catalog/latest.json") is None, r0.stderr[-300:])
+    _checks293(rig["sb"], _CATGREEN293)
+    r1 = _sign293(rig, cat, SIGN_CATALOG_BRANCH="catalog")
+    pub = _json293.loads(_blob293(rig, "catalog/latest.json") or "{}")
+    eq("sign-catalog (catalog branch): with the catalog job and the image scan passed, the branch's catalog is "
+       "published (seq 1), its source naming the catalog branch, with no commit on main",
+       (r1.returncode, pub.get("seq"), pub.get("addons", {}).get("b3", {}).get("base"),
+        (_blob293(rig, "catalog/latest.source") or "").split(" ")[0],
+        _git293("-C", rig["dev"], "rev-parse", "refs/remotes/origin/main")),
+       (0, 1, new["addons"]["b3"]["base"], "catalog", base))
+    r2 = _sign293(rig, base, SIGN_CATALOG_BRANCH="catalog")
+    check("sign-catalog (catalog branch): ...and an older commit is refused (it would roll panels back)",
+          r2.returncode != 0 and "roll panels back" in r2.stderr, r2.stderr[-200:])
+    rel = _commit293(rig, {"panel/services/y.py": "Y = 1\n"})
+    _checks293(rig["sb"], _GREEN293 + _CATGREEN293)
+    log = os.path.join(rig["sb"], "gh.log")
+    before = _read293(log) if os.path.exists(log) else ""
+    r3 = _run293(["bash", os.path.join(_root, "tools", "sign-release.sh"), "--yes", rel], cwd=rig["dev"],
+                 env=_env293(rig), input="")
+    gh3 = _read293(log)[len(before):]
+    check("sign-release: with a catalog branch, a main release merges main into it through GitHub's merges API "
+          "(base catalog, head the release) and publishes nothing new from main's own catalog",
+          r3.returncode == 0 and "merges -f base=catalog -f head=%s" % rel in gh3
+          and _json293.loads(_blob293(rig, "catalog/latest.json") or "{}").get("seq") == 1, gh3[-400:] + r3.stderr[-300:])
+
+
+def _catalog_step293():
+    """The run block of catalog.yml's "The change is the catalog alone" step."""
+    wf = _read293(os.path.join(_root, ".github", "workflows", "catalog.yml"))
+    body = wf.split("- name: The change is the catalog alone\n", 1)[1].split("\n      - name:", 1)[0]
+    lines = body.split("\n")[1:]                  # past `run: |`
+    return "\n".join(ln[10:] for ln in lines)
+
+
+def _s293_catalog_only():
+    rig = _rig293()
+    base = _commit293(rig, {"panel/a.py": "A = 1\n"})
+    _git293("-C", rig["dev"], "push", "-q", "origin", base + ":refs/heads/catalog")
+    src = _json293.loads(_read293(_CATALOG293))
+    new = dict(src, addons=dict(src["addons"], b3=dict(src["addons"]["b3"], base="docker.io/library/python@sha256:" + "e" * 64)))
+    step = _catalog_step293()
+    _commit293(rig, {"panel/addon_images/catalog.json": _src293(new)}, branch="catalog")
+    ok = _run293(["bash", "-c", step], cwd=rig["dev"], env=_ENV293)
+    _git293("-C", rig["dev"], "reset", "-q", "--hard", base)
+    _commit293(rig, {"panel/b.py": "B = 1\n"})                               # main moves on
+    _git293("-C", rig["dev"], "fetch", "-q", "origin", "+refs/heads/catalog:refs/remotes/origin/catalog")
+    _git293("-C", rig["dev"], "checkout", "-q", "refs/remotes/origin/catalog")
+    _git293("-C", rig["dev"], "-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "refs/remotes/origin/main",
+            env=_ENV293)
+    merged = _run293(["bash", "-c", step], cwd=rig["dev"], env=_ENV293)
+    _commit293(rig, {"panel/c.py": "C = 1\n"}, branch="catalog")
+    code = _run293(["bash", "-c", step], cwd=rig["dev"], env=_ENV293)
+    eq("catalog.yml: a catalog change passes, and so does `catalog` after taking main (main's files are main's), "
+       "but a code change on `catalog` fails, naming the file",
+       (ok.returncode, merged.returncode, code.returncode, "panel/c.py" in code.stdout),
+       (0, 0, 1, True))
+
+
 if not (_sh293.which("git") and _sh293.which("ssh-keygen")):
     skip("sign-catalog: publish, refuse and sign-release's catalog-only rule", "git or ssh-keygen is not installed")
 else:
@@ -457,6 +530,8 @@ else:
     _s293_tampered(_rig, _b293)
     _s293_near_expiry(_rig, _b293)
     _s293_sign_release()
+    _s293_catalog_branch()
+    _s293_catalog_only()
 for _step293 in (_s293_static, _s293_scan, _s293_no_defaults, _s293_renovate, _s293_lists):
     _step293()
 _s293_build_refusals()

@@ -18,8 +18,11 @@ Framework's client workflow, 5.4: signature, rollback, freeze, then content)
     not stop the updates of panels released before it.
 
 WHICH WINS (effective())
-    The stored catalog counts only when it was issued after this panel's own commit: a panel updated
-    since then ships a floor at least as new, so the floor wins until a newer catalog is signed. A
+    The stored catalog counts when its `seq` is at least the floor's (FLOOR_SEQ_FILE: the seq of the
+    signed catalog the floor was copied from). The catalog is kept and signed on its own branch
+    (`catalog`), so a new app version reaches panels with no panel commit, and a panel update never
+    brings an older floor back over a newer catalog. A panel without that file (one released before it)
+    falls back to the older rule: the catalog counts only when issued after this panel's own commit. A
     catalog entry older than the floor's release (B3's and IW4MAdmin's tags) is never used either. An
     expired catalog keeps its pins (going back to the floor would offer an older image as an update) but
     offers no update from them until a newer one is fetched. Nothing is ever installed by this module:
@@ -288,6 +291,32 @@ def _release_key():
         return ""
 
 
+FLOOR_SEQ_FILE = os.path.join(os.path.dirname(FLOOR_FILE), "catalog-floor-seq")
+
+
+def read_floor_seq(path=None):
+    """The seq of the signed catalog the floor was copied from (FLOOR_SEQ_FILE), or None when unreadable."""
+    try:
+        with open(path or FLOOR_SEQ_FILE, encoding="ascii") as fh:
+            text = fh.read().strip()
+    except (OSError, ValueError):
+        return None
+    return int(text) if text.isdecimal() and 0 < int(text) < 10 ** 9 else None
+
+
+FLOOR_SEQ = read_floor_seq()
+
+
+def _counts(stored, floor_time, floor_seq):
+    """Whether the checked catalog `stored` counts over the floor: its seq at least `floor_seq` when the
+    floor names one, else (a panel from before the seq file) issued after `floor_time`."""
+    if not stored:
+        return False
+    if floor_seq:
+        return stored["seq"] >= floor_seq
+    return bool(floor_time) and _when(stored["issued"]) > floor_time
+
+
 def _floor_time():
     """When this panel's own commit was made (epoch), or None when it can't be read: the floor's date."""
     if _state["floor_time"] is None:
@@ -302,16 +331,17 @@ def _release_tuple(tag):
     return tuple(int(n) for n in re.findall(r"[0-9]+", tag.split("-", 1)[0]))
 
 
-def effective(stored, floor_time, now):
+def effective(stored, floor_time, now, floor_seq=None):
     """({add-on id: its pins}, {add-on id: where they came from}) from the floor and the catalog `stored`.
 
     A source is {"kind": "floor"} or {"kind": "catalog", "seq", "issued", "expired"}. `stored` (a checked
-    catalog, or None) counts only when issued after `floor_time` (this panel's commit time; None when
-    unknown: the floor wins); `now` decides whether it has expired.
+    catalog, or None) counts under _counts(): its seq at least `floor_seq`, or with no floor seq, issued
+    after `floor_time` (this panel's commit time; None when unknown: the floor wins); `now` decides
+    whether it has expired.
     """
     pins = {k: dict(v) for k, v in FLOOR.items()}
     sources = {k: {"kind": "floor"} for k in FLOOR}
-    if not stored or not floor_time or _when(stored["issued"]) <= floor_time:
+    if not _counts(stored, floor_time, floor_seq):
         return pins, sources
     src = {"kind": "catalog", "seq": stored["seq"], "issued": stored["issued"],
            "expired": _when(stored["expires"]) <= now}
@@ -323,15 +353,15 @@ def effective(stored, floor_time, now):
 
 
 def current():
-    """effective() for the stored catalog, this panel's commit time and the clock."""
+    """effective() for the stored catalog, the floor's seq (or this panel's commit time) and the clock."""
     stored = _state["stored"]
-    return effective(stored, _floor_time() if stored else None, time.time())
+    return effective(stored, _floor_time() if stored and not FLOOR_SEQ else None, time.time(), FLOOR_SEQ)
 
 
 def section(name):
     """(the floor's section `name`, the signed catalog's or None, where that one came from) for its owner to check.
 
-    The catalog's copy counts under effective()'s rule (issued after this panel's commit) and is None
+    The catalog's copy counts under effective()'s rule (_counts) and is None
     otherwise or when the catalog has none; its source is a source as effective() gives one, else
     {"kind": "floor"}. Nothing here checks the section: its owner does, and uses the floor's when the
     catalog's is refused.
@@ -343,8 +373,8 @@ def section(name):
     stored = _state["stored"] or {}
     if name not in stored:
         return floor, None, {"kind": "floor"}
-    floor_time, now = _floor_time(), time.time()
-    if not floor_time or _when(stored["issued"]) <= floor_time:
+    now = time.time()
+    if not _counts(stored, None if FLOOR_SEQ else _floor_time(), FLOOR_SEQ):
         return floor, None, {"kind": "floor"}
     return floor, stored[name], {"kind": "catalog", "seq": stored["seq"], "issued": stored["issued"],
                                  "expired": _when(stored["expires"]) <= now}

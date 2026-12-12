@@ -675,9 +675,13 @@ def _s314_gate():
        ("github-actions | Add-on images (Trivy, hadolint)" in required.splitlines(), "    name: Add-on images (Trivy, hadolint)"
         in scan, "              'panel/addon_images/**'" in scan), (True, True, True))
     cf = [s for s in _steps29(_job29(_wf29("cdn-ranges.yml"), "ranges")) if "gh issue create" in s]
-    eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it",
-       [("Branch: " in s and "Open the pull request from it" in s and "/compare/main..." in s) for s in cf],
-       [True])
+    eq("CDN ranges (workflow): its issue names the branch and says to open the pull request from it, into the "
+       "catalog's own branch (the branch is made from `catalog`, which the job also checks out)",
+       [("Branch: " in s and "Open the pull request from it" in s and "/compare/catalog..." in s
+         and "git/ref/heads/catalog" in s) for s in cf], [True])
+    sv = [s for s in _steps29(_job29(_wf29("site-app-versions.yml"), "versions")) if "gh issue create" in s]
+    eq("site app versions (workflow): its branch is made from `catalog` and its issue links the pull request into it",
+       [("git/ref/heads/catalog" in s and "/compare/catalog...%s" in s) for s in sv], [True])
 
 
 for _step314 in (_s314_renovate_pins, _s314_renovate_apart, _s314_renovate_controls, _s314_renovate_updates, _s314_rules,

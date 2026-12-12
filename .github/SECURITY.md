@@ -181,13 +181,17 @@ own update, its terminal and anything it starts through the helper cannot pass i
 
 The images and versions the add-ons run (BlueMap's image, IW4MAdmin's and B3's base image and source
 pin) are a catalog panels fetch and verify, so a new add-on image needs no panel update. Its source is
-`panel/addon_images/catalog.json`; a merge into `main` that changes it must pass the required
-"Add-on images" scan (Trivy and hadolint over exactly what the catalog names). `tools/sign-catalog.sh`
-(run by `tools/sign-release.sh` for every `main` commit it signs) then signs it with the release key
+`panel/addon_images/catalog.json` on the catalog's own branch, `catalog` (main plus catalog changes), so
+a new app version needs no commit on `main` and no release either. A pull request into `catalog` must
+change that file alone and pass the panels' own catalog check (`.github/workflows/catalog.yml`) and the
+"Add-on images" scan (Trivy and hadolint over exactly what the catalog names); `main`'s copy is the
+floor each panel ships. `tools/sign-catalog.sh` (run after a catalog pull request is merged, and by
+`tools/sign-release.sh` for every `main` commit it signs, which then merges `main` into `catalog`)
+signs it with the release key
 in its own namespace, `linuxgsm-panel-addons`, so a catalog signature never passes as a release
 signature, nor the reverse, and publishes it on `release-signatures` as `catalog/<seq>.json` and
-`catalog/latest.json`, each with its `.sig`. The signer refuses a commit off `main`'s first-parent
-line, one whose checks have not all passed, one older than the commit the published catalog came
+`catalog/latest.json`, each with its `.sig`. The signer refuses a commit off `catalog`'s first-parent
+line, one whose checks have not all passed (`tools/addon_catalog.py` `CATALOG_REQUIRED`), one older than the commit the published catalog came
 from, and a published catalog whose own signature does not verify; it verifies its signature against
 `release-signers` before publishing.
 

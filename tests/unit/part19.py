@@ -832,7 +832,8 @@ def _rq_on_pr(text):
     """(has a pull_request trigger, that trigger can skip a pull request to main).
 
     A path filter skips one; so does `types:` (a list without `synchronize` never re-runs on a
-    push to the PR) and any branch filter but the main-only one every workflow here carries.
+    push to the PR) and any branch filter but the main-only one every workflow here carries (or main
+    with the catalog's own branch, `catalog`: the image scan runs on both).
     """
     _on = text[:text.index("\npermissions:")] if "\npermissions:" in text else text
     _m = _sg_re.search(r"^  pull_request:\n((?:    .*\n)*)", _on, _sg_re.M)
@@ -840,7 +841,7 @@ def _rq_on_pr(text):
         return False, False
     _keys = _sg_re.findall(r"^    ([\w-]+):(.*)$", _m.group(1), _sg_re.M)
     return True, any(k in ("paths", "paths-ignore", "types", "branches-ignore")
-                     or (k == "branches" and v.strip() not in ("[ main ]", "[main]"))
+                     or (k == "branches" and v.strip() not in ("[ main ]", "[main]", "[ main, catalog ]"))
                      for k, v in _keys)
 
 

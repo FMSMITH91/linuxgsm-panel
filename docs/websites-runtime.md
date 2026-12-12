@@ -260,7 +260,8 @@ other account. They are never on a command line, in a unit file, in the journal 
 
 Every image and download a site uses is pinned in the signed catalog (`panel/addon_images/catalog.json`,
 section `sites`): images by sha256 digest, downloads by sha256 and an https address on a fixed list of
-hosts. A refused catalog changes nothing. CI scans what the sites run with Trivy and fails on a High or
+hosts. A refused catalog changes nothing. The catalog is kept on its own branch, `catalog`, so a new app
+version or image reaches panels with no panel release (docs/addons.md). CI scans what the sites run with Trivy and fails on a High or
 Critical issue that has a fix: each image built on the host, built in CI from the same file and the catalog's
 pins, and each image a site runs as pinned (a runtime or tunnel the panel has no file for). A pinned image
 that is only a build's base is not scanned on its own, as no site runs it: the issues the build's updates fix
@@ -288,7 +289,8 @@ How the one-click app releases are pinned: a daily CI job (`.github/workflows/si
 running `.github/scripts/site_app_versions.py`) finds each app's newest stable release on the supported
 version line from the app's own release source, downloads the archive from the official host, checks it as
 below and that it still holds the folder the recipe unpacks, and pushes a branch with the new version,
-address and sha256 and opens an issue naming it; a person opens the pull request from that branch (GitHub
+address and sha256 and opens an issue naming it; a person opens the pull request from that branch into the
+`catalog` branch (GitHub
 Actions may not open or approve pull requests in this repository). A release older than the pinned one is never proposed; an archive that fails a check
 fails the job and is left out.
 

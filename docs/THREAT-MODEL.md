@@ -94,7 +94,7 @@ Trust boundaries:
 | Game servers and their files, worlds and backups | the service the panel exists for | game accounts' homes, local and remote |
 | Databases of game servers | players' data | MariaDB/MySQL, local or on another machine over Tailscale |
 | The release key and the update path | every panel installs what it verifies | the signer's machine; `release-signatures` branch; `panel/install/release-signers` |
-| The add-on catalog | which add-on image every panel offers as an update | `panel/addon_images/catalog.json` (the floor); `catalog/latest.json` + `.sig` on `release-signatures`; the accepted copy in `data/addon-catalog.json` (0600) |
+| The add-on catalog | which add-on image every panel offers as an update | `panel/addon_images/catalog.json` on `main` (the floor) and on the `catalog` branch (the source signed); `catalog/latest.json` + `.sig` on `release-signatures`; the accepted copy in `data/addon-catalog.json` (0600) |
 | Audit log | accountability for every change | `panel.db` `audit_log` (`panel/security/auth.py` `log_action`) |
 | Websites and their customers' data | other people's sites, files and databases (multi-tenant) | each site's own account (`ws<id>`) and container; its database on the host's database server |
 | A DNS provider's API token (Cloudflare) | changes the DNS of the zones it reaches: a domain could be pointed anywhere | `config.json` `dns_provider`, encrypted with the key ring; never returned by a route (`panel/services/dns_control.py`) |

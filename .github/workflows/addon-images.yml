@@ -25,7 +25,10 @@ name: Add-on images
 # step decides instead: a pull request that changes no image, pin, linted Dockerfile or file of this
 # scan passes at once under the job's name; one that does is pulled, built, scanned and linted
 # before it can merge, so a Renovate digest or base-image update cannot merge on a red scan. By
-# hand (workflow_dispatch), to scan main at once.
+# hand (workflow_dispatch), to scan main at once. The app catalog lives on its own branch, `catalog`
+# (.github/workflows/catalog.yml): its pull requests are scanned the same way, each push to it is
+# scanned in full (tools/sign-catalog.sh signs only a commit whose scan passed), and the daily run
+# scans `catalog`'s pins, which are what panels fetch.
 #
 # No secret and a read-only token: every image is public, so pulls are anonymous, and nothing is
 # pushed or uploaded. The scanners run from images pinned by tag and digest (Renovate proposes new
@@ -33,7 +36,9 @@ name: Add-on images
 # networking, as ClusterFuzzLite's do.
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, catalog ]
+  push:
+    branches: [ catalog ]
   schedule:
     - cron: "23 7 * * *"   # daily 07:23 UTC, after security-code.yml's dependency audit
   workflow_dispatch:
@@ -108,6 +113,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.scope.outputs.run == 'true'
         with:
+          # The daily run scans the `catalog` branch: its pins are what panels fetch.
+          ref: ${{ github.event_name == 'schedule' && 'catalog' || '' }}
           # The scan reads the tree; no step here needs the job token.
           persist-credentials: false
       - name: What will be scanned

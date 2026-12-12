@@ -29,10 +29,13 @@
 #      panel runs (a panel on it shows the release before it), through a private index: your
 #      checkout, its index and HEAD are not touched. The commit is signed like any other (git
 #      commit-tree -S). A re-run after a failed release publishes it and adds the name;
-#   5b. for main, runs tools/sign-catalog.sh on <sha> (the add-on catalog, signed in its own namespace
-#      linuxgsm-panel-addons): it publishes the commit's panel/addon_images/catalog.json when that
-#      differs from the published catalog or the published one nears its expiry, and does nothing
-#      otherwise. A failure is reported, never fatal: re-run tools/sign-catalog.sh <sha>;
+#   5b. for main, runs tools/sign-catalog.sh on the `catalog` branch's tip (the add-on catalog, signed in
+#      its own namespace linuxgsm-panel-addons): it publishes that commit's
+#      panel/addon_images/catalog.json when it differs from the published catalog or the published one
+#      nears its expiry, and does nothing otherwise; then merges <sha> into `catalog` (GitHub's merges
+#      API, so the merge commit is GitHub-signed), which keeps that branch's workflows and checks main's.
+#      Without a `catalog` branch it signs <sha>'s own catalog, as before. A failure is reported,
+#      never fatal: re-run tools/sign-catalog.sh <catalog tip>;
 #   6. pushes that branch, and for main starts the deploy of <sha> (gh workflow run deploy.yml),
 #      unless <sha> itself changes only paths CI does not run for (ci.yml's paths-ignore): its
 #      deploy would wait 20 minutes for checks that never come, and then fail.
@@ -345,10 +348,18 @@ unset GIT_INDEX_FILE
 # 5b. The add-on catalog, after the release signature is pushed (sign-catalog fetches the branch again
 #     and commits on top of it). The commit's checks were read before this was run; sign-catalog reads
 #     them itself, and the typed confirmation above covers it (--yes, stdin not a terminal).
-if [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_CATALOG:-}" != "1" ]] \
-   && git cat-file -e "${SHA}:panel/addon_images/catalog.json" 2>/dev/null; then
-    bash "${TOOLS_DIR}/sign-catalog.sh" --yes "${SHA}" < /dev/null \
-        || echo "sign-release: the add-on catalog was not published; run: tools/sign-catalog.sh ${SHA}" >&2
+if [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_CATALOG:-}" != "1" ]]; then
+    if git fetch --quiet --no-tags "${REMOTE}" "+refs/heads/catalog:refs/remotes/${REMOTE}/catalog" 2>/dev/null; then
+        CAT="$(git rev-parse --verify "refs/remotes/${REMOTE}/catalog^{commit}")"
+        SIGN_CATALOG_BRANCH=catalog bash "${TOOLS_DIR}/sign-catalog.sh" --yes "${CAT}" < /dev/null \
+            || echo "sign-release: the add-on catalog was not published; run: tools/sign-catalog.sh ${CAT}" >&2
+        "${GH[@]}" api --silent "repos/{owner}/{repo}/merges" -f base=catalog -f head="${SHA}" \
+            -f commit_message="Merge main ${SHA:0:12} into catalog" \
+            || echo "sign-release: main was not merged into catalog; merge ${SHA:0:12} into it by hand" >&2
+    elif git cat-file -e "${SHA}:panel/addon_images/catalog.json" 2>/dev/null; then
+        SIGN_CATALOG_BRANCH=main bash "${TOOLS_DIR}/sign-catalog.sh" --yes "${SHA}" < /dev/null \
+            || echo "sign-release: the add-on catalog was not published; run: SIGN_CATALOG_BRANCH=main tools/sign-catalog.sh ${SHA}" >&2
+    fi
 fi
 
 # A commit that changes only what ci.yml's paths-ignore lists ('**/*.md', 'docs/**', LICENSE,

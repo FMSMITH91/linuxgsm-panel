@@ -100,6 +100,7 @@ def _serve292(data, sig, key):
     _p9_patch(_cat292, "_published", published)
     _p9_patch(_cat292, "_release_key", lambda: key)
     _p9_patch(_cat292, "_floor_time", lambda: _FLOOR_AT292)
+    _p9_patch(_cat292, "FLOOR_SEQ", None)      # these cases hold the date rule; _wins292 holds the seq rule
     return seen
 
 
@@ -273,7 +274,28 @@ def _unknown292(sid, priv, key, base):
 # ── 4. which wins ───────────────────────────────────────────────────────────────────────────────
 def _wins292(sid, base):
     _p9_patch(_cat292, "_floor_time", lambda: _FLOOR_AT292)
+    _p9_patch(_cat292, "FLOOR_SEQ", None)
     stored = _json292.loads(base.decode("utf-8"))
+    seq = stored["seq"]
+    _p, src_hi = _cat292.effective(stored, 4102444800, 0, floor_seq=seq)   # this panel's commit after the catalog
+    _p, src_lo = _cat292.effective(stored, None, 0, floor_seq=seq + 1)
+    eq("catalog wins (seq): with the floor's catalog seq known, a catalog of that seq or higher wins whatever this "
+       "panel's commit time (a panel update never brings older pins back), and one below it loses",
+       (src_hi["bluemap"]["kind"], src_lo["bluemap"]), ("catalog", {"kind": "floor"}))
+    _d = _tf292.mkdtemp(prefix="p292-seq-")
+    try:
+        got = []
+        for text in ("12\n", "", "x", "0", "-3"):
+            with open(os.path.join(_d, "s"), "w", encoding="ascii") as fh:
+                fh.write(text)
+            got.append(_cat292.read_floor_seq(os.path.join(_d, "s")))
+        got.append(_cat292.read_floor_seq(os.path.join(_d, "missing")))
+    finally:
+        _shutil292.rmtree(_d, ignore_errors=True)
+    eq("catalog wins (seq): the floor seq file is a positive whole number or nothing (the date rule then)",
+       got, [12, None, None, None, None, None])
+    eq("catalog wins (seq): this panel's floor names the seq of a published catalog (a whole number from 1)",
+       isinstance(_cat292.read_floor_seq(), int) and _cat292.read_floor_seq() >= 1, True)
     pins, src = _cat292.effective(stored, 1796000000, 1796000001)        # this panel's commit after the catalog
     eq("catalog wins: a catalog issued before this panel's own commit loses to the floor (the panel is newer)",
        (pins["b3"]["commit"], src["b3"]), (_cat292.FLOOR["b3"]["commit"], {"kind": "floor"}))

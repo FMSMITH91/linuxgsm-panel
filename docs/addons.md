@@ -261,7 +261,8 @@ and database are kept. It asks for the password like Install, and it is audited.
 for clears the unit's start limit first (5 starts in 10 minutes, kept against a crash loop), so a run of changes
 doesn't leave the add-on down; if systemd still refuses a start for that limit, the card says so. The panel's pins themselves are
 proposed daily by Renovate (B3's fork releases, IW4MAdmin's releases and the `aspnet:10.0` digest, BlueMap's `v5` digest,
-`python:3.15-slim`'s digest) in `panel/addon_images/catalog.json`.
+`python:3.15-slim`'s digest) in `panel/addon_images/catalog.json`, on the catalog's own branch (`catalog`), so a new
+add-on version is published without a panel release.
 
 ### New add-on versions without a panel update
 
@@ -279,9 +280,10 @@ and the panel's own pins are used.
   has expired, it leaves out one of the panel's add-ons, or an image is not pinned by a full sha256 digest. A refused
   catalog changes nothing, and Refresh says why. An add-on the panel does not know yet (one added after its release)
   is skipped, so a catalog that adds an add-on never stops the updates of older panels.
-- **The newer one wins.** A catalog signed before this panel's own release is older than the pins the panel ships,
-  so those are used until a newer catalog is signed; an entry with an older B3 or IW4MAdmin release than the panel's
-  own is never used either.
+- **The newer one wins.** The panel's own pins carry the number of the signed catalog they were copied from
+  (`panel/addon_images/catalog-floor-seq`); a signed catalog with that number or a higher one is used, so a panel
+  update never brings older pins back. An entry with an older B3 or IW4MAdmin release than the panel's own is never
+  used either.
 - **An expired catalog offers nothing.** It keeps naming the version you may have installed from it, but offers no
   update until a newer one is fetched, and the card says it has expired.
 - **It installs in the nightly window.** A newer pin lights the card's **Update** button (the row says where the

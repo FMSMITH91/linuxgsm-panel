@@ -12,6 +12,13 @@ dated section below lists what that day's releases changed, newest first; the nu
 
 ## [2026.12.12] — 2026-12-12
 
+### Changed
+
+- **App updates arrive without a panel release.** New versions of add-on images, website apps and the
+  Cloudflare and Fastly network lists are now published in the signed app catalog on their own, so the panel
+  no longer needs a release for them. A panel update can no longer bring older app versions back over a newer
+  catalog.
+
 ### Security
 
 - **The panel's own HTTPS certificate moves to a stronger key.** The built-in self-signed certificate now uses

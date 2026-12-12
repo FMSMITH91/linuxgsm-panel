@@ -1,0 +1,76 @@
+name: Catalog
+
+# The app catalog's own branch. The add-on and website pins panels fetch (the signed catalog) are kept on
+# the `catalog` branch, not on main: a new app version (a Renovate digest, the website apps' releases,
+# a CDN's ranges) is a pull request into `catalog`, signed and published from there by
+# tools/sign-catalog.sh, so it reaches panels with no panel commit and no release. `catalog` is main
+# plus catalog changes; tools/sign-release.sh merges main into it after each release, so its
+# workflows and checks stay main's.
+#
+# This job is what a catalog change must pass, beside the image scan (addon-images.yml runs on the
+# same pull requests and pushes): the change is panel/addon_images/catalog.json alone (anything else
+# on `catalog` would be code no review on main saw; only the catalog is ever published from it), and
+# the catalog passes the panels' own check (tools/addon_catalog.py source_problems: the add-ons and
+# the `sites` section, by panel/services/websites_catalog.py). tools/addon_catalog.py's
+# CATALOG_REQUIRED names this job and the scan: sign-catalog refuses a commit without both passed.
+# OWASP Top 10 CI/CD Security Risks: CICD-SEC-1 (flow control: a reviewed, checked pull request) and
+# CICD-SEC-9 (artifact integrity: the published catalog is signed).
+on:
+  pull_request:
+    branches: [ catalog ]
+  push:
+    branches: [ catalog ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  catalog:
+    name: Catalog (the catalog alone, the panels' check)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read   # checks out the branch and main; nothing is written
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0   # main's history too: the change is judged from where `catalog` last took main
+          persist-credentials: false
+      - name: The change is the catalog alone
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          # Three dots: what `catalog` changed since the main commit it last took (a merge of main
+          # brings main's own files, which are main's history and not counted).
+          changed="$(git diff --name-only refs/remotes/origin/main...HEAD)"
+          printf 'changed since main:\n%s\n' "${changed:-(nothing)}"
+          other="$(printf '%s\n' "${changed}" | grep -vx -e '' -e 'panel/addon_images/catalog.json' || true)"
+          if [ -n "${other}" ]; then
+            printf '::error::the catalog branch may change panel/addon_images/catalog.json only; also changed:\n%s\n' "${other}"
+            exit 1
+          fi
+      - name: The catalog passes the panels' check
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import importlib.util, json, sys
+          spec = importlib.util.spec_from_file_location("addon_catalog", "tools/addon_catalog.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          with open("panel/addon_images/catalog.json", encoding="utf-8") as fh:
+              problems = mod.source_problems(json.load(fh))
+          for p in problems:
+              print("::error::catalog.json: %s" % p)
+          sys.exit(1 if problems else 0)
+          PY

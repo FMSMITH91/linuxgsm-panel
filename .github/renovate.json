@@ -23,6 +23,9 @@
     "docker updates are raised without one (Renovate docs, minimumReleaseAgeBehaviour).",
     "tests/unit/part19.py and part242.py gate that every pin is matched and that each manager reads",
     "only its own files.",
+    "The catalog's pins are updated on the catalog's own branch, `catalog` (baseBranchPatterns), never on",
+    "main: a new app version is then signed and published from there with no panel commit or release",
+    "(.github/workflows/catalog.yml). The two packageRules below keep each branch to its own files.",
     "The add-ons' pins live in the add-on catalog's source, panel/addon_images/catalog.json, which",
     "tools/sign-catalog.sh signs for panels to fetch, so an add-on update needs no panel update. The",
     "built add-ons' Containerfiles declare their ARGs with no default: the panel and the image scan pass",
@@ -57,6 +60,10 @@
     "custom.regex",
     "dockerfile",
     "github-actions"
+  ],
+  "baseBranchPatterns": [
+    "main",
+    "catalog"
   ],
   "customManagers": [
     {
@@ -422,6 +429,27 @@
       ],
       "matchFileNames": [
         ".github/workflows/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The app catalog is updated on `catalog` alone: on main its pins are the panel's floor, refreshed with a panel release",
+      "matchBaseBranches": [
+        "main"
+      ],
+      "matchFileNames": [
+        "panel/addon_images/catalog.json"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "`catalog` takes nothing but the app catalog: the workflows' and fuzz build's pins are main's (positive globs: Renovate's docs advise against negative ones; the Containerfiles' pins are off on every branch above)",
+      "matchBaseBranches": [
+        "catalog"
+      ],
+      "matchFileNames": [
+        ".github/**",
+        ".clusterfuzzlite/**"
       ],
       "enabled": false
     }
