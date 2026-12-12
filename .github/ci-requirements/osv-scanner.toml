@@ -6,5 +6,5 @@
 # entry to a reason and a date. The model and its history: tools/gamedig/osv-scanner.toml.
 #
 # None today. The last two (GHSA-xcq7-p3pf-p88h and GHSA-mf5v-w3w3-f6cg, opentelemetry-api 1.37.0 in
-# semgrep.txt) were fixed by pinning the OpenTelemetry family apart in semgrep-otel.txt (semgrep.in
-# says why and when to undo it).
+# semgrep.txt) were fixed by pinning the OpenTelemetry family apart, until semgrep 1.188.0 asked for
+# the fixed 1.45 line itself.

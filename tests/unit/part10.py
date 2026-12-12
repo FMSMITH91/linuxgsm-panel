@@ -2597,7 +2597,7 @@ def _so7_panel_diagnostics():
     from cryptography.hazmat.primitives import hashes as _p7_hashes, serialization as _p7_ser  # noqa: E402
     from cryptography.hazmat.primitives.asymmetric import ec as _p7_ec  # noqa: E402
     from panel.ops.debug_report import _src_db as _p7_srcdb, _src_systemd as _p7_srcsd  # noqa: E402
-    _p7_key = _p7_ec.generate_private_key(_p7_ec.SECP256R1())
+    _p7_key = _p7_ec.generate_private_key(_p7_ec.SECP384R1())
 
     def _p7_cert(start_days, end_days):
         _n = _p7_x509.Name([_p7_x509.NameAttribute(_p7_oid.COMMON_NAME, "p7")])

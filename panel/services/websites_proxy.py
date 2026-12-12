@@ -395,6 +395,10 @@ def _global(mode, opts, proxy, trusted):
         elif opts["acme_staging"]:
             lines.append("\tacme_ca %s" % LE_STAGING)
         lines.append("\tskip_install_trust")
+        # ECDSA P-384 keys for the sites' certificates (Caddy's default is P-256): OWASP's Transport Layer
+        # Security Cheat Sheet, "Use Strong Keys and Protect Them". A certificate already issued keeps its
+        # key until its next renewal.
+        lines.append("\tkey_type p384")
     if opts["cache_build"]:
         lines += ["\torder cache before rewrite", "\tcache {", "\t\tttl 300s", "\t\tapi {", "\t\t\tsouin", "\t\t}", "\t}"]
     lines += ["\tservers {", "\t\tprotocols h1 h2",

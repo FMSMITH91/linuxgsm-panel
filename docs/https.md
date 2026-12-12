@@ -83,8 +83,9 @@ yourname.duckdns.org {
 
 ## 4. Built-in self-signed HTTPS — the default (no domain, no proxy)
 
-This is **on by default** (`"use_https": true`): a self-signed certificate (ECDSA P-256, 397 days, the
-longest browsers accept; a new one is made at start-up once fewer than 30 days remain) under
+This is **on by default** (`"use_https": true`): a self-signed certificate (ECDSA P-384, as the OWASP
+Transport Layer Security Cheat Sheet recommends; 397 days, the longest browsers accept; a new one is
+made at start-up once fewer than 30 days remain, or when the one there has a P-256 key) under
 `data/ssl/`, serving `https://<your-ip>:5000` directly, renewed at start-up and with no domain. Set
 `"use_https": false` and restart to serve plain HTTP. It stands down behind a reverse proxy
 (`trust_proxy`), and behind Tailscale Serve when the panel is bound to `127.0.0.1`; on any other
@@ -118,8 +119,8 @@ certificate from a real certificate authority into the panel's built-in HTTPS, i
 
 Either way the panel checks the pair before using it (OWASP Transport Layer Security Cheat Sheet,
 "Certificates"). It **refuses** files it cannot read, a key with a passphrase, a key that is not the
-certificate's, and an expired certificate. It **notes**, and still uses: an RSA key under 2048 bits
-or a key type or curve browsers do not accept, an MD5 or SHA-1 signature, a panel address
+certificate's, and an expired certificate. It **notes**, and still uses: an RSA key under 2048 bits,
+an ECDSA key on P-256 (OWASP recommends P-384), or a key type or curve browsers do not accept, an MD5 or SHA-1 signature, a panel address
 (`site_domain`, or the name the page was opened by) missing from the certificate's subjectAltName, a
 self-signed certificate, a chain with no intermediate certificate or out of order, a certificate not
 valid yet, and 30 days or fewer left.

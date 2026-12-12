@@ -10,9 +10,9 @@ the tree before it:
 - pip-audit reads the pins as written (--disable-pip), fails a pin it cannot audit (--strict), and
   must have audited every pin: requirements-bootstrap.txt had been audited as zero packages;
 - Dependency Review fails at any severity; every Dependabot entry has Renovate's release-age cooldown;
-- the Semgrep job installs its lockfile and the packages it pins apart (mcp; the OpenTelemetry
-  family, held in part194) with --no-deps, and pip check follows, tolerating only semgrep's own pins
-  of those packages;
+- the Semgrep job installs its lockfile and the packages it pins apart (mcp, wcmatch) with --no-deps,
+  and pip check follows, tolerating only semgrep's own pins of those packages (the OpenTelemetry
+  family, once pinned apart too, is held in part194);
 - gitleaks runs its `git` command against an `[[allowlists]]` config, not the deprecated forms.
 
 HOW IT RUNS. The workflows are read as text (PyYAML is not installed in CI's test environment), and
@@ -484,12 +484,12 @@ _sg_inst27 = [_t for _w, _t in _ci_installs if _w == "security-code.yml"
 _sg_txt27 = _read27(".github", "ci-requirements", "semgrep.txt")
 _sg_mcp27 = _read27(".github", "ci-requirements", "semgrep-mcp.txt")
 _sg_in27 = _read27(".github", "ci-requirements", "semgrep.in")
-check("semgrep: the job installs semgrep.txt, semgrep-mcp.txt, semgrep-otel.txt and semgrep-wcmatch.txt, "
+check("semgrep: the job installs semgrep.txt, semgrep-mcp.txt and semgrep-wcmatch.txt, "
       "hash-checked, wheels only, --no-deps",
       len(_sg_inst27) == 1
       and [_sg_inst27[0][_i + 1] for _i, _t in enumerate(_sg_inst27[0]) if _t == "-r"]
       == [".github/ci-requirements/semgrep.txt", ".github/ci-requirements/semgrep-mcp.txt",
-          ".github/ci-requirements/semgrep-otel.txt", ".github/ci-requirements/semgrep-wcmatch.txt"]
+          ".github/ci-requirements/semgrep-wcmatch.txt"]
       and {"--require-hashes", "--no-deps", "--only-binary"} <= set(_sg_inst27[0])
       and "-r .github/ci-requirements/semgrep-mcp.txt" in " ".join(_SG27.split()),
       repr(_sg_inst27))
@@ -598,12 +598,11 @@ def _sg_pipcheck27(report):
         return _run_step27(_wf_run_block(_SG27, _SG_PC_STEP27), _env)
 
 
-# The report pip check gives with semgrep-mcp.txt and semgrep-otel.txt installed (measured in
+# The report pip check gives with semgrep-mcp.txt and semgrep-wcmatch.txt installed (measured in
 # python:3.11-slim), built from the pins so a Dependabot bump of any of the files moves it too.
-_sg_op27 = _sg_pins27(_read27(".github", "ci-requirements", "semgrep-otel.txt"))
-_SG_OTEL27 = "".join("semgrep %s has requirement %s~=1.37.0, but you have %s %s.\n" % (
-    _sg_p27.get("semgrep"), _n, _n, _sg_op27.get(_n))
-    for _n in ("opentelemetry-api", "opentelemetry-exporter-otlp-proto-http", "opentelemetry-sdk"))
+# The OpenTelemetry family is in semgrep.txt again (semgrep 1.188.0 asks for the fixed 1.45 line), so
+# pip check reports nothing for it.
+_SG_OTEL27 = ""
 _SG_PIN27 = "semgrep %s has requirement mcp==1.29.0, but you have mcp %s.\n" % (
     _sg_p27.get("semgrep"), _sg_mp27.get("mcp")) + _SG_OTEL27 + (
     "semgrep %s has requirement wcmatch~=8.3, but you have wcmatch %s.\n" % (_sg_p27.get("semgrep"), _sg_wp27.get("wcmatch")))

@@ -39,6 +39,7 @@
   "That is not a certificate name: use the name certbot shows, e.g. panel.example.com.": "Ese no es un nombre de certificado: usa el nombre que muestra certbot, p. ej. panel.example.com.",
   "There is no Let's Encrypt certificate called {name} on this host (sudo certbot certificates lists them).": "No hay ningún certificado de Let's Encrypt llamado {name} en este host (sudo certbot certificates los lista).",
   "The key is RSA {bits} bits. OWASP recommends at least 2048.": "La clave es RSA de {bits} bits. OWASP recomienda al menos 2048.",
+  "The key is on the P-256 curve. OWASP recommends P-384, or RSA of at least 2048 bits.": "La clave usa la curva P-256. OWASP recomienda P-384, o RSA de al menos 2048 bits.",
   "The key is on the {curve} curve. Browsers accept P-256 and P-384.": "La clave usa la curva {curve}. Los navegadores aceptan P-256 y P-384.",
   "The certificate is signed with {algo}. OWASP recommends SHA-256 or stronger.": "El certificado está firmado con {algo}. OWASP recomienda SHA-256 o superior.",
   "The certificate does not cover {names}, so a browser opening the panel by that name warns.": "El certificado no cubre {names}, así que un navegador que abra el panel con ese nombre avisará.",

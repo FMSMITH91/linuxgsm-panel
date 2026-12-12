@@ -1043,3 +1043,5 @@ f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 72306c92 IW4MAdmin moves to Microsoft's newest .NET 10 image.
 6fb0baf8 BlueMap moves to its newest image.
 4861baf4 Cloudflare Tunnel uses cloudflared 2026.12.0.
+1e3a6951 The panel's own HTTPS certificate moves to a stronger key.
+ee903465 Panel libraries updated.

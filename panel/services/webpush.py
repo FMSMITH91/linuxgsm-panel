@@ -238,6 +238,7 @@ def vapid_key():
         def _mutate(cfg):
             if _stored_key(cfg) is not None:
                 return
+            # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size -- Web Push requires P-256: RFC 8292 (VAPID) and RFC 8291 (message encryption) name this curve alone
             new = ec.generate_private_key(ec.SECP256R1())
             d = new.private_numbers().private_value.to_bytes(32, "big")
             cfg["push"] = dict(cfg.get("push") or {}, vapid_private=encrypt_secret(b64url(d)),
@@ -290,6 +291,7 @@ def encrypt(plaintext, ua_public, auth_secret, salt=None, as_private=None):
     if len(auth_secret) != 16:
         raise ValueError("the auth secret is 16 bytes")
     ua_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua_public)
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size -- Web Push requires P-256: RFC 8292 (VAPID) and RFC 8291 (message encryption) name this curve alone
     as_key = as_private or ec.generate_private_key(ec.SECP256R1())
     as_public = public_raw(as_key)
     salt = salt if salt is not None else os.urandom(16)
