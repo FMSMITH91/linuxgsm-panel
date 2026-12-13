@@ -168,6 +168,8 @@ class _Sb190:
         """
         text = script.replace("/home/" + _U190, self.home)
         env = dict(_os190.environ, PATH=self.fakebin + ":" + _os190.environ.get("PATH", "/usr/bin:/bin"))
+        # The panel's own command, run in this throwaway sandbox with its stand-in crontab first on PATH.
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
         p = _sp190.run(["bash", "-c", text], capture_output=True, text=True, timeout=180, cwd="/", env=env)  # nosec B603 B607
         return p.stdout + p.stderr, p.returncode
 
