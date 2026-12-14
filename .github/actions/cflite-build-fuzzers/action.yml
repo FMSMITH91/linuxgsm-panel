@@ -66,7 +66,7 @@ inputs:
     required: false
 runs:
   using: 'docker'
-  image: 'docker://gcr.io/oss-fuzz-base/clusterfuzzlite-build-fuzzers:ubuntu-24-04-v1@sha256:b62d6bd998e984d6474374738c5192ae56b65d889ad826fa3c5f0a1461a690d0'
+  image: 'docker://gcr.io/oss-fuzz-base/clusterfuzzlite-build-fuzzers:ubuntu-24-04-v1@sha256:0df57d9cee8ebae006001d1cc14bd0f45bf7493a81722da7b094eeca7c28f47d'
   env:
     ALLOWED_BROKEN_TARGETS_PERCENTAGE: ${{ inputs.allowed-broken-targets-percentage}}
     BAD_BUILD_CHECK: ${{ inputs.bad-build-check }}
