@@ -642,7 +642,7 @@
           },
           "24": {
             "eol": "2028-04-30",
-            "image": "docker.io/library/node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f"
+            "image": "docker.io/library/node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8"
           },
           "26": {
             "eol": "2029-04-30",
