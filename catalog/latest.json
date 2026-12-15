@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-10T03:30:24Z",
-  "issued": "2026-12-11T03:30:24Z",
+  "expires": "2027-01-14T00:45:12Z",
+  "issued": "2026-12-15T00:45:12Z",
   "schema": 1,
-  "seq": 12,
+  "seq": 13,
   "sites": {
     "caddy": {
       "assets": {
@@ -641,11 +641,11 @@
         "versions": {
           "22": {
             "eol": "2027-04-30",
-            "image": "docker.io/library/node@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb"
+            "image": "docker.io/library/node@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070"
           },
           "24": {
             "eol": "2028-04-30",
-            "image": "docker.io/library/node@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f"
+            "image": "docker.io/library/node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8"
           },
           "26": {
             "eol": "2029-04-30",
