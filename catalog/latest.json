@@ -9,15 +9,15 @@
       "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:5826e8e0239d65fc02d3bc1312598cbf329452152b4f334b1296cb4e1637fae3"
     },
     "iw4madmin": {
-      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7",
+      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:a84a78a01d38f9fe54058562a507c0fc24f9193625a4d3df124755a985d14d72",
       "sha256": "5c00c45297e3ee80cbc3d042561253a4673319ff3c5e641ab89aae6a1977fe1e",
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-14T00:45:12Z",
-  "issued": "2026-12-15T00:45:12Z",
+  "expires": "2027-01-16T23:45:59Z",
+  "issued": "2026-12-17T23:45:59Z",
   "schema": 1,
-  "seq": 13,
+  "seq": 14,
   "sites": {
     "caddy": {
       "assets": {
@@ -50,7 +50,7 @@
       }
     },
     "object_cache": {
-      "image": "docker.io/valkey/valkey@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742",
+      "image": "docker.io/valkey/valkey@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a",
       "version": "9"
     },
     "origin_pull": {
@@ -626,7 +626,7 @@
             "type": "verify-install"
           }
         ],
-        "version": "7.1.5"
+        "version": "7.2"
       }
     },
     "runtimes": {
@@ -649,7 +649,7 @@
           },
           "26": {
             "eol": "2029-04-30",
-            "image": "docker.io/library/node@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c"
+            "image": "docker.io/library/node@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
           }
         }
       }
@@ -668,16 +668,16 @@
     "wordpress": {
       "php": {
         "8.3": {
-          "image": "docker.io/library/wordpress@sha256:5514072bf6fadd563e98959724880fbc0afb99455a8644e878d373aabf7706d5"
+          "image": "docker.io/library/wordpress@sha256:0b650d28cda86f1ec9fbc724980942cc4cbf4880c891c054107887c919ad222d"
         },
         "8.4": {
-          "image": "docker.io/library/wordpress@sha256:7aa67f566e296026d1c318fd052d8d32dca54382cf834a8083c147a5ecc53f23"
+          "image": "docker.io/library/wordpress@sha256:9e466815ccce52582af902d0d3807555b50f3cbbaea0b3add2866d8a9f6a010a"
         },
         "8.5": {
-          "image": "docker.io/library/wordpress@sha256:d06359ad3dd77b89e3f49f4ab633222b5367a81d63d4bdf02013b94442147674"
+          "image": "docker.io/library/wordpress@sha256:ff285a7f8562c1bbfeb00e1a33353fa86d1608df6cbe45dd6055e65d2afb7594"
         }
       },
-      "version": "7.1.5"
+      "version": "7.2"
     },
     "wpcli": {
       "image": "docker.io/library/wordpress@sha256:df224f633697444bbd1d2ca54b357b4f86834f82a74881b3e1acfbcc761025bb",
