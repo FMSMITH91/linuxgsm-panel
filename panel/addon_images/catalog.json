@@ -623,7 +623,7 @@
             "type": "verify-install"
           }
         ],
-        "version": "7.1.5"
+        "version": "7.2"
       }
     },
     "runtimes": {
@@ -665,16 +665,16 @@
     "wordpress": {
       "php": {
         "8.3": {
-          "image": "docker.io/library/wordpress@sha256:5514072bf6fadd563e98959724880fbc0afb99455a8644e878d373aabf7706d5"
+          "image": "docker.io/library/wordpress@sha256:0b650d28cda86f1ec9fbc724980942cc4cbf4880c891c054107887c919ad222d"
         },
         "8.4": {
-          "image": "docker.io/library/wordpress@sha256:7aa67f566e296026d1c318fd052d8d32dca54382cf834a8083c147a5ecc53f23"
+          "image": "docker.io/library/wordpress@sha256:9e466815ccce52582af902d0d3807555b50f3cbbaea0b3add2866d8a9f6a010a"
         },
         "8.5": {
-          "image": "docker.io/library/wordpress@sha256:d06359ad3dd77b89e3f49f4ab633222b5367a81d63d4bdf02013b94442147674"
+          "image": "docker.io/library/wordpress@sha256:ff285a7f8562c1bbfeb00e1a33353fa86d1608df6cbe45dd6055e65d2afb7594"
         }
       },
-      "version": "7.1.5"
+      "version": "7.2"
     },
     "wpcli": {
       "image": "docker.io/library/wordpress@sha256:df224f633697444bbd1d2ca54b357b4f86834f82a74881b3e1acfbcc761025bb",
