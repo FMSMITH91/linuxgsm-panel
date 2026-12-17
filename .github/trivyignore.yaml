@@ -24,7 +24,18 @@ vulnerabilities:
       - "pkg:deb/ubuntu/libc6"
       - "pkg:deb/ubuntu/locales"
     statement: "BlueMap and IW4MAdmin images: needs setuid; add-on containers run with NoNewPrivileges"
-    expired_at: 2026-12-16
+    expired_at: 2026-12-24
+  # shadow-utils (CVE-2026-150246, published 2026-12-15) in IW4MAdmin's base, Microsoft's ASP.NET Core 10 image
+  # (Ubuntu 24.04): Ubuntu's fixed login (1:4.13+dfsg1-4ubuntu3.4) is not in the base yet; Renovate's aspnet digest
+  # update (catalog) takes it when Microsoft rebuilds. Not reachable as deployed: the flaw is a local privilege
+  # escalation through AccountsService over D-Bus, neither of which the container has, and the container runs with
+  # NoNewPrivileges=true and every capability dropped.
+  - id: CVE-2026-150246
+    purls:
+      - "pkg:deb/ubuntu/login"
+      - "pkg:deb/ubuntu/passwd"
+    statement: "IW4MAdmin base image: needs AccountsService over D-Bus (absent); NoNewPrivileges, no capabilities"
+    expired_at: 2026-12-24
   # BlueMap's pinned image (Ubuntu 22.04). Upstream rebuilt its v5 tag on 2026-11-21 with these OS
   # packages refreshed, and Renovate proposes that digest daily. Not reachable as deployed: apt never
   # runs in the container; the JVM does its own TLS and the container reaches nothing outside
@@ -53,6 +64,63 @@ vulnerabilities:
       - "pkg:maven/at.yawk.lz4/lz4-java"
     statement: "BlueMap image: needs another local user on a shared /tmp; the container's /tmp is private"
     expired_at: 2026-12-21
+  # Go's standard library 1.27.4 (CVE-2026-97044, -97047, -97048, -97049, -97050, -97053; fixed in 1.27.5) and
+  # golang.org/x/net 0.62.0 (CVE-2026-97044, -97047; fixed in 0.64.0), published 2026-12-16, in two Go programs the
+  # websites run: the page cache's Caddy build (its pinned builder image carries Go 1.27.4; no Caddy release is
+  # newer than 2.11.9) and Cloudflare's tunnel connector (2026.12.1 and 2026.12.2, out 2026-12-16 and -17, are under
+  # the project's 7-day release age until 2026-12-23). TEMPORARY, one week: Renovate proposes the new builder digest
+  # and connector release in the catalog branch, and these entries go when those land. The flaws are denial of
+  # service through crafted headers or host names and an HTTPS-proxy information leak; each is scoped to its binary.
+  - id: CVE-2026-97044
+    purls:
+      - "pkg:golang/stdlib"
+      - "pkg:golang/golang.org/x/net"
+    paths:
+      - "usr/bin/caddy"
+      - "usr/local/bin/cloudflared"
+    statement: "Page cache Caddy and tunnel connector: Go 1.27.4 / x/net 0.62.0; fixed builds not out a week yet"
+    expired_at: 2026-12-24
+  - id: CVE-2026-97047
+    purls:
+      - "pkg:golang/stdlib"
+      - "pkg:golang/golang.org/x/net"
+    paths:
+      - "usr/bin/caddy"
+      - "usr/local/bin/cloudflared"
+    statement: "Page cache Caddy and tunnel connector: Go 1.27.4 / x/net 0.62.0; fixed builds not out a week yet"
+    expired_at: 2026-12-24
+  - id: CVE-2026-97048
+    purls:
+      - "pkg:golang/stdlib"
+    paths:
+      - "usr/bin/caddy"
+      - "usr/local/bin/cloudflared"
+    statement: "Page cache Caddy and tunnel connector: Go 1.27.4; fixed builds not out a week yet"
+    expired_at: 2026-12-24
+  - id: CVE-2026-97049
+    purls:
+      - "pkg:golang/stdlib"
+    paths:
+      - "usr/bin/caddy"
+      - "usr/local/bin/cloudflared"
+    statement: "Page cache Caddy and tunnel connector: Go 1.27.4; fixed builds not out a week yet"
+    expired_at: 2026-12-24
+  - id: CVE-2026-97050
+    purls:
+      - "pkg:golang/stdlib"
+    paths:
+      - "usr/bin/caddy"
+      - "usr/local/bin/cloudflared"
+    statement: "Page cache Caddy and tunnel connector: Go 1.27.4; fixed builds not out a week yet"
+    expired_at: 2026-12-24
+  - id: CVE-2026-97053
+    purls:
+      - "pkg:golang/stdlib"
+    paths:
+      - "usr/bin/caddy"
+      - "usr/local/bin/cloudflared"
+    statement: "Page cache Caddy and tunnel connector: Go 1.27.4; fixed builds not out a week yet"
+    expired_at: 2026-12-24
   # npm's bundled tar in the websites' Node.js images (node@22, node@24, node@26), TEMPORARY. npm 11.21.3
   # and 12.2.3 (the newest releases) bundle tar ^7.5.22, and these advisories (2026-12-01/02,
   # CVE-2026-140229 of 2026-12-05, CVE-2026-140118/140119 of 2026-12-07) are fixed only in tar 8.x, a
@@ -67,144 +135,144 @@ vulnerabilities:
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140119
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140229
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140230
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140231
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140234
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140235
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140236
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140238
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140239
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140240
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140241
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140244
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140245
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140246
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140247
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140248
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140249
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140250
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140251
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
   - id: CVE-2026-140252
     purls:
       - "pkg:npm/tar"
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     statement: "Node.js images: npm bundles tar 7.x; fixed only in tar 8, which no npm release bundles yet"
-    expired_at: 2026-12-17
+    expired_at: 2026-12-24
