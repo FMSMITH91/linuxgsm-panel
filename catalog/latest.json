@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-16T23:45:59Z",
-  "issued": "2026-12-17T23:45:59Z",
+  "expires": "2027-01-17T14:14:58Z",
+  "issued": "2026-12-18T14:14:58Z",
   "schema": 1,
-  "seq": 14,
+  "seq": 15,
   "sites": {
     "caddy": {
       "assets": {
@@ -33,7 +33,7 @@
       "version": "2.11.9"
     },
     "caddy_cache": {
-      "base": "docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
+      "base": "docker.io/library/caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
       "builder": "docker.io/library/caddy@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707",
       "caddy": "2.11.9",
       "module": "github.com/caddyserver/cache-handler",
