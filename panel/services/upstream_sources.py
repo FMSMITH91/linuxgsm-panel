@@ -162,27 +162,33 @@ def fetch(url, limit=META_MAX, headers=None, method="GET", run=None, resolve=soc
         raise Refused("curl is not installed" if curl is None else "no program runner was given")
     with tempfile.TemporaryDirectory(prefix="upstream-") as tmp:
         ctx = {"tmp": tmp, "curl": curl, "run": run, "resolve": resolve}
-        for _hop in range(6):
-            status, got, out = _curl(ctx, allowed(url), limit, headers, method)
-            nxt = urllib.parse.urljoin(url, got.get("location", "")) if status in (301, 302, 303, 307, 308) else ""
-            if not nxt:
-                break
-            if urllib.parse.urlsplit(nxt).hostname != urllib.parse.urlsplit(url).hostname:
-                headers = None
-            url = nxt
-        else:
-            raise Refused("too many redirects: %s" % url[:120])
+        url, status, got, out = _follow(ctx, url, limit, headers, method)
         if status == 404:
             return None, {}
         if status != 200:
             raise Refused("%s answered %s" % (url[:120], status))
-        body = b""
-        if method != "HEAD":
-            with open(out, "rb") as fh:
-                body = fh.read(limit + 1)
+        body = _read_body(out, limit) if method != "HEAD" else b""
     if len(body) > limit:
         raise Refused("larger than expected: %s" % url[:120])
     return body, got
+
+
+def _follow(ctx, url, limit, headers, method):
+    """(final url, status, headers, body path): up to six requests, each redirect only to an allowed URL."""
+    for _hop in range(6):
+        status, got, out = _curl(ctx, allowed(url), limit, headers, method)
+        nxt = urllib.parse.urljoin(url, got.get("location", "")) if status in (301, 302, 303, 307, 308) else ""
+        if not nxt:
+            return url, status, got, out
+        if urllib.parse.urlsplit(nxt).hostname != urllib.parse.urlsplit(url).hostname:
+            headers = None      # the request's own headers (a registry token) never go to another host
+        url = nxt
+    raise Refused("too many redirects: %s" % url[:120])
+
+
+def _read_body(path, limit):
+    with open(path, "rb") as fh:
+        return fh.read(limit + 1)
 
 
 def _body(get, url, limit=META_MAX):
@@ -257,6 +263,11 @@ def _drupal_release(block, branches):
         return None
     if '<security covered="1">' not in block or "<value>Insecure</value>" in block:
         return None
+    return _drupal_file(block, v)
+
+
+def _drupal_file(block, v):
+    """The Release of Drupal `v` from its <release> `block` when it names the archive and its page, else None."""
     url = "https://ftp.drupal.org/files/projects/drupal-%s.tar.gz" % v
     m = re.search(r"<file><url>%s</url><archive_type>tar\.gz</archive_type><md5>([0-9a-f]{32})</md5>"
                   r"<size>([0-9]{1,10})</size>" % re.escape(url), block)
@@ -343,6 +354,16 @@ def wordpress_version(get):
 
 
 # ── images ──────────────────────────────────────────────────────────────────────────────────────
+def _token(get, registry, repo, auth, tokens):
+    """The registry's anonymous pull token for `repo` (kept in `tokens` for the rest of the pass)."""
+    if repo not in tokens:
+        token = _json(get, auth % repo).get("token")
+        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,8192}", token):
+            raise Refused("%s gave no pull token" % registry)
+        tokens[repo] = token
+    return tokens[repo]
+
+
 def image_digest(get, image, tag, tokens=None):
     """`image`@<digest> of `image`'s tag `tag` (read with HEAD), or None when the registry has no such tag."""
     if not re.fullmatch(_IMAGE, image) or not re.fullmatch(_TAG, tag):
@@ -351,13 +372,7 @@ def image_digest(get, image, tag, tokens=None):
     host, auth = REGISTRIES[registry]
     headers = {"Accept": INDEX}
     if auth:
-        tokens = {} if tokens is None else tokens
-        if repo not in tokens:
-            token = _json(get, auth % repo).get("token")
-            if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,8192}", token):
-                raise Refused("%s gave no pull token" % registry)
-            tokens[repo] = token
-        headers["Authorization"] = "Bearer " + tokens[repo]
+        headers["Authorization"] = "Bearer " + _token(get, registry, repo, auth, {} if tokens is None else tokens)
     found, hdrs = get("https://%s/v2/%s/manifests/%s" % (host, repo, tag), 0, headers, "HEAD")
     digest = hdrs.get("docker-content-digest", "")
     if found is None and not digest:
@@ -505,13 +520,16 @@ def _image_track_problems(path, tag, doc):
     names = _PLACE.findall(tag) if isinstance(tag, str) else []
     if not isinstance(tag, str) or not re.fullmatch(_TAG, _PLACE.sub("0", tag)) or not set(names) <= VERSION_PATHS:
         return ["upstream.images.%s: a tag, naming at most the versions %s" % (path, ", ".join(sorted(VERSION_PATHS)))]
-    if doc is not None:
-        try:
-            pin = get_path(doc, tuple(path.split("/")))
-        except (KeyError, TypeError, IndexError):
-            return ["upstream.images.%s: the catalog has no such pin" % path]
-        if not (isinstance(pin, str) and re.fullmatch(_IMAGE + r"@sha256:" + _SHA, pin)):
-            return ["upstream.images.%s: not an image pinned by digest on a registry followed" % path]
+    return _pin_problems(path, doc) if doc is not None else []
+
+
+def _pin_problems(path, doc):
+    try:
+        pin = get_path(doc, tuple(path.split("/")))
+    except (KeyError, TypeError, IndexError):
+        return ["upstream.images.%s: the catalog has no such pin" % path]
+    if not (isinstance(pin, str) and re.fullmatch(_IMAGE + r"@sha256:" + _SHA, pin)):
+        return ["upstream.images.%s: not an image pinned by digest on a registry followed" % path]
     return []
 
 
@@ -522,17 +540,20 @@ def upstream_problems(section, doc=None):
     resolver does not know is skipped, not refused: a catalog that adds one must not stop older panels.
     """
     if not (isinstance(section, dict) and set(section) == {"images", "releases"}
-            and isinstance(section["images"], dict) and isinstance(section["releases"], dict)):
+            and all(isinstance(section[k], dict) for k in ("images", "releases"))):
         return ["upstream: exactly images and releases"]
     out = [p for path, tag in sorted(section["images"].items(), key=lambda kv: str(kv[0]))
            for p in _image_track_problems(path, tag, doc)]
-    for rid, value in sorted(section["releases"].items(), key=lambda kv: str(kv[0])):
-        spec = RELEASES.get(rid)
-        if spec is None:
-            continue
-        if not (isinstance(value, str) and re.fullmatch(_REPO if spec[1] else re.escape(rid), value)):
-            out.append("upstream.releases.%s: %s" % (rid, "a GitHub owner/repository" if spec[1] else "its own name"))
-    return out
+    return out + [p for rid, value in sorted(section["releases"].items(), key=lambda kv: str(kv[0]))
+                  for p in _release_track_problems(rid, value)]
+
+
+def _release_track_problems(rid, value):
+    """Why release track `rid` -> `value` is refused; [] when it passes or `rid` is one this resolver does not know."""
+    spec = RELEASES.get(rid)
+    if spec is None or (isinstance(value, str) and re.fullmatch(_REPO if spec[1] else re.escape(rid), value)):
+        return []
+    return ["upstream.releases.%s: %s" % (rid, "a GitHub owner/repository" if spec[1] else "its own name")]
 
 
 # ── resolving ───────────────────────────────────────────────────────────────────────────────────

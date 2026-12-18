@@ -397,12 +397,12 @@ def _s293_renovate():
     cat = _json293.loads(_read293(_CATALOG293))
     cfg = _json293.loads(_read293(os.path.join(_root, ".github", "renovate.json")))
     up = cat["upstream"]
-    followed = {up["images"].get("addons/%s/%s" % (a, k)) and (a, k) for a, e in cat["addons"].items() for k in e
-                if k in ("base", "image")}
+    pins = [(a, k) for a, e in cat["addons"].items() for k in e if k in ("base", "image")]
+    followed = [p for p in pins if "addons/%s/%s" % p in up["images"]]
+    readers = [m for m in cfg["customManagers"] if "addon_images" in str(m.get("managerFilePatterns"))]
     eq("upstream: every add-on image pin has a track panels follow themselves, B3's and IW4MAdmin's releases too, and "
        "Renovate reads no add-on file",
-       (sorted(x for x in followed if x), sorted(k for k in up["releases"] if k in cat["addons"]),
-        [m for m in cfg["customManagers"] if any("addon_images" in f for f in m.get("managerFilePatterns") or [])]),
+       (sorted(followed), sorted(k for k in up["releases"] if k in cat["addons"]), readers),
        ([("b3", "base"), ("bluemap", "image"), ("iw4madmin", "base")], ["b3", "iw4madmin"], []))
 
 

@@ -145,15 +145,20 @@ def main(argv, get=fetch, catalog=CATALOG):
         sys.stderr.write("site_app_versions: the catalog's upstream section is refused: %s\n" % problems[:3])
         return 1
     sets, refused = plan(doc, get)
-    for path, value in sets:
-        sys.stdout.write("%s: %s\n" % ("/".join(map(str, path)), json.dumps(value, sort_keys=True)))
-    for track, why in refused:
-        sys.stdout.write("%s: refused: %s\n" % (track, why))
+    _say(sets, refused)
     if target:
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(_applied(doc, sets), indent=2, sort_keys=True) + "\n")
         return 0
     return 1 if refused else 0
+
+
+def _say(sets, refused):
+    """One line per pin found and per refused track, on stdout."""
+    for path, value in sets:
+        sys.stdout.write("%s: %s\n" % ("/".join(map(str, path)), json.dumps(value, sort_keys=True)))
+    for track, why in refused:
+        sys.stdout.write("%s: refused: %s\n" % (track, why))
 
 
 def inside(path):
