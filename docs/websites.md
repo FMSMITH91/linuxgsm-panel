@@ -133,25 +133,25 @@ cards say to use the app's own "Forgot password" link, which needs the site to s
 
 ## New app versions
 
-A new install always uses the app release and the container images named in the signed catalog, which
-every panel fetches once a day, so a new release of WordPress, phpBB, Drupal, MyBB or SMF reaches new
-installs without a panel update. This is how a new release gets there:
+A new install always uses the newest app release and container images your panel has accepted, so a new
+release of WordPress, phpBB, Drupal or MyBB reaches new installs with no panel update and no change to the
+project. This is how a new release gets there:
 
-1. Every day a job in the project's CI looks for each app's newest stable release on the version line the
-   panel supports (phpBB 3.3, Drupal 11, MyBB 1.8, SMF 2.1; WordPress's newest release), from the app's
-   own release source. It downloads the official archive and checks it against the checksum the app's
-   publisher publishes: phpBB's `.sha256` file, the SHA-256 on Drupal's release page, the SHA-256 GitHub
-   records for MyBB's release. SMF publishes none, so its archive's SHA-256 is recorded as downloaded.
-   WordPress comes inside the official WordPress image, so its new version is that image's.
-2. When a release is newer, the job pushes a branch that changes the release's version, address and
-   SHA-256 in the catalog, and opens an issue naming it. The site images (PHP, Node.js, WordPress, the
-   static sites' web server, the object cache, the tunnel connector) and npm are kept current the same way,
-   each within its supported version line, by the project's dependency bot.
-3. A person with write access opens the pull request from that branch into the catalog's own branch,
-   `catalog` (the project's jobs may not open or approve pull requests themselves). Its checks build and
-   scan the images and check the catalog, and the person reviews and merges it. The catalog is then
-   signed, and panels pick it up within a day, with no panel release.
-4. The next install uses the new release.
+1. Once a day your panel asks each app's own release source for its newest stable release on the version
+   line the panel supports (phpBB 3.3, Drupal 11, MyBB 1.8; WordPress's newest release), with the checksum
+   its publisher publishes: phpBB's `.sha256` file, the SHA-256 on Drupal's release page, the SHA-256 GitHub
+   records for MyBB's release. WordPress comes inside the official WordPress image, so its new version is
+   that image's. The site images (PHP, Node.js, WordPress, the static sites' web server, the object cache,
+   the tunnel connector, the web proxy) and npm are followed the same way, each within its supported line.
+2. A release is used once it has been out the minimum release age (Settings → Outside services, 7 days by
+   default), so a bad release has time to be found and withdrawn first.
+3. The next install uses the new release, and checks its archive against the publisher's checksum before it
+   unpacks it.
+
+SMF is the exception: its downloads have no published checksum, so a new SMF release comes with the signed
+catalog the project publishes. Turn *App and add-on releases from their publishers* off in Settings → Outside
+services to use only the signed catalog for every app. [websites-runtime.md](websites-runtime.md#newer-releases-from-their-publishers)
+has the details.
 
 **An existing site is not changed by any of this.** WordPress keeps itself up to date through WordPress's
 own update servers, which its site may reach. The other apps' existing sites are updated from the app's

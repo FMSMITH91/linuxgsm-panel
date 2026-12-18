@@ -396,15 +396,14 @@ def _s293_no_defaults():
 def _s293_renovate():
     cat = _json293.loads(_read293(_CATALOG293))
     cfg = _json293.loads(_read293(os.path.join(_root, ".github", "renovate.json")))
-    addon_mgrs = [m for m in cfg["customManagers"] if any("addon_images" in f for f in m.get("managerFilePatterns") or [])
-                  and not m.get("description", "").startswith("Websites:")]   # the websites' managers: part314
-    caught = _caught293(addon_mgrs, _read293(_CATALOG293))
-    pins = {v.split("@")[-1] for e in cat["addons"].values() for v in e.values()}
-    eq("Renovate: the five add-on managers read the catalog alone (never addons.py or a Containerfile) and between "
-       "them match every pin in it",
-       (len(addon_mgrs), [m for m in addon_mgrs if m["managerFilePatterns"] != ["/^panel/addon_images/catalog\\.json$/"]],
-        "services/addons" in _read293(os.path.join(_root, ".github", "renovate.json")), sorted(pins - caught)),
-       (5, [], False, []))
+    up = cat["upstream"]
+    followed = {up["images"].get("addons/%s/%s" % (a, k)) and (a, k) for a, e in cat["addons"].items() for k in e
+                if k in ("base", "image")}
+    eq("upstream: every add-on image pin has a track panels follow themselves, B3's and IW4MAdmin's releases too, and "
+       "Renovate reads no add-on file",
+       (sorted(x for x in followed if x), sorted(k for k in up["releases"] if k in cat["addons"]),
+        [m for m in cfg["customManagers"] if any("addon_images" in f for f in m.get("managerFilePatterns") or [])]),
+       ([("b3", "base"), ("bluemap", "image"), ("iw4madmin", "base")], ["b3", "iw4madmin"], []))
 
 
 def _s293_lists():

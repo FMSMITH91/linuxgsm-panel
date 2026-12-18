@@ -259,10 +259,10 @@ version installed, and the one Update installs: **Update available: 2.0.2 (7c3bb
 **Update** downloads or builds the new image, writes the unit again and restarts the add-on; its data, settings
 and database are kept. It asks for the password like Install, and it is audited. A start, Apply or Update you ask
 for clears the unit's start limit first (5 starts in 10 minutes, kept against a crash loop), so a run of changes
-doesn't leave the add-on down; if systemd still refuses a start for that limit, the card says so. The panel's pins themselves are
-proposed daily by Renovate (B3's fork releases, IW4MAdmin's releases and the `aspnet:10.0` digest, BlueMap's `v5` digest,
-`python:3.15-slim`'s digest) in `panel/addon_images/catalog.json`, on the catalog's own branch (`catalog`), so a new
-add-on version is published without a panel release.
+doesn't leave the add-on down; if systemd still refuses a start for that limit, the card says so. Each panel follows the add-ons'
+releases itself (B3's fork releases, IW4MAdmin's releases and the `aspnet:10.0` digest, BlueMap's `v5` digest,
+`python:3.15-slim`'s digest), so a new add-on version needs no panel release and no change to this repository
+("Newer releases from their publishers", below).
 
 ### New add-on versions without a panel update
 
@@ -287,11 +287,25 @@ and the panel's own pins are used.
 - **An expired catalog offers nothing.** It keeps naming the version you may have installed from it, but offers no
   update until a newer one is fetched, and the card says it has expired.
 - **It installs in the nightly window.** A newer pin lights the card's **Update** button (the row says where the
-  version came from: *built into this panel*, or *signed add-on catalog #N of date*), and the add-on is updated by
+  version came from: *built into this panel*, *signed add-on catalog #N of date*, or *its publisher's newest release,
+  checked date*), and the add-on is updated by
   itself in the next nightly window unless its automatic updates are off on the Updates page, or its game server has
   players on. A pin the catalog marks as a security update installs even then. See [updates.md](updates.md).
 
-The catalog moves digests, release tags and commits. A Renovate bump that changes B3's or IW4MAdmin's build files
+### Newer releases from their publishers
+
+Each pin in the catalog names in its `upstream` section what it follows: BlueMap's `v5` tag, `python:3.15-slim` and
+`aspnet:10.0` by digest, B3's fork releases (tag and commit) and IW4MAdmin's releases (tag, and the sha256 GitHub
+records for its archive). Once a day the panel asks each publisher itself (`panel/services/upstream_versions.py`) and
+offers a newer release once it has been out the minimum release age (Settings → Outside services, 7 days by default;
+B3's fork is this project's own and waits none): its publisher's date, or for an image's new digest, the time the panel
+first saw it there. A resolved pin is never older than the one it replaces, and the result must pass the same checks
+as a signed catalog, or the catalog's pins are used. The result is kept in the panel's data folder
+(`upstream-versions.json`, mode 0600). Turn *App and add-on releases from their publishers* off in Settings → Outside
+services to use the signed catalog alone. docs/websites-runtime.md has the details (hosts, checks, the CI job that
+checks each source daily).
+
+The catalog moves digests, release tags and commits. A change that B3's or IW4MAdmin's build files
 (their Containerfile, entrypoint or B3's locked requirements) still ships with a panel update, because the build files
 live in the panel; digest, tag and commit bumps do not.
 

@@ -25,6 +25,7 @@ DBIP = "outside_dbip"
 WEBSITE_ALLOW_URL = "outside_website_allow_url"
 GAME_UPDATE_CHECK = "outside_game_update_check"
 CLOUDFLARE_DNS = "outside_cloudflare_dns"
+UPSTREAM_RELEASES = "outside_upstream_releases"
 # The breached-password check (Have I Been Pwned's range API) keeps the key it was built with.
 BREACH_CHECK = "breach_check_online"
 
@@ -48,6 +49,13 @@ SERVICES = (
              "characters of the password's SHA-1 hash are sent.",
      "confirm": "Turn off the breached-password check? Passwords that appear in public breaches but "
                 "not on the panel's own lists will be accepted.",
+     "owasp": "OWASP recommends on."},
+    {"key": UPSTREAM_RELEASES, "label": "App and add-on releases from their publishers (Docker Hub, GitHub, the apps' own sites)",
+     "note": "Once a day the panel asks each publisher for a newer release of the images, add-ons and website apps it "
+             "installs, and offers it once it is as old as the age below. Off: only the versions in the signed "
+             "catalog are offered.",
+     "confirm": "Turn off following releases from their publishers? New versions, security fixes included, then "
+                "arrive only with the signed catalog.",
      "owasp": "OWASP recommends on."},
     {"key": LGSM_GITHUB, "label": "LinuxGSM game list and release notes (GitHub)",
      "note": "Off: the game list comes from the copy already downloaded (a new install has none); no "

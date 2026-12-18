@@ -18,6 +18,7 @@ from panel.security.account_guard import step_up_required
 from panel.security import owner as _owner
 from panel.services.monitoring import _autoblock_threshold
 from panel.services import host_reboot as _hr
+from panel.services import upstream_versions as _upstream
 from sqlalchemy.exc import IntegrityError
 from panel.core.http import (_form_credential, _form_err, _form_ok, _json_body, _json_str)
 from panel.core.validation import (_int_or, _valid_hex_color, generate_password,
@@ -69,6 +70,9 @@ def _register_panel_settings(app):
             "reboot_wait_max_hours": _hr.wait_max_hours(),
             "reboot_restore_no_autostart": _hr.restore_no_autostart(),
             "require_2fa": bool(cfg.get("require_2fa")),
+            "upstream_min_age_days": _upstream.age_days(cfg.get(_upstream.AGE_KEY, _upstream.DEFAULT_AGE_DAYS)),
+            "upstream_age_short": _upstream.age_days(cfg.get(_upstream.AGE_KEY, _upstream.DEFAULT_AGE_DAYS))
+            < _upstream.DEFAULT_AGE_DAYS,
         }),
             outside=outside_services.form_rows(cfg))
 
@@ -98,13 +102,17 @@ def _register_panel_settings(app):
                                          _hr.DEFAULT_WAIT_HOURS), 720))
         reboot_restore = bool(f.get("reboot_restore_no_autostart"))
         outside = outside_services.parse_form(f)      # {} when the post has no switches block
+        # The minimum release age rides the switches' block: a post without it keeps the stored value.
+        if outside:
+            outside[_upstream.AGE_KEY] = _upstream.age_days(f.get(_upstream.AGE_KEY))
         update_check_was = outside_services.enabled(outside_services.UPDATE_CHECK)
         changed = []
 
         def _mut(cfg):
             changed[:] = [session_policy.change_note(cfg, lifetimes),   # once, however often it runs
                           session_policy.switch_note(cfg, f.get("require_2fa"), protection),
-                          outside_services.change_note(cfg, outside)]
+                          outside_services.change_note(cfg, outside),
+                          _age_note(cfg, outside)]
             cfg.update(outside)
             cfg.update({
                 "site_title": title, "site_domain": domain, "login_tagline": tagline,
@@ -125,6 +133,14 @@ def _register_panel_settings(app):
             _forget_update_status()
         flash("Settings saved.", "success")
         return redirect(url_for("panel_settings"))
+
+
+def _age_note(cfg, outside):
+    """The audit detail for a changed minimum release age ("" when unchanged or not posted)."""
+    new = outside.get(_upstream.AGE_KEY)
+    if new is None or _upstream.age_days(cfg.get(_upstream.AGE_KEY, _upstream.DEFAULT_AGE_DAYS)) == new:
+        return ""
+    return "Minimum release age: %d days" % new
 
 
 def _forget_update_status():

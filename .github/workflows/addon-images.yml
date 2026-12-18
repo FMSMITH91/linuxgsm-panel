@@ -27,8 +27,13 @@ name: Add-on images
 # before it can merge, so a Renovate digest or base-image update cannot merge on a red scan. By
 # hand (workflow_dispatch), to scan main at once. The app catalog lives on its own branch, `catalog`
 # (.github/workflows/catalog.yml): its pull requests are scanned the same way, each push to it is
-# scanned in full (tools/sign-catalog.sh signs only a commit whose scan passed), and the daily run
-# scans `catalog`'s pins, which are what panels fetch.
+# scanned in full (tools/sign-catalog.sh signs only a commit whose scan passed). The daily run scans what
+# panels take today: `catalog`'s pins with the newer releases panels resolve from their publishers
+# (panel/services/upstream_versions.py) laid over them, resolved here with the panels' own code
+# (.github/scripts/site_app_versions.py apply, no release age: the newest, which panels take once it is old
+# enough). That run is a warning only (continue-on-error): panels take upstream releases with no change here,
+# so a finding there cannot hold them back; it is for the operator to read, and an accepted finding is still
+# an entry in .github/trivyignore.yaml.
 #
 # No secret and a read-only token: every image is public, so pulls are anonymous, and nothing is
 # pushed or uploaded. The scanners run from images pinned by tag and digest (Renovate proposes new
@@ -56,6 +61,8 @@ jobs:
     name: Add-on images (Trivy, hadolint)
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    # The daily run scans upstream releases panels take on their own: a warning, never a block (above).
+    continue-on-error: ${{ github.event_name == 'schedule' }}
     permissions:
       contents: read   # checks out the Containerfiles and the pins; nothing is written
       pull-requests: read   # the scope step lists the pull request's files
@@ -117,6 +124,9 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'catalog' || '' }}
           # The scan reads the tree; no step here needs the job token.
           persist-credentials: false
+      - name: Lay the releases panels resolve from their publishers over the catalog (daily run)
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'
+        run: python3 -I .github/scripts/site_app_versions.py apply panel/addon_images/catalog.json
       - name: What will be scanned
         if: steps.scope.outputs.run == 'true'
         run: python3 .github/scripts/addon_images.py plan

@@ -18,5 +18,6 @@
   "it has expired": "il a expiré",
   "it leaves out an add-on this panel installs": "il omet un module que ce panneau installe",
   "an add-on in it is not pinned by a full sha256 digest and release": "un de ses modules n'est pas épinglé par une empreinte sha256 complète et une version",
-  "Checking for new add-on versions…": "Recherche de nouvelles versions des modules…"
+  "Checking for new add-on versions…": "Recherche de nouvelles versions des modules…",
+  "Version source: its publisher's newest release, checked {date}.": "Source de la version : la dernière version de son éditeur, vérifiée le {date}."
 }
