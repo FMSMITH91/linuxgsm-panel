@@ -96,7 +96,7 @@ _HOSTS223 = {"github.com:443", "api.github.com:443", "uploads.github.com:443", "
              # The site app versions job's: its script's fixed hosts (part314 holds the two lists equal), the apps'
              # release sources and archives, GitHub's tag archives and Docker Hub's registry for WordPress's digests.
              "codeload.github.com:443", "api.wordpress.org:443", "auth.docker.io:443", "registry-1.docker.io:443",
-             "version.phpbb.com:443", "download.phpbb.com:443", "updates.drupal.org:443", "www.drupal.org:443",
+             "version.phpbb.com:443", "download.phpbb.com:443", "updates.drupal.org:443", "classic.drupal.org:443",
              "ftp.drupal.org:443", "mybb.com:443"}
 _BLOCK223 = {("actionlint.yml", "actionlint"), ("ci.yml", "gamedig-lockfile"), ("ci.yml", "coverage"),
              ("ci.yml", "js-coverage"), ("ci.yml", "checks"), ("ci.yml", "checks-verdict"),
