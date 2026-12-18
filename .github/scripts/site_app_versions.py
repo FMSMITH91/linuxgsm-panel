@@ -48,7 +48,7 @@ CATALOG = os.path.join(ROOT, "panel", "addon_images", "catalog.json")
 HOSTS = frozenset({
     "api.github.com", "github.com", "codeload.github.com", "release-assets.githubusercontent.com",
     "objects.githubusercontent.com", "api.wordpress.org", "auth.docker.io", "registry-1.docker.io",
-    "version.phpbb.com", "download.phpbb.com", "updates.drupal.org", "www.drupal.org", "ftp.drupal.org",
+    "version.phpbb.com", "download.phpbb.com", "updates.drupal.org", "classic.drupal.org", "ftp.drupal.org",
     "mybb.com"})
 META_MAX = 4 * 1024 * 1024
 ARCHIVE_MAX = 96 * 1024 * 1024
@@ -220,7 +220,7 @@ def _drupal_release(block, branches):
     url = "https://ftp.drupal.org/files/projects/drupal-%s.tar.gz" % v
     m = re.search(r"<file><url>%s</url><archive_type>tar\.gz</archive_type><md5>([0-9a-f]{32})</md5>"
                   r"<size>([0-9]{1,10})</size>" % re.escape(url), block)
-    page = "https://www.drupal.org/project/drupal/releases/%s" % v
+    page = "https://classic.drupal.org/project/drupal/releases/%s" % v
     if m is None or _tag(block, "release_link") != page:
         return None
     return Release(v, url, {"md5": m.group(1), "size": int(m.group(2))}, page)

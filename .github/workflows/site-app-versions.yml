@@ -55,7 +55,7 @@ jobs:
             version.phpbb.com:443
             download.phpbb.com:443
             updates.drupal.org:443
-            www.drupal.org:443
+            classic.drupal.org:443
             ftp.drupal.org:443
             mybb.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

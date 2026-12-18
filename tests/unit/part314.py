@@ -354,7 +354,7 @@ def _upstream314(**over):
     mybb, smf = _zipped314(["Upload/index.php", "Documentation/readme.html"]), _tarred314(["SMF-2.1.9/index.php"])
     d_url = "https://ftp.drupal.org/files/projects/drupal-11.4.15.tar.gz"
     rel = ("<release><name>drupal {v}</name><version>{v}</version><status>published</status><release_link>"
-           "https://www.drupal.org/project/drupal/releases/{v}</release_link><files><file><url>"
+           "https://classic.drupal.org/project/drupal/releases/{v}</release_link><files><file><url>"
            "https://ftp.drupal.org/files/projects/drupal-{v}.tar.gz</url><archive_type>tar.gz</archive_type>"
            "<md5>{md5}</md5><size>{size}</size></file></files><terms><term><name>Release type</name><value>{t}</value>"
            "</term></terms><security covered=\"1\">Covered</security></release>")
@@ -377,7 +377,7 @@ def _upstream314(**over):
           "https://download.phpbb.com/pub/release/3.3/3.3.20/phpBB-3.3.20.zip.sha256":
               ("%s  phpBB-3.3.20.zip\n" % _sha314(phpbb)).encode(),
           _SAV314.DRUPAL_HISTORY: history.encode(), d_url: drupal,
-          "https://www.drupal.org/project/drupal/releases/11.4.15": page.encode(),
+          "https://classic.drupal.org/project/drupal/releases/11.4.15": page.encode(),
           "https://mybb.com/version_check.php": b"<mybb><latest_version>1.8.42</latest_version>"
                                                 b"<version_code>1842</version_code></mybb>",
           "https://api.github.com/repos/mybb/mybb/releases/tags/mybb_1842": _json314.dumps({
@@ -496,7 +496,7 @@ def _s314_script_text():
        ([r["phpbb"]["sha256"] == _sha314(up["https://download.phpbb.com/pub/release/3.3/3.3.20/phpBB-3.3.20.zip"]),
          r["drupal"]["steps"][1]["strip"], r["smf"]["steps"][1]["strip"]],
         [ln[:ln.index(":")] for ln in (body or "").splitlines() if ln.startswith("- ")],
-        "https://www.drupal.org/project/drupal/releases/11.4.15" in (body or ""),
+        "https://classic.drupal.org/project/drupal/releases/11.4.15" in (body or ""),
         ["An existing site is not changed" in (body or ""), "Open the pull request from the branch" in (body or "")]),
        ([True, "drupal-11.4.15", "SMF-2.1.9"],
         ["- **Drupal** 11.4.14 -> 11.4.15", "- **MyBB** 1.8.41 -> 1.8.42", "- **phpBB** 3.3.19 -> 3.3.20",
@@ -507,8 +507,8 @@ def _s314_script_refuses():
     up = _upstream314()
     tampered = _upstream314(**{
         "https://download.phpbb.com/pub/release/3.3/3.3.20/phpBB-3.3.20.zip.sha256": ("%s  phpBB-3.3.20.zip\n" % ("0" * 64)).encode(),
-        "https://www.drupal.org/project/drupal/releases/11.4.15":
-            up["https://www.drupal.org/project/drupal/releases/11.4.15"].replace(
+        "https://classic.drupal.org/project/drupal/releases/11.4.15":
+            up["https://classic.drupal.org/project/drupal/releases/11.4.15"].replace(
                 _sha314(up["https://ftp.drupal.org/files/projects/drupal-11.4.15.tar.gz"]).encode(), b"1" * 64),
         "https://api.github.com/repos/mybb/mybb/releases/tags/mybb_1842":
             up["https://api.github.com/repos/mybb/mybb/releases/tags/mybb_1842"].replace(
