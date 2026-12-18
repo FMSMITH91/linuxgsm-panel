@@ -409,7 +409,7 @@ def _caddy(get, repo, doc):
     cur = doc["sites"]["caddy"]
     out = []
     for v, rel in _gh_newer(get, repo, r"v(%s\.[0-9]{1,3}\.[0-9]{1,3})" % _major(cur["version"]), cur["version"]):
-        sets = [(("sites", "caddy", "version"), v), (("sites", "caddy_cache", "caddy"), v)]
+        sets: list = [(("sites", "caddy", "version"), v), (("sites", "caddy_cache", "caddy"), v)]
         for arch in sorted(cur["assets"]):
             url = CADDY_URL.format(v=v, a=arch)
             sha = _asset_sha(rel, url.rsplit("/", 1)[1], url)

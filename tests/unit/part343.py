@@ -222,12 +222,17 @@ def _s343_keeps_and_sets_aside():
         _p9_patch(_cat343, "_state", dict(_cat343._state, stored=signed, loaded=True))
         aside = _php83()
         due = _up343._due(_T0343 + 9 * _DAY343)
+        # Its pin was never seen on the tag here: the older digest this panel took before must not come back.
+        _run343(_pubs343(_head343("library/php", "8.3-apache", _D2)), _T0343 + 20 * _DAY343)
+        after = _php83()
     finally:
         _p9_restore_all()
         _up343._state.update(loaded=False, data=None)
     eq("upstream (websites.pins): a pass where every source fails keeps the digest an earlier pass took; a newer "
-       "signed catalog sets the result aside (its own pin is used) and makes the next pass due at once",
-       (kept, aside, due), ("docker.io/library/php@" + _D1, "docker.io/library/php@" + _D2, True))
+       "signed catalog sets the result aside (its own pin is used) and makes the next pass due at once; that pass "
+       "never brings back the older digest taken before",
+       (kept, aside, due, after), ("docker.io/library/php@" + _D1, "docker.io/library/php@" + _D2, True,
+                                   "docker.io/library/php@" + _D2))
 
 
 def _s343_refused_and_off():
