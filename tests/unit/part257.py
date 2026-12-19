@@ -12,7 +12,7 @@
    lines, and an update rebuilds; the row says when an update is available.
 5. The card (server_addons.js run whole in node over a small DOM): B3's settings fold, the Update button,
    the settings post, the Remove warning.
-6. Renovate: B3's commit (addons.py and the Containerfile), IW4MAdmin's release and base, each matched, daily.
+6. Upstream: the add-ons' pins are followed by the panels themselves (the catalog's tracks), not by Renovate.
 7. The remote form of addon-account-release, under bash: after its rotation, an empty journal re-created
    for a uid that is gone goes, and nothing else.
 
@@ -489,44 +489,18 @@ def _card_checks257():
           "if (e.detail === 'databases') st.loaded = false;" in _hook[:400], _hook[:400])
 
 
-# ── 6. Renovate ─────────────────────────────────────────────────────────────────────────────────
-def _manager_hits257(m):
-    """[(file, digest, tag?)] a Renovate regex manager matches in the panel's own files (JS regexes as Python's).
-
-    A match that captures a tag (currentValue) carries it as a third item.
-    """
-    pats = [_re257.compile(_re257.sub(r"\(\?<(?=[A-Za-z])", "(?P<", ms)) for ms in m["matchStrings"]]
-    paths = [f.strip("/").lstrip("^").rstrip("$").replace("\\.", ".") for f in m.get("managerFilePatterns") or []]
-    return [(path, x.groupdict().get("currentDigest")) + ((x.group("currentValue"),) if "currentValue" in x.groupdict()
-                                                          else ())
-            for path in paths if path.startswith("panel/") for pat in pats for x in pat.finditer(_read257(*path.split("/")))]
-
-
-def _addons_only257(items):
-    """The managers or package rules that are the add-ons': the websites' read the same catalog's `sites` (part314)."""
-    return [x for x in items or [] if not x.get("description", "").startswith("Websites:")]
-
-
+# ── 6. Upstream ─────────────────────────────────────────────────────────────────────────────────
 def _renovate257():
     cfg = _json257.loads(_read257(".github", "renovate.json"))
-    found = {}
-    for m in _addons_only257(cfg.get("customManagers")):
-        hits = _manager_hits257(m)
-        if hits:
-            found.setdefault("%s %s" % (m.get("datasourceTemplate"), m.get("currentValueTemplate", "tag")), []).extend(hits)
-    daily = [r for r in _addons_only257(cfg.get("packageRules")) if r.get("schedule") == ["* 0-5 * * *"]]
-    base, iwbase = _ad257.B3_BASE.split("@")[1], _ad257.IW4MADMIN_BASE.split("@")[1]
-    iw = (_ad257.IW4MADMIN_SHA256, _ad257.IW4MADMIN_TAG)
-    cat = "panel/addon_images/catalog.json"
-    eq("Renovate: B3's release tag and commit (git-tags), IW4MAdmin's release tag and archive sha256 and its base "
-       "digest (aspnet 10.0), BlueMap's (docker, v5) and the B3 image's base digest (docker, 3.15-slim), each matched once "
-       "in the add-on catalog and nowhere else (the Containerfiles hold no pin), daily",
-       (found, sorted(sum((r.get("matchDepNames") or [] for r in daily), []))),
-       ({"git-tags tag": [(cat, _PIN257, _ad257.B3_TAG)], "custom.iw4madmin-release tag": [(cat,) + iw],
-         "docker 10.0": [(cat, iwbase)], "docker v5": [(cat, _ad257.BLUEMAP_IMAGE.split("@")[1])],
-         "docker 3.15-slim": [(cat, base)]},
-        ["RaidMax/IW4M-Admin", "big-brother-bot", "docker.io/library/python", "ghcr.io/bluemap-minecraft/bluemap",
-         "mcr.microsoft.com/dotnet/aspnet"]))
+    cat = _json257.loads(_read257("panel", "addon_images", "catalog.json"))
+    up = cat["upstream"]
+    eq("upstream: the add-ons' pins are followed by the panels themselves (B3's fork releases, IW4MAdmin's releases, "
+       "aspnet 10.0, BlueMap's v5 and the B3 image's 3.15-slim, by digest), and Renovate no longer reads the catalog",
+       ({k: v for k, v in up["images"].items() if k.startswith("addons/")},
+        {k: up["releases"].get(k) for k in ("b3", "iw4madmin")},
+        [m.get("description") for m in cfg.get("customManagers") or [] if "catalog" in str(m.get("managerFilePatterns"))]),
+       ({"addons/b3/base": "3.15-slim", "addons/bluemap/image": "v5", "addons/iw4madmin/base": "10.0"},
+        {"b3": "FMSMITH91/big-brother-bot", "iw4madmin": "RaidMax/IW4M-Admin"}, []))
 
 
 # ── 7. the remote form of addon-account-release ─────────────────────────────────────────────────

@@ -588,6 +588,8 @@ def _cert_ticker94():
     _p9_patch(_osu94, "_maybe_alert_cert_expiring", lambda b=None: seen.append(b))
     # The signed add-on catalog's daily fetch rides this ticker too: stubbed (it would git fetch), and counted.
     _p9_patch(_osu94, "_addon_catalog", NS(daily_tick=lambda: _CATALOG_TICKS94.append(1)))
+    # And the daily resolve of newer releases from their publishers (it would reach the registries): stubbed.
+    _p9_patch(_osu94, "_upstream", NS(daily_tick=lambda: None))
     # The Let's Encrypt refresh too (review 1124): it was inert only because the stand-in app has no
     # app_context, so a fake that gained one, or the call moving out of its try, ran the real renewal.
     _p9_patch(_osu94, "_renew_tls", lambda app: _RENEW94.append(1))

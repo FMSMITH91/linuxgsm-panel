@@ -95,10 +95,11 @@ def _basics233():
        (_osv233.parse_form({_osv233.UPDATE_CHECK: "on"}), sorted(k for k, v in parsed.items() if v),
         sorted(parsed) == sorted(_osv233.KEYS)),
        ({}, sorted([_osv233.UPDATE_CHECK, _osv233.MODRINTH]), True))
-    eq("outside services: eleven switches (the website allow lists, the daily game update check and Cloudflare DNS among them), the confirm "
-       "step on the update check and the breached-password check only",
+    eq("outside services: twelve switches (the website allow lists, the daily game update check, Cloudflare DNS and the "
+       "releases from their publishers among them), the confirm step on the three that carry security fixes or checks: "
+       "the update check, the breached-password check and the releases from their publishers",
        (len(_osv233.SERVICES), sorted(s["key"] for s in _osv233.SERVICES if s.get("confirm"))),
-       (11, sorted([_osv233.UPDATE_CHECK, _osv233.BREACH_CHECK])))
+       (12, sorted([_osv233.UPDATE_CHECK, _osv233.BREACH_CHECK, _osv233.UPSTREAM_RELEASES])))
 
 
 # ── 2. the Settings card and its save ────────────────────────────────────────────────────────────
@@ -136,9 +137,10 @@ def _page233():
           'class="small text-warning" id="s-%s-owasp"' % k in off) for k in (_osv233.UPDATE_CHECK,)],
         'class="small text-warning d-none" id="s-%s-owasp"' % _osv233.BREACH_CHECK in off),
        ([(True, True, True)], True))
-    eq("settings: only the update check and the breached-password check ask before they go off",
+    eq("settings: only the update check, the breached-password check and the releases from their publishers ask before "
+       "they go off",
        sorted(k for k, tag in rows.items() if "data-confirm-off=" in tag),
-       sorted([_osv233.UPDATE_CHECK, _osv233.BREACH_CHECK]))
+       sorted([_osv233.UPDATE_CHECK, _osv233.BREACH_CHECK, _osv233.UPSTREAM_RELEASES]))
 
 
 def _last_audit233():

@@ -89,6 +89,13 @@
           <div class="small text-warning{% if row.on %} d-none{% endif %}" id="s-{{ row.key }}-owasp">Off: outside OWASP's recommendation.</div>
           {% endif %}
           {% endfor %}
+          {# How long a new release must have been out before the panel offers it (upstream_versions). OWASP
+             gives no number; 7 days is the cooldown this project's own dependencies wait. A note, never a refusal. #}
+          <label class="form-label small mb-1 mt-2" for="s-upstream-age">Offer a new release once it is this old (days)</label>
+          <input type="number" id="s-upstream-age" name="upstream_min_age_days" min="0" max="365"
+                 class="form-control form-control-sm maxw-8rem" value="{{ settings.upstream_min_age_days }}" data-owasp-min="7">
+          <div class="small text-secondary mt-1">OWASP gives no number; 7 days, as this panel's own dependencies wait.</div>
+          <div class="small text-warning{% if not settings.upstream_age_short %} d-none{% endif %}" id="s-upstream-age-note">Shorter than recommended: a bad release has less time to be found and withdrawn first.</div>
         </div>
       </details>
 

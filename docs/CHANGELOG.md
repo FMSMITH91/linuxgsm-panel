@@ -10,6 +10,14 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.19] — 2026-12-19
+
+### Changed
+
+- **App updates come straight from their publishers.** Your panel now checks the publishers of the images,
+  add-ons and website apps it installs once a day, and offers a new release once it has been out 7 days. You
+  can change the wait, or turn this off, in Settings → Outside services.
+
 ## [2026.12.12] — 2026-12-12
 
 ### Changed
