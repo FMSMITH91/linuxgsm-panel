@@ -560,13 +560,25 @@ if _HAVE142:
         os.makedirs(os.path.join(_dev, ".github"), exist_ok=True)
         _deploy142({".github/update-paths.txt": _rules142}, "rules")
         _sp, _rp = _deploy142({"docs/guide.md": "even more words\n"}, "docs only, with rules")
-        _sq, _rq = _deploy142({"app.py": "x = 2\n"}, "code, with rules")
+        _cl142 = ("# Changelog\n\n## [2026.1.2] \u2014 2026-01-02\n\n### Added\n\n"
+                  "- **A thing panels show.** Words about it.\n")
+        _sq, _rq = _deploy142({"app.py": "x = 2\n", "docs/CHANGELOG.md": _cl142}, "code, with rules")
         check("sign-release.sh: a commit that changes only what no panel runs is signed with no release page and "
-              "no saved name; one that changes a file panels run gets its page (the panel's own rule)",
+              "no saved name; one that changes a file panels run AND adds a CHANGELOG entry gets its page",
               _signed142(_sp) and "signed, no release page" in _rp.stdout and "published GitHub release" not in _rp.stdout
               and _run142(["git", "--git-dir", _bare, "cat-file", "-e", "release-signatures:main/%s.name" % _sp]).returncode != 0
               and _signed142(_sq) and "no release page" not in _rq.stdout,
               "docs: %s | code: %s" % (_rp.stdout[-250:], _rq.stdout[-250:]))
+        # Owner, 2026-12-19: no release page "for no reason". Code panels run (a dependency bump) with no
+        # new CHANGELOG entry is signed and marked to show the release before it, with no page.
+        _su, _ru = _deploy142({"app.py": "x = 3\n"}, "code, no changelog entry")
+        check("sign-release.sh: a commit panels run that adds no CHANGELOG entry is signed with no release page, "
+              "no saved name and the inherit mark",
+              _signed142(_su) and "adds no CHANGELOG entry (maintenance): signed, no release page" in _ru.stdout
+              and "published GitHub release" not in _ru.stdout
+              and _run142(["git", "--git-dir", _bare, "cat-file", "-e", "release-signatures:main/%s.name" % _su]).returncode != 0
+              and _run142(["git", "--git-dir", _bare, "cat-file", "-e", "release-signatures:main/%s.inherit" % _su]).returncode == 0,
+              "rc=%s %s %s" % (_ru.returncode, _ru.stdout[-300:], _ru.stderr[-200:]))
         _sm, _rm = _deploy142({"README.md": "words again\n", "app.py": "x = 1\n"}, "docs and code")
         _sk, _rk = _deploy142({"install.sh": "#!/bin/bash\n# changed\n"}, "code only")
         check("sign-release.sh: a commit that changes code, alone or beside documentation, starts the "
