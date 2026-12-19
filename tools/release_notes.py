@@ -1,6 +1,7 @@
 """Write a GitHub Release's notes: the CHANGELOG entries one release added.
 
 Usage: <before> NUL <after> | release_notes.py <full commit id> <tag>
+       <before> NUL <after> | release_notes.py --count     (how many user-facing entries it added)
 
 Stdin is the changelog of the previous signed release (empty on the first release), a NUL byte, then
 the changelog of the release (sign-release.sh pipes both from git, so this reads no file). Entries
@@ -56,8 +57,9 @@ def render(entries, sha, tag, first=False):
 
 
 def main(argv, stdin=None):
-    """Print the notes for the input in the module docstring; 2 on a usage error."""
-    if len(argv) != 3:
+    """Print the notes (or, with --count, how many entries were added) for the input in the module docstring; 2 on a usage error."""
+    counting = argv[1:] == ["--count"]
+    if len(argv) != 3 and not counting:
         sys.stderr.write("usage: <before> NUL <after> | release_notes.py <commit> <tag>\n")
         return 2
     data = (stdin or sys.stdin.buffer).read().decode("utf-8", "replace")
@@ -65,7 +67,9 @@ def main(argv, stdin=None):
         sys.stderr.write("release_notes.py: stdin must be <before> NUL <after>\n")
         return 2
     before, after = data.split("\0", 1)
-    if not before.strip():  # the first release: all of history is "new", so point at the changelog instead
+    if counting:   # sign-release.sh makes a release page only when this is not 0
+        sys.stdout.write("%d\n" % len(new_entries(before, after)))
+    elif not before.strip():  # the first release: all of history is "new", so point at the changelog instead
         sys.stdout.write(render([], argv[1], argv[2], first=True))
     else:
         sys.stdout.write(render(new_entries(before, after), argv[1], argv[2]))

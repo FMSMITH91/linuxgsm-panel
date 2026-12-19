@@ -618,6 +618,9 @@ _DAY247 = "2026-03-04T12:00:%02d+00:00"
 def _commit247(dev, n):
     with open(os.path.join(dev, "panel", "x%d.py" % n), "w", encoding="utf-8") as fh:
         fh.write("X = %d\n" % n)
+    # A release page is made only for a commit that adds a CHANGELOG entry (sign-release's user_entries).
+    with open(os.path.join(dev, "docs", "CHANGELOG.md"), "a", encoding="utf-8") as fh:
+        fh.write("\n### Changed\n\n- **Change %d.** Words.\n" % n)
     _git247("-C", dev, "add", ".")
     _git247("-C", dev, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c%d" % n,
             env=dict(_ENV142, GIT_COMMITTER_DATE=_DAY247 % n, GIT_AUTHOR_DATE=_DAY247 % n))

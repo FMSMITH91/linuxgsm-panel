@@ -311,7 +311,9 @@ def _s293_sign_release():
         pub.get("addons", {}).get("b3", {}).get("base")),
        (0, True, "tooling only\n", None, False, 1, new["addons"]["b3"]["base"]))
     new2 = dict(new, addons=dict(new["addons"], b3=dict(new["addons"]["b3"], tag="v2.0.3", commit="c" * 40)))
-    with_code = _commit293(rig, {"panel/addon_images/catalog.json": _src293(new2), "panel/services/x.py": "X = 1\n"})
+    with_code = _commit293(rig, {"panel/addon_images/catalog.json": _src293(new2), "panel/services/x.py": "X = 1\n",
+                                 "docs/CHANGELOG.md": "# Changelog\n\n- **Add-on images updated.** New base.\n\n"
+                                                      "### Changed\n\n- **A panel change.** Words.\n"})
     r2 = _run293(["bash", os.path.join(_root, "tools", "sign-release.sh"), "--yes", with_code], cwd=rig["dev"],
                  env=_env293(rig), input="")
     gh2 = _read293(log)[len(gh1):]

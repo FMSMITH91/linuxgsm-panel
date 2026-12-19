@@ -1544,7 +1544,7 @@ def _release_name(commit, date_ver):
 def _named_same_day(sha, date_ver):
     """The first of `sha` and its first-parent ancestors committed on `date_ver` that has a saved name, or None.
 
-    Only commits marked tooling-only (main/<sha>.inherit) are walked past: any other unnamed commit
+    Only commits marked main/<sha>.inherit (tooling-only, or no new CHANGELOG entry) are walked past: any other unnamed commit
     ends the walk with None. One listing of the saved names and one walk of the day's first parents
     (git stops at the day's start; the walk also ends at the first commit of another date), so a
     day with many commits still costs three git calls.
