@@ -280,11 +280,22 @@ RELEASED=""
 # A tooling-only commit is marked as such (<branch>/<sha>.inherit): a panel on it shows the name of
 # the release before it (system_ops._named_same_day, install.sh _release_name). A commit with
 # neither a name nor this mark (its release not published) shows its date, never an older name.
+# A commit panels run but whose CHANGELOG adds no entry (a dependency bump, an internal fix) is marked
+# the same way: a release page says what changed for the people running the panel, and it would have
+# nothing to say (owner, 2026-12-19: no release "for no reason").
+user_entries() {   # user_entries <commit> <previous signed commit or "">: how many CHANGELOG entries it added
+    { if [[ -n "$2" ]]; then changelog_at "$2" || :; fi; printf '\0'; changelog_at "$1" || :; } \
+        | python3 "${TOOLS_DIR}/release_notes.py" --count 2>/dev/null || echo 1
+}
 INHERIT=0
 if [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_DEPLOY:-}" != "1" ]] \
    && [[ "${SIGN_RELEASE_NO_RELEASE:-}" != "1" ]] && ! reaches_panels "${SHA}"; then
     INHERIT=1
     echo "sign-release: ${SHA:0:12} changes nothing a panel runs (docs, tests or tooling): signed, no release page."
+elif [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_DEPLOY:-}" != "1" ]] \
+   && [[ "${SIGN_RELEASE_NO_RELEASE:-}" != "1" ]] && [[ "$(user_entries "${SHA}" "${BASE}")" = "0" ]]; then
+    INHERIT=1
+    echo "sign-release: ${SHA:0:12} adds no CHANGELOG entry (maintenance): signed, no release page."
 elif [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_DEPLOY:-}" != "1" ]] \
    && [[ "${SIGN_RELEASE_NO_RELEASE:-}" != "1" ]]; then
     if command -v "${GH[0]}" >/dev/null 2>&1; then
