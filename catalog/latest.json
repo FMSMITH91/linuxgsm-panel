@@ -14,10 +14,10 @@
       "tag": "2026.2.4.1-prerelease"
     }
   },
-  "expires": "2027-01-17T14:14:58Z",
-  "issued": "2026-12-18T14:14:58Z",
+  "expires": "2027-01-18T06:45:39Z",
+  "issued": "2026-12-19T06:45:39Z",
   "schema": 1,
-  "seq": 15,
+  "seq": 16,
   "sites": {
     "caddy": {
       "assets": {
@@ -682,6 +682,42 @@
     "wpcli": {
       "image": "docker.io/library/wordpress@sha256:df224f633697444bbd1d2ca54b357b4f86834f82a74881b3e1acfbcc761025bb",
       "version": "2.12.0"
+    }
+  },
+  "upstream": {
+    "images": {
+      "addons/b3/base": "3.15-slim",
+      "addons/bluemap/image": "v5",
+      "addons/iw4madmin/base": "10.0",
+      "sites/caddy_cache/base": "{sites/caddy/version}",
+      "sites/caddy_cache/builder": "{sites/caddy/version}-builder",
+      "sites/object_cache/image": "9-alpine",
+      "sites/php/8.3/image": "8.3-apache",
+      "sites/php/8.4/image": "8.4-apache",
+      "sites/php/8.5/image": "8.5-apache",
+      "sites/runtimes/node/versions/22/image": "22-bookworm-slim",
+      "sites/runtimes/node/versions/24/image": "24-bookworm-slim",
+      "sites/runtimes/node/versions/26/image": "26-bookworm-slim",
+      "sites/static/image": "1.30-alpine-slim",
+      "sites/tunnel/cloudflare/certs": "trixie-slim",
+      "sites/tunnel/cloudflare/image": "{sites/tunnel/cloudflare/version}",
+      "sites/wordpress/php/8.3/image": "{sites/wordpress/version}-php8.3-apache",
+      "sites/wordpress/php/8.4/image": "{sites/wordpress/version}-php8.4-apache",
+      "sites/wordpress/php/8.5/image": "{sites/wordpress/version}-php8.5-apache",
+      "sites/wpcli/image": "cli-{sites/wpcli/version}-php8.4"
+    },
+    "releases": {
+      "b3": "FMSMITH91/big-brother-bot",
+      "caddy": "caddyserver/caddy",
+      "caddy_cache": "caddyserver/cache-handler",
+      "cloudflared": "cloudflare/cloudflared",
+      "drupal": "drupal",
+      "iw4madmin": "RaidMax/IW4M-Admin",
+      "mybb": "mybb",
+      "npm": "npm/cli",
+      "phpbb": "phpbb",
+      "wordpress": "wordpress",
+      "wpcli": "wp-cli/wp-cli"
     }
   }
 }
