@@ -198,7 +198,7 @@ def _body(get, url, limit=META_MAX):
     return body
 
 
-def _json(get, url, headers=None):
+def _get_json(get, url, headers=None):
     body = get(url, META_MAX, headers)[0] if headers else _body(get, url)
     if body is None:
         raise Refused("not found: %s" % url[:120])
@@ -245,7 +245,7 @@ def _epoch(text):
 # ── the web apps' release sources ───────────────────────────────────────────────────────────────
 def phpbb(get):
     """The newest phpBB 3.3: the version phpBB's own update check offers, with the .sha256 file beside the archive."""
-    entry = _json(get, "https://version.phpbb.com/phpbb/versions.json")["stable"]["3.3"]
+    entry = _get_json(get, "https://version.phpbb.com/phpbb/versions.json")["stable"]["3.3"]
     v = _version(entry.get("current"), r"3\.3\.[0-9]{1,3}")
     url = "https://download.phpbb.com/pub/release/3.3/%s/phpBB-%s.zip" % (v, v)
     words = _body(get, url + ".sha256").decode("ascii").split()
@@ -312,7 +312,7 @@ def mybb(get):
     code = "18%02d" % int(v.split(".")[2])
     if _tag(text, "version_code") != code:
         raise Refused("mybb.com's version code %r is not %s's" % (_tag(text, "version_code")[:10], v))
-    rel = _json(get, "https://api.github.com/repos/mybb/mybb/releases/tags/mybb_%s" % code)
+    rel = _get_json(get, "https://api.github.com/repos/mybb/mybb/releases/tags/mybb_%s" % code)
     name = "mybb_%s.zip" % code
     url = "https://github.com/mybb/mybb/releases/download/mybb_%s/%s" % (code, name)
     sha = _asset_sha(rel, name, url)
@@ -324,7 +324,7 @@ def mybb(get):
 
 def smf(get):
     """SMF 2.1: the newest published (not pre-release) v2.1.x release of SimpleMachines/SMF."""
-    rels = _json(get, "https://api.github.com/repos/SimpleMachines/SMF/releases?per_page=50")
+    rels = _get_json(get, "https://api.github.com/repos/SimpleMachines/SMF/releases?per_page=50")
     found = [(str(r.get("tag_name"))[1:], r) for r in rels if isinstance(r, dict) and not r.get("draft")
              and not r.get("prerelease") and re.fullmatch(r"v2\.1\.[0-9]{1,3}", str(r.get("tag_name")))]
     if not found:
@@ -347,7 +347,7 @@ def strip_for(recipe, version):
 
 def wordpress_version(get):
     """The newest WordPress release WordPress's own version check names."""
-    offer = (_json(get, WP_CHECK).get("offers") or [{}])[0]
+    offer = (_get_json(get, WP_CHECK).get("offers") or [{}])[0]
     if offer.get("response") not in ("upgrade", "latest"):
         raise Refused("WordPress's version check offers no release")
     return _version(offer.get("current"), r"[0-9]{1,2}\.[0-9]{1,2}(?:\.[0-9]{1,3})?")
@@ -357,7 +357,7 @@ def wordpress_version(get):
 def _token(get, registry, repo, auth, tokens):
     """The registry's anonymous pull token for `repo` (kept in `tokens` for the rest of the pass)."""
     if repo not in tokens:
-        token = _json(get, auth % repo).get("token")
+        token = _get_json(get, auth % repo).get("token")
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,8192}", token):
             raise Refused("%s gave no pull token" % registry)
         tokens[repo] = token
@@ -461,7 +461,7 @@ def _b3(get, repo, doc):
     cur = doc["addons"]["b3"]["tag"]
     out = []
     for v, rel in _gh_newer(get, repo, r"(v%s\.[0-9]{1,4}\.[0-9]{1,4})" % _major(cur), cur):
-        sha = str(_json(get, "https://api.github.com/repos/%s/commits/%s" % (repo, v)).get("sha"))
+        sha = str(_get_json(get, "https://api.github.com/repos/%s/commits/%s" % (repo, v)).get("sha"))
         if re.fullmatch(r"[0-9a-f]{40}", sha):
             out.append(Candidate(v, [(("addons", "b3", "tag"), v), (("addons", "b3", "commit"), sha)],
                                  _epoch(rel.get("published_at")), rel.get("html_url")))
