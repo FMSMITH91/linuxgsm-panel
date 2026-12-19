@@ -63,8 +63,9 @@ def _pubs343(extra=None):
     up = {}
     for path in _FLOOR343["upstream"]["images"]:
         pin = _src343.get_path(_FLOOR343, tuple(path.split("/")))
-        if pin.startswith("docker.io/"):
-            up[_token343(pin.split("@")[0][len("docker.io/"):])] = _json343.dumps({"token": "t" * 40}).encode()
+        registry, _sep, repo = pin.split("@")[0].partition("/")
+        if registry == "docker.io":
+            up[_token343(repo)] = _json343.dumps({"token": "t" * 40}).encode()
     up.update(extra or {})
     return up
 
