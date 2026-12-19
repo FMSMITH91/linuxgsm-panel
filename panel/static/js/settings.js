@@ -32,6 +32,21 @@
   });
 })();
 
+// Outside services: the minimum release age's note follows the value as it is typed (data-owasp-min is the
+// recommended lower bound). A note, never a refusal.
+(function(){
+  var field = document.getElementById('s-upstream-age'), note = document.getElementById('s-upstream-age-note');
+  if(!field || !note) return;
+  var min = Number(field.getAttribute('data-owasp-min'));
+  function sync(){
+    var v = Number(field.value);
+    note.classList.toggle('d-none', !(field.value !== '' && Number.isFinite(v) && v < min));
+  }
+  field.addEventListener('input', sync);
+  window.addEventListener('pageshow', sync);
+  sync();
+})();
+
 // Outside services: a switch with data-confirm-off (the update check, the breached-password check)
 // asks before it goes off. It is put back on at once and turned off only on Confirm, so Cancel, the
 // Escape key or a click outside the dialog all leave it on. Turning a switch on never asks. Every

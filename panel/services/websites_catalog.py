@@ -511,8 +511,35 @@ def _cache_build_problems(entry, caddy):
 _REFUSED_SEEN = set()
 
 
-def section():
-    """(the `sites` section in use, its source): the signed catalog's when it passes, else the floor's."""
+def section(overlay=True):
+    """(the `sites` section in use, its source): the signed catalog's when it passes, else the floor's.
+
+    With `overlay`, the newer releases the panel resolved from their publishers (upstream_versions) are
+    laid over it when the result still passes sites_problems.
+    """
+    sites, source = _chosen()
+    return (_upstream(sites), source) if overlay else (sites, source)
+
+
+_OVERLAY = {"key": None, "sites": None, "value": None}
+
+
+def _upstream(sites):
+    """`sites` with the resolved newer pins over it when they pass sites_problems, else `sites` (cached per result)."""
+    from panel.services import upstream_versions as _up   # imported here: tools/addon_catalog.py loads this file alone
+    mark = (id(sites), _up.version(), _up.enabled())
+    if _OVERLAY["key"] != mark or _OVERLAY["sites"] is not sites:
+        newer, _at = _up.apply("sites", sites)
+        bad = sites_problems(newer) if newer is not None else ["none"]
+        if newer is not None and bad:
+            _log.warning("the resolved upstream releases fail the websites' check (%s); the catalog's pins are used",
+                         bad[0])
+        _OVERLAY.update(key=mark, sites=sites, value=newer if not bad else sites)
+    return _OVERLAY["value"]
+
+
+def _chosen():
+    """(the signed catalog's `sites` when it passes, else the floor's; its source)."""
     from panel.services import addons_catalog as _cat   # imported here: tools/addon_catalog.py loads this file alone
     floor, stored, source = _cat.section("sites")
     if stored is not None:

@@ -260,8 +260,9 @@ other account. They are never on a command line, in a unit file, in the journal 
 
 Every image and download a site uses is pinned in the signed catalog (`panel/addon_images/catalog.json`,
 section `sites`): images by sha256 digest, downloads by sha256 and an https address on a fixed list of
-hosts. A refused catalog changes nothing. The catalog is kept on its own branch, `catalog`, so a new app
-version or image reaches panels with no panel release (docs/addons.md). CI scans what the sites run with Trivy and fails on a High or
+hosts. A refused catalog changes nothing. A new upstream release reaches panels with no change to this
+repository: each pin names in the catalog's `upstream` section what it follows, and each panel resolves it
+from the publisher itself ("Newer releases from their publishers", below). CI scans what the sites run with Trivy and fails on a High or
 Critical issue that has a fix: each image built on the host, built in CI from the same file and the catalog's
 pins, and each image a site runs as pinned (a runtime or tunnel the panel has no file for). A pinned image
 that is only a build's base is not scanned on its own, as no site runs it: the issues the build's updates fix
@@ -290,34 +291,47 @@ websites:
   HTTPS-proxy information leak. The fixed builds (a Caddy builder image with Go 1.27.5, cloudflared 2026.12.1)
   are not out a week yet; they reach panels through the catalog when they are.
 
-How the one-click app releases are pinned: a daily CI job (`.github/workflows/site-app-versions.yml`,
-running `.github/scripts/site_app_versions.py`) finds each app's newest stable release on the supported
-version line from the app's own release source, downloads the archive from the official host, checks it as
-below and that it still holds the folder the recipe unpacks, and pushes a branch with the new version,
-address and sha256 and opens an issue naming it; a person opens the pull request from that branch into the
-`catalog` branch (GitHub
-Actions may not open or approve pull requests in this repository). A release older than the pinned one is never proposed; an archive that fails a check
-fails the job and is left out.
+### Newer releases from their publishers
 
-- **phpBB**: phpBB's own update check (`version.phpbb.com`), the release archive and the `.sha256` file phpBB
-  publishes beside it.
-- **Drupal**: Drupal's release history (a release covered by its security advisories, on a supported 11.x
-  branch), the release archive, the MD5 and size in that history and the SHA-256 on its release page.
-- **MyBB**: mybb.com's version check, and the sha256 GitHub records for the asset of that MyBB release.
-- **WordPress**: comes inside the official WordPress image, pinned by digest (the base of the site's image).
-  Its version is the newest one WordPress's own version check offers, and the job pins the official image's
-  tag for it on every PHP version by digest; the image's build checks the archive against wordpress.org's
-  SHA-1.
-- **Simple Machines Forum**: simplemachines.org's downloads sit behind a browser check that automated
-  clients cannot pass, so neither the panel nor CI can fetch them. The pin is the official repository's tag
-  archive (`github.com/SimpleMachines/SMF`) of its newest published 2.1 release. SMF publishes no checksum
-  for it, so the sha256 is what GitHub served; the installer's form fields were read from the tagged source
-  when the recipe was written, so a new SMF release's pull request deserves a test install before it is
-  merged.
+Once a day each panel resolves every track in the catalog's `upstream` section itself
+(`panel/services/upstream_versions.py`, with `panel/services/upstream_sources.py`), keeps the result in
+`data/upstream-versions.json` (0600) and lays it over the catalog's pins, so a site's install and Update, the
+web proxy, the tunnel, the PHP, Node.js and object cache images all take the newer pin with no panel update,
+no commit and no signed catalog:
 
-The site images are kept current by Renovate (`.github/renovate.json`): each image's digest for the tag of
-its supported line (for example `php:8.3-apache`, `node:22-bookworm-slim`), cloudflared's release, and npm
-within its major. WordPress's image tag carries WordPress's version, so the daily job above moves it.
+- **Images** (PHP `8.3-apache` and the other series, Node.js `22-bookworm-slim` and the others, WordPress per
+  PHP series, wp-cli, Valkey `9-alpine`, nginx-unprivileged `1.30-alpine-slim`, cloudflared, Debian
+  `trixie-slim`, the page cache's Caddy base and builder): the digest of the tag the pin follows, read with a
+  HEAD request (which Docker Hub does not count as a pull) and pinned by digest. A tag that names a version
+  (WordPress's, Caddy's, cloudflared's, wp-cli's) follows the version taken.
+- **Releases**: Caddy 2 (its GitHub release, with GitHub's recorded sha256 of each architecture's archive),
+  the page cache module, cloudflared, wp-cli and npm (each on its major), from their GitHub releases.
+- **One-click apps**, from each app's own release source on the line its recipe supports, with the checksum
+  its publisher publishes: **phpBB** 3.3 (phpBB's update check, `version.phpbb.com`, and the `.sha256` file
+  beside the archive), **Drupal** 11 (its release history, a release its security advisories cover, and the
+  SHA-256 on its release page), **MyBB** 1.8 (mybb.com's version check and GitHub's recorded sha256 of that
+  release's asset) and **WordPress** (its own version check; its code comes inside the official image, whose
+  build checks the archive against wordpress.org's SHA-1). The install checks the archive against that sha256
+  before it unpacks it.
+- **Simple Machines Forum** is not followed: simplemachines.org's downloads sit behind a browser check that
+  automated clients cannot pass, and the official repository's tag archive has no published checksum, so a
+  new SMF release comes with the signed catalog.
+
+A release is taken once it has been out the minimum release age (Settings → Outside services, 7 days by
+default; OWASP gives no number, so the panel uses the cooldown its own dependencies wait): its publisher's
+date where it gives one, else the time the panel first saw it; an image's new digest once it has been the
+tag's digest that long. A resolved pin is never older than the one it replaces. Only fixed https hosts are
+reached, each name resolved and checked to be a public address before the request is bound to it, every
+answer size-capped, and no XML parser is used (OWASP SSRF Prevention and XXE Prevention Cheat Sheets). The
+result must still pass the catalog's own checks, or the catalog's pins are used; a failed check keeps the
+last result. Turn "App and add-on releases from their publishers" off in Settings → Outside services to use
+the signed catalog alone.
+
+Daily, CI resolves the same tracks with the panels' own code (`.github/workflows/site-app-versions.yml`,
+`.github/scripts/site_app_versions.py check`), downloads each newer app archive to check its checksum and the
+folder its recipe unpacks, and fails when a source stops answering as the code expects; it writes nothing.
+The daily image scan (`.github/workflows/addon-images.yml`) scans what panels resolve, as a warning: a finding
+there cannot hold panels back, since they take upstream releases on their own after the release age.
 
 The CDN network lists used by the "restricted" exposure mode (Cloudflare's and Fastly's presets) are also
 part of the catalog. A daily CI job (`.github/workflows/cdn-ranges.yml`, `.github/scripts/cdn_ranges.py`)

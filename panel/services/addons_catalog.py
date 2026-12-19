@@ -69,8 +69,9 @@ FIELDS = {
 _TOP = {"schema", "seq", "issued", "expires", "addons"}
 # Top-level sections other features read through section(); this module only carries them. The
 # floor may hold them, and a signed catalog's copy is passed on unchecked: its owner checks it and
-# falls back to the floor's (websites_catalog for "sites", catalog_security for "security").
-SECTIONS = ("sites", "security")
+# falls back to the floor's (websites_catalog for "sites", catalog_security for "security",
+# upstream_versions for "upstream": what each pin follows upstream).
+SECTIONS = ("sites", "security", "upstream")
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
 _TIME_RE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 
@@ -355,10 +356,23 @@ def effective(stored, floor_time, now, floor_seq=None):
     return pins, sources
 
 
-def current():
-    """effective() for the stored catalog, the floor's seq (or this panel's commit time) and the clock."""
+def current(overlay=True):
+    """effective() for the stored catalog, the floor's seq (or this panel's commit time) and the clock.
+
+    With `overlay`, the newer releases the panel resolved from their publishers (upstream_versions) are
+    laid over them when the result still passes the add-ons' checks; such an add-on's source is
+    {"kind": "upstream", "date"}.
+    """
     stored = _state["stored"]
-    return effective(stored, _floor_time() if stored and not FLOOR_SEQ else None, time.time(), FLOOR_SEQ)
+    pins, sources = effective(stored, _floor_time() if stored and not FLOOR_SEQ else None, time.time(), FLOOR_SEQ)
+    if overlay:
+        from panel.services import upstream_versions as _up    # imported here: it reads this module's sections
+        newer, at = _up.apply("addons", pins)
+        if newer is not None and not _check_addons(newer, strict=True):
+            for k in FIELDS:
+                if newer[k] != pins[k]:
+                    pins[k], sources[k] = dict(newer[k]), {"kind": "upstream", "date": str(at or "")[:10]}
+    return pins, sources
 
 
 def section(name):
@@ -387,6 +401,11 @@ def _apply():
     from panel.services import addons as _ad   # it imports this module for the floor
     pins, sources = current()
     _ad.use_pins(pins, sources)
+
+
+def refresh_pins():
+    """Put the effective pins in use again (after upstream_versions kept a new result)."""
+    _apply()
 
 
 def ensure_loaded():
@@ -500,6 +519,8 @@ def daily_tick():
 
 def source_words(source):
     """(sentence, values) naming where an add-on's version came from, for the card (i18n.tr)."""
+    if source.get("kind") == "upstream":
+        return "Version source: its publisher's newest release, checked {date}.", {"date": source.get("date", "")}
     if source.get("kind") != "catalog":
         return "Version source: built into this panel.", {}
     vals = {"seq": source["seq"], "date": source["issued"][:10]}

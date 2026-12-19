@@ -26,6 +26,7 @@ _NAMED262 = {
     _os262.WEBSITE_ALLOW_URL: ("website allow lists read from an address", "website allow lists read from an address"),
     _os262.GAME_UPDATE_CHECK: ("the daily game update check", "the daily game update check"),
     _os262.CLOUDFLARE_DNS: ("Cloudflare DNS", "Cloudflare DNS"),
+    _os262.UPSTREAM_RELEASES: ("app and add-on releases from their publishers", "app and add-on releases from their publishers"),
 }
 
 

@@ -125,6 +125,16 @@ one it accepted (rollback), one that has expired (freeze), and one that leaves o
 anything but a full sha256 digest (an add-on it does not know yet is skipped). A newer catalog only offers an add-on's Update button; nothing is installed until
 someone with Manage add-ons presses it (docs/addons.md, "New add-on versions without a panel update").
 
+A third-party release (an image's new digest, a new Caddy, B3, IW4MAdmin or web-app release) does not wait
+for a signed catalog: each panel resolves the catalog's `upstream` tracks from the publishers itself, once a
+day (docs/websites-runtime.md, "Newer releases from their publishers"). That trades the project's review and
+pre-rollout scan of each release for speed. What stands in for them: a minimum release age (7 days by
+default) before a release is offered, pins by digest and by the publisher's own checksum (a release without
+one, SMF's, is not followed), a fixed list of https hosts with each address checked to be public, a result
+that must pass the catalog's own checks, and CI's daily scan of what panels resolve (a warning for the
+operator, not a gate). The switch "App and add-on releases from their publishers" in Settings → Outside
+services turns it off.
+
 What it does not cover:
 
 - **The first install is trust on first use.** `curl … | bash` runs GitHub's installer, and a host

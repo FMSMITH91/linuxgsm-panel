@@ -93,9 +93,10 @@ _HOSTS223 = {"github.com:443", "api.github.com:443", "uploads.github.com:443", "
              "raw.githubusercontent.com:443", "linuxgsm.com:443", "app.codacy.com:443", "api.codacy.com:443",
              # The CDN ranges job's non-GitHub hosts: the published lists it checks.
              "www.cloudflare.com:443", "api.fastly.com:443",
-             # The site app versions job's: its script's fixed hosts (part314 holds the two lists equal), the apps'
-             # release sources and archives, GitHub's tag archives and Docker Hub's registry for WordPress's digests.
+             # The site app versions job's: the upstream resolver's fixed hosts (part314 holds the two lists equal):
+             # the apps' release sources and archives, GitHub's, and the image registries.
              "codeload.github.com:443", "api.wordpress.org:443", "auth.docker.io:443", "registry-1.docker.io:443",
+             "ghcr.io:443", "mcr.microsoft.com:443",
              "version.phpbb.com:443", "download.phpbb.com:443", "updates.drupal.org:443", "classic.drupal.org:443",
              "ftp.drupal.org:443", "mybb.com:443"}
 _BLOCK223 = {("actionlint.yml", "actionlint"), ("ci.yml", "gamedig-lockfile"), ("ci.yml", "coverage"),
