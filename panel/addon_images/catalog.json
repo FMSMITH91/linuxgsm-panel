@@ -9,7 +9,7 @@
       "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:5826e8e0239d65fc02d3bc1312598cbf329452152b4f334b1296cb4e1637fae3"
     },
     "iw4madmin": {
-      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:a84a78a01d38f9fe54058562a507c0fc24f9193625a4d3df124755a985d14d72",
+      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4",
       "sha256": "5c00c45297e3ee80cbc3d042561253a4673319ff3c5e641ab89aae6a1977fe1e",
       "tag": "2026.2.4.1-prerelease"
     }
