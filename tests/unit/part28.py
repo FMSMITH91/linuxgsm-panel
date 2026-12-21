@@ -476,7 +476,7 @@ check("sonar main gate: ...with no commit given (the schedule) it judges the ana
 # put its key in KNOWN_ACCEPTED, then the new line and key here.
 _SQ28_ACCEPTED_AT = ("AaHkWUMULZkAFiLSHxwS", (".clusterfuzzlite", "Dockerfile"), 21,
                      "FROM gcr.io/oss-fuzz-base/base-builder-python:ubuntu-24-04@sha256:"
-                     "519fa5a987e08af36052cb26ca80a0e6005b95b8c36acccf858b68a00b24bbd9")
+                     "62215c08c04ea0ecbcde2fce8ec7f841953914a6213d7c424613d94352f06195")
 with open(os.path.join(_R28, *_SQ28_ACCEPTED_AT[1]), encoding="utf-8") as _f28:
     _sq28_lines = _f28.read().splitlines()
 check("sonar main gate: the Accepted issue's FROM line is still line 21, the line its key was raised on (a "

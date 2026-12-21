@@ -3,15 +3,6 @@
 # acceptance is looked at again rather than kept for good (OWASP Docker Security Cheat Sheet, rule 9;
 # ASVS 5.0 V15.1.1, risk-based remediation time frames). Each is scoped to its package (purls).
 vulnerabilities:
-  # B3's image, from its base python:3.15-slim (Debian 13): the base digest does not carry Debian's
-  # fixed zlib yet. Not on B3's path: the flaw is in zlib's gz* file API (gz_vacate), and Python's
-  # zlib and gzip modules use deflate/inflate only. Renovate proposes the base's new digest when the
-  # tag is rebuilt.
-  - id: CVE-2026-85091
-    purls:
-      - "pkg:deb/debian/zlib1g"
-    statement: "B3 base image (python:3.15-slim): gz* API only, which Python's zlib and gzip never call"
-    expired_at: 2026-12-21
   # glibc's OUTPUT_CHARSET (CVE-2026-136270, published 2026-12-08), in the two Ubuntu-based add-on images:
   # BlueMap's pinned image (22.04) and IW4MAdmin's base, Microsoft's ASP.NET Core 10 image (24.04). Ubuntu's
   # fixed glibc (2.35-0ubuntu3.19, 2.39-0ubuntu8.13) is not in either upstream image yet; Renovate proposes
@@ -36,34 +27,14 @@ vulnerabilities:
       - "pkg:deb/ubuntu/passwd"
     statement: "IW4MAdmin base image: needs AccountsService over D-Bus (absent); NoNewPrivileges, no capabilities"
     expired_at: 2026-12-24
-  # BlueMap's pinned image (Ubuntu 22.04). Upstream rebuilt its v5 tag on 2026-11-21 with these OS
-  # packages refreshed, and Renovate proposes that digest daily. Not reachable as deployed: apt never
-  # runs in the container; the JVM does its own TLS and the container reaches nothing outside
-  # (pasta, no DNS), so neither libssl3 nor libbrotli1 is on a live path.
-  - id: CVE-2026-109518
-    purls:
-      - "pkg:deb/ubuntu/apt"
-      - "pkg:deb/ubuntu/libapt-pkg6.0"
-    statement: "BlueMap image: apt never runs in the container"
-    expired_at: 2026-12-21
-  - id: CVE-2026-111497
-    purls:
-      - "pkg:deb/ubuntu/libbrotli1"
-    statement: "BlueMap image: the JVM does not use the system brotli; no outside traffic"
-    expired_at: 2026-12-21
-  - id: CVE-2026-84782
-    purls:
-      - "pkg:deb/ubuntu/libssl3"
-    statement: "BlueMap image: the JVM does its own TLS and the container reaches nothing outside"
-    expired_at: 2026-12-21
   # BlueMap's bundled lz4-java: a race on a SHARED temporary folder by ANOTHER local user. The
   # container's /tmp is its own (a private tmpfs under a read-only root) and holds one process of one
-  # account. The fix needs a BlueMap release.
+  # account. The fix needs a BlueMap release: v5.31 (2026-12-09, the newest) still pins lz4-java 1.10.1.
   - id: CVE-2026-106451
     purls:
       - "pkg:maven/at.yawk.lz4/lz4-java"
     statement: "BlueMap image: needs another local user on a shared /tmp; the container's /tmp is private"
-    expired_at: 2026-12-21
+    expired_at: 2026-12-28
   # Go's standard library 1.27.4 (CVE-2026-97044, -97047, -97048, -97049, -97050, -97053; fixed in 1.27.5) and
   # golang.org/x/net 0.62.0 (CVE-2026-97044, -97047; fixed in 0.64.0), published 2026-12-16, in two Go programs the
   # websites run: the page cache's Caddy build (its pinned builder image carries Go 1.27.4; no Caddy release is
