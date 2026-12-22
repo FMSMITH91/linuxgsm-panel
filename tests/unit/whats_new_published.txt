@@ -1047,3 +1047,4 @@ f665b1c9 MyBB, phpBB and Drupal reach their own update servers.
 ee903465 Panel libraries updated.
 419bc8ff App updates arrive without a panel release.
 cf036699 App updates come straight from their publishers.
+a865f73f Panel updates are offered only for releases.
