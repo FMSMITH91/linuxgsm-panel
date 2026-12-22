@@ -11,7 +11,8 @@
 4. The helper's forget path: after its rotation, the empty user journals journald re-created for
    accounts that are gone are deleted too, and nothing else is.
 5. The update card for a checkout that is not on the branch it follows (a branch install): nothing is
-   offered when the checkout already holds the branch's tip.
+   offered when the checkout already holds the branch's tip. A maintenance commit (signed, marked
+   main/<sha>.inherit) is never offered by itself; the next release above it is.
 7. An add-on install on the panel's own host: the account is put in the game group (gameuser-group,
    with its own refusals) before addon-account-prepare, which readies only a member; the helper's,
    apt's and systemctl's own words follow the sentence of a step that failed, in the row and the audit.
@@ -339,16 +340,19 @@ def _card256(co, head, signed):
     return _card_status256(signed)
 
 
-def _card_status256(signed):
-    saved = (_so256._release_gate_for, _so256._update_touches_runtime, _so256._tracked_branch, _so256._remote_ci_state)
+def _card_status256(signed, maintenance=frozenset()):
+    saved = (_so256._release_gate_for, _so256._update_touches_runtime, _so256._tracked_branch, _so256._remote_ci_state,
+             _so256._saved_release_names)
     try:
         _so256._release_gate_for = lambda branch: signed
         _so256._update_touches_runtime = lambda ref: True
         _so256._tracked_branch = lambda: "main"
         _so256._remote_ci_state = lambda sha: "passing"
+        _so256._saved_release_names = lambda: (set(), set(maintenance))
         return _so256._compute_update_status()
     finally:
-        _so256._release_gate_for, _so256._update_touches_runtime, _so256._tracked_branch, _so256._remote_ci_state = saved
+        (_so256._release_gate_for, _so256._update_touches_runtime, _so256._tracked_branch, _so256._remote_ci_state,
+         _so256._saved_release_names) = saved
 
 
 def _update256():
@@ -365,8 +369,26 @@ def _update256():
         before = _card256(co, rel["R5"], lambda sha: sha != rel["R7"])
         rel["R8"] = _commit256(up, "R8")
         newer = _card256(co, test, lambda sha: True)
+        # Maintenance commits (main/<sha>.inherit) above the checkout's release: never offered by
+        # themselves; the release above them is, and with them all below it, it is again.
+        rel["M1"] = _commit256(up, "M1")
+        rel["M2"] = _commit256(up, "M2")
+        _git256("-C", co, "checkout", "-q", "--detach", rel["R8"])
+        maint = frozenset({rel["M1"], rel["M2"]})
+        only_maint = _card_status256(lambda sha: True, maint)
+        as_before = _card_status256(lambda sha: True)
+        rel["R9"] = _commit256(up, "R9")
+        past_maint = _card_status256(lambda sha: True, maint)
     finally:
         _so256.PANEL_DIR = saved
+    eq("update card: a checkout on a release with only maintenance commits (signed, no release of their own) above "
+       "it is up to date: nothing is offered by itself",
+       (only_maint.get("fetched"), only_maint.get("update_available")), (True, False))
+    eq("update card: ...the same commits, not marked maintenance, are offered (control)",
+       (as_before.get("update_available"), as_before.get("target_sha") == rel["M2"]), (True, True))
+    eq("update card: ...and the next release above them is offered, the maintenance commits with it",
+       (past_maint.get("update_available"), past_maint.get("target_sha") == rel["R9"], past_maint.get("behind")),
+       (True, True, 3))
     eq("update card: a checkout running test code on top of the branch's newest release is told it is up to date "
        "(no older release is offered, and nothing counts as behind)",
        (on_test.get("fetched"), on_test.get("update_available"), on_test.get("behind")), (True, False, 0))

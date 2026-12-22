@@ -2613,12 +2613,17 @@ def _compute_update_status():
     # then read as "pending" for the merge itself once it had passed.
     target_sha, target_state, newer_unverified = None, tip_state, 0
     unreadable = False
+    # A commit signed as maintenance (main/<sha>.inherit: tooling only, or nothing new in the
+    # CHANGELOG, so no release of its own) is never offered by itself: it carries the previous
+    # release's name, and the card read "Installed: 2026.12.19.2 · Available: 2026.12.19.2" for a
+    # one-comment change. Its code reaches panels with the next release, which contains it.
+    maintenance = _saved_release_names()[1]
     for idx, sha in enumerate(commits):
         if not _contains_head(sha):
             continue
         # Only a signed release is a candidate: the installer holds on any other (see
         # _release_gate_for). Asked before the CI state, which costs a GitHub request.
-        if not signed(sha):
+        if not signed(sha) or sha in maintenance:
             continue
         if idx == 0:
             st = tip_state

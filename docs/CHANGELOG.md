@@ -10,6 +10,14 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.22] — 2026-12-22
+
+### Changed
+
+- **Panel updates are offered only for releases.** The update card offers an update only when there is a new
+  release with notes in the changelog. Internal maintenance (dependency bumps, small fixes) arrives with the
+  next release instead of as an update of its own with the same version name.
+
 ## [2026.12.19] — 2026-12-19
 
 ### Changed
