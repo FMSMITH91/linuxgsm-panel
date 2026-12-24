@@ -62,6 +62,9 @@ OPTIONAL_KEYS = ("cdn",)
 # The page cache's proxy build (panel/website_images/caddy-cache/Containerfile, built on the host by the
 # helper): this module, at an exact version, compiled into Caddy by xcaddy in the pinned builder image.
 CACHE_MODULE = "github.com/caddyserver/cache-handler"
+# Its builder and base are Caddy's official images: the helper builds as root from this repository and no other
+# (tools/panel-helper v_caddy_image), so a catalog naming another one is refused here first.
+CACHE_IMAGE_RE = r"docker\.io/library/caddy@sha256:[0-9a-f]{64}"
 TUNNEL_PROVIDERS = ("cloudflare",)
 # The CDNs whose published networks the catalog carries as allow-list presets (.github/scripts/cdn_ranges.py keeps
 # them current), and the ones of them whose client certificate authority it carries for authenticated origin pulls.
@@ -501,8 +504,8 @@ def _cache_build_problems(entry, caddy):
         return ["caddy_cache: caddy, builder, base, module and version"]
     return _failed([
         (lambda: entry["caddy"] == caddy["version"], "caddy_cache.caddy: the proxy's own version"),
-        (lambda: _full(_DIGEST, entry["builder"]) and _full(_DIGEST, entry["base"]),
-         "caddy_cache: builder and base images pinned by digest"),
+        (lambda: _full(CACHE_IMAGE_RE, entry["builder"]) and _full(CACHE_IMAGE_RE, entry["base"]),
+         "caddy_cache: builder and base from Caddy's official image, pinned by digest"),
         (lambda: entry["module"] == CACHE_MODULE, "caddy_cache.module: %s" % CACHE_MODULE),
         (lambda: _full(r"v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", entry["version"]), "caddy_cache.version: an exact vX.Y.Z"),
     ])

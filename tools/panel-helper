@@ -2929,8 +2929,8 @@ def _web_caddy_member(path):
 #   WEB_FILE_PROXY  the Caddyfile (it holds every site's proxy token), its candidate and the
 #                   certificates: read by the proxy as WEB_PROXY_USER through its group, written by
 #                   root alone, so the proxy cannot change its own configuration.
-#   WEB_FILE_EXEC   the proxy binary: run by systemd as WEB_PROXY_USER (through its group) and by this
-#                   helper as root (version, list-modules); no other account runs it.
+#   WEB_FILE_EXEC   the proxy binary: run as WEB_PROXY_USER (through its group) by systemd and by this
+#                   helper (_web_run_proxy, _web_validated); no other account runs it, and root never does.
 WEB_FILE_ROOT = 0o600
 WEB_FILE_PROXY = 0o640
 WEB_FILE_EXEC = 0o750
@@ -3540,10 +3540,14 @@ CMD ["version"]
 '''
 
 
-def v_image_digest(s):
-    """A container image pinned by a full sha256 digest (registry/name@sha256:<64 hex>)."""
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}", s):
-        raise ValueError("not an image pinned by digest")
+def v_caddy_image(s):
+    """Caddy's official image pinned by a full sha256 digest, the one repository the page cache build uses.
+
+    Root builds from it and installs what comes out, and a digest alone only pins bytes the caller chose. The
+    signed catalog's two pins are held to the same repository (websites_catalog.CACHE_IMAGE_RE).
+    """
+    if not re.fullmatch(r"docker\.io/library/caddy@sha256:[0-9a-f]{64}", s):
+        raise ValueError("not Caddy's official image pinned by digest")
     return s
 
 
@@ -3642,14 +3646,19 @@ def _web_cache_copy_out(podman, d):
         rc = rc or _run_quiet([podman, "cp", cid.strip() + ":/usr/bin/caddy", out], timeout=120)[0]
     finally:
         _run_quiet([podman, "rm", "-f", cid.strip()], timeout=120)
-    return out if rc == 0 and os.path.isfile(out) else None
+    return out if rc == 0 and os.path.isfile(out) and not os.path.islink(out) else None
+
+
+def _web_run_proxy(binary, word, pw, timeout):
+    """Run a web proxy binary's `word` command as the proxy's own user, whatever built it: never as root."""
+    return subprocess.run([binary, word], shell=False, capture_output=True, timeout=timeout,  # nosec B603
+                          user=pw.pw_uid, group=pw.pw_gid, extra_groups=[], cwd="/", env=_clean_env())
 
 
 def _web_has_cache(binary, pw):
     """Whether `binary`, run as the proxy's user, lists the cache handler module (why not: on stderr)."""
     try:
-        r = subprocess.run([binary, "list-modules"], shell=False, capture_output=True, timeout=60,  # nosec B603
-                           user=pw.pw_uid, group=pw.pw_gid, extra_groups=[], cwd="/", env=_clean_env())
+        r = _web_run_proxy(binary, "list-modules", pw, timeout=60)
     except (OSError, subprocess.SubprocessError) as exc:
         sys.stderr.write("the new binary could not be run as %s: %s\n" % (WEB_PROXY_USER, type(exc).__name__))
         return False
@@ -4589,14 +4598,24 @@ def _web_cert_lines():
     return ["cert=%s issuer=%s not_after=%d" % (d, best[d][1], best[d][2]) for d in sorted(best)]
 
 
+def _web_ask_proxy(word):
+    """(rc, stdout) of the installed proxy's `word` command, run as WEB_PROXY_USER; (1, "") when it could not be run."""
+    try:
+        r = _web_run_proxy(WEB_PROXY_BIN, word, pwd.getpwnam(WEB_PROXY_USER), timeout=20)
+    except (KeyError, OSError, subprocess.SubprocessError) as exc:
+        sys.stderr.write("the web proxy could not be run as %s: %s\n" % (WEB_PROXY_USER, type(exc).__name__))
+        return 1, ""
+    return r.returncode, r.stdout.decode("utf-8", "replace")
+
+
 def do_website_proxy_status(args, content):
     """The web proxy's state: installed=, version=, active=, then one cert= line per stored certificate."""
     installed = os.path.isfile(WEB_PROXY_BIN)
     sys.stdout.write("installed=%s\n" % ("yes" if installed else "no"))
     if installed:
-        rc, ver = _run_quiet([WEB_PROXY_BIN, "version"], timeout=20)
+        rc, ver = _web_ask_proxy("version")
         sys.stdout.write("version=%s\n" % (ver.split()[0] if rc == 0 and ver.split() else ""))
-        rc, mods = _run_quiet([WEB_PROXY_BIN, "list-modules"], timeout=20)
+        rc, mods = _web_ask_proxy("list-modules")
         sys.stdout.write("cache=%s\n" % ("yes" if rc == 0 and "http.handlers.cache" in mods.split() else "no"))
     _rc, active = _run_quiet([resolve("systemctl"), "is-active", WEB_PROXY_UNIT], timeout=20)
     sys.stdout.write("active=%s\n" % (active.strip().splitlines() or ["unknown"])[0])
@@ -5113,7 +5132,7 @@ VERBS = {
     "website-proxy-status": ([], lambda a: [], None),
     "website-egress-guard": ([v_choice("on", "off")], lambda a: [], None),
     "website-quota-set": ([v_website_account, v_quota_mb], lambda a: [], None),
-    "website-proxy-install-cache": ([v_caddy_version, v_image_digest, v_image_digest, v_module_version],
+    "website-proxy-install-cache": ([v_caddy_version, v_caddy_image, v_caddy_image, v_module_version],
                                     lambda a: [], None),
     "website-cpu-limit": ([v_website_account, v_cpu_milli], lambda a: [], None),
     # Blocked visitors: ban, unban and flush are fail2ban's own (the lgsm-web-deny action runs them as root); list and
