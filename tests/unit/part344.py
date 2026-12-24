@@ -9,6 +9,7 @@
 4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
+7. The panel's own narrow database login makes a website's databases too; one made before is told the line it lacks.
 8. A database dump into a game's files ends: its dumper after its deadline, its writer soon after that.
 
 HOW IT RUNS. tools/panel-helper is loaded by path (it runs nothing at import) with its folders under a scratch
@@ -21,14 +22,19 @@ import importlib.util as _ilu344
 import io as _io344
 import json as _json344
 import os
-import subprocess as _sp344
+import subprocess as _sp344  # nosec B404 - fixed argv, this part's own scripts
 import sys
 import tempfile as _tf344
 import time as _time344
 from types import SimpleNamespace as _NS344
 
 from unit.part01 import _root, check, eq
+from unit.part12 import P9_ADMIN, P9_HOST, _p9, _p9_client, _p9_json, _p9_patch, _p9_restore_all
+from panel.db.models import GameDatabase as _GD344, HostDatabaseServer as _HDS344, Website as _Site344, db as _db344
 from panel.ops import system_ops as _so344
+from panel.ops.ssh_manager import _core as _core344
+from panel.routes import databases as _dbr344
+from panel.routes import websites as _w344
 from panel.security import privileged as _priv344
 from panel.security import privileged_websites as _pw344
 from panel.services import upstream_sources as _src344
@@ -410,6 +416,54 @@ def _s344_tools_named():
        "clean-up never switched it off)", (sorted(named - set(_H344.TOOLS)), len(named) > 20), ([], True))
 
 
+# ── 7. the narrow database login and the websites' databases ─────────────────────────────────────
+def _site_db344(answers):
+    """POST /websites/<id>/databases/add with the host's db-create answering each of `answers`: [(status, message)]."""
+    with _p9.app_context():
+        site = _Site344(remote_id=P9_HOST, name="p344-site", kind="php", php_version="8.4", state="stopped",
+                        proxy_secret=str())
+        hd = _HDS344(remote_id=P9_HOST, flavor="mysql", version="8.0.46", auth_mode="socket", port=3306,
+                     checked_at=_dbr344._now())
+        _db344.session.add_all([site, hd])
+        _db344.session.commit()
+        sid, asked = site.id, []
+        site.account, site.port = "ws%d" % sid, 21344
+        _db344.session.commit()
+
+        def run_privileged(server, verb, args=(), **_k):
+            asked.append(verb)
+            return answers.pop(0) if verb == "db-create" else ("", "", 0)
+        got = []
+        try:
+            _p9_patch(_dbr344, "host_state", lambda remote, may_probe=None: ("ready", hd, {}))
+            _p9_patch(_core344, "run_privileged", run_privileged)
+            _p9_patch(_w344, "host_install", lambda *_a: (True, ""))     # the site's own reinstall: not this check's
+            while answers:
+                r = _p9_client(P9_ADMIN).post("/websites/%d/databases/add" % sid, json={"name": "shop"})
+                got.append((r.status_code, _p9_json(r).get("message") or ""))
+        finally:
+            _p9_restore_all()
+            _GD344.query.filter_by(website_id=sid).delete()
+            _db344.session.delete(_db344.session.get(_HDS344, hd.id))
+            _db344.session.delete(_db344.session.get(_Site344, sid))
+            _db344.session.commit()
+    return sid, asked, got
+
+
+def _s344_site_grant():
+    denied = ("ERROR 1044 (42000) at line 1: Access denied for user 'linuxgsm_panel'@'127.0.0.1' to database 'ws1_shop'\n",
+              "", 1)
+    sid, asked, got = _site_db344([denied, ("ERROR 1064 (42000) at line 1: syntax\n", "", 1), ("created\n", "", 0)])
+    eq("a website's database (POST /websites/<id>/databases/add) the panel's narrow login may not make: the refusal "
+       "names the one statement that login lacks, for the account the server named (it was the general failure)",
+       (asked.count("db-create"), got[0][1].endswith("try again: GRANT ALL PRIVILEGES ON `ws%`.* TO "
+                                                     "'linuxgsm_panel'@'127.0.0.1' WITH GRANT OPTION;"),
+        "refused to create ws%d_shop: " % sid in got[0][1]), (3, True, True))
+    eq("a website's database (control): another refusal keeps the general sentence, and one that is made says neither",
+       (got[1][1], got[2][0], "GRANT" in got[2][1]),
+       ("The database server refused to create ws%d_shop. Nothing was kept." % sid, 200, False))
+
+
 # ── 8. a dump into a game's files has a deadline ─────────────────────────────────────────────────
 # Its own Python, as the helper has: this suite's is green (eventlet), where a forked child's sleep never ends.
 _DUMP_PY344 = r"""
@@ -457,7 +511,7 @@ def _s344_dump_deadline():
 
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
-             _s344_dump_deadline]
+             _s344_dump_deadline, _s344_site_grant]
 for _step344 in _STEPS344:
     try:
         _step344()

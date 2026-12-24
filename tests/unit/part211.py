@@ -128,7 +128,8 @@ eq("databases grant: the statements the tab offers make exactly the narrow grant
    ["CREATE USER 'linuxgsm_panel'@'127.0.0.1' IDENTIFIED BY 'Pw211';",
     "GRANT CREATE USER ON *.* TO 'linuxgsm_panel'@'127.0.0.1';",
     "GRANT SELECT (User, Host) ON mysql.user TO 'linuxgsm_panel'@'127.0.0.1';",
-    "GRANT ALL PRIVILEGES ON `gs%`.* TO 'linuxgsm_panel'@'127.0.0.1' WITH GRANT OPTION;"])
+    "GRANT ALL PRIVILEGES ON `gs%`.* TO 'linuxgsm_panel'@'127.0.0.1' WITH GRANT OPTION;",
+    "GRANT ALL PRIVILEGES ON `ws%`.* TO 'linuxgsm_panel'@'127.0.0.1' WITH GRANT OPTION;"])
 
 
 def _shell_verdict211(text):
