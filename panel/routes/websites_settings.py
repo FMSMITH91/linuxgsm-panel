@@ -25,6 +25,7 @@ from panel.core.validation import WEBSITE_APP_PORT_MIN, WEBSITE_COMMAND_MAX, WEB
 from panel.db.models import db
 from panel.ops.ssh_manager import websites as _sw
 from panel.routes import websites as _w
+from panel.services import website_disk
 from panel.services import website_settings as _ws
 from panel.services import websites as _svc
 from panel.services import websites_access as _wa
@@ -469,6 +470,9 @@ def _app_save(site, form):
         abort(404)
     if problems or env_problems:
         return _problems(problems + env_problems)
+    over = website_disk.start_refusal(site)       # Save and rebuild starts the app
+    if over:
+        return _w.say(507, over)
     env_changed = "env" in form or "env_remove" in form
     for key, value in fields.items():
         setattr(site, key, value)
@@ -494,6 +498,9 @@ def _app_routes(app):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         if site.kind != "app":
             return _w.say(409, S_NOT_APP)
+        over = website_disk.start_refusal(site)
+        if over:
+            return _w.say(507, over)
         ok, said = _w.host_call(_sw.app_rebuild, site.remote, site)
         if ok or said != _sw.BUILD_FAILED:
             _w.note_run_state(site, ok, said)

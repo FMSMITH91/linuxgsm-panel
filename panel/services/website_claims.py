@@ -1,5 +1,7 @@
 """One action at a time per website: its install, Update, Retry, restore and Delete each hold the site while they run.
 
+So does the panel's own stop of a site over its disk limit (services/website_disk).
+
 Without it an Update and a Delete of one site ran side by side: the Delete removed the account and the row, then
 the Update's install made the account again and started its container, a site the panel no longer listed or
 managed. Two Deletes at once removed the account twice and wrote two audit rows, and two Updates restarted the
@@ -22,6 +24,7 @@ SAID = {
     "update": "This website is being updated right now. Try again when that has finished.",
     "restore": "This website is being restored from a backup right now. Try again when that has finished.",
     "delete": "This website is being removed.",
+    "disk": "This website is being stopped right now because it is over its disk limit. Try again when that has finished.",
 }
 _BUSY = {}                        # site id -> (what, the holding thread's ident, how many holds it took)
 _LOCK = threading.Lock()

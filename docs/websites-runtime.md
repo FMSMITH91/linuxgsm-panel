@@ -150,11 +150,27 @@ backups and its settings. The panel measures it with `du`, as the site's account
 saved file. If `du` cannot read all of it, the panel does not guess: nothing is written, and the page says the use
 could not be measured. A write that would pass the limit is refused.
 
+A site's own code writes files without asking the panel, so the panel also measures every site about every five
+minutes (a folder that takes long to measure, less often: at most hourly), one after another and at the lowest
+priority:
+
+| Its folder | What happens |
+|---|---|
+| 80 % of the limit | The site's page says so, and the *website disk limit* alert is sent |
+| 100 % | Uploads, saved files and new backups are refused, with the same notice and alert |
+| Its own files, without its backups, reach 120 % | The panel stops the site, writes it in the audit log and sends the alert. Delete files on the **Files** tab or raise the limit on the **Settings** tab, then press **Start**: it starts once its own files are under the limit |
+| Part of it cannot be read, three times in a row | The page and an alert say that the limit is not being watched. The site is never stopped for it |
+
+Backups count toward the limit but never stop a site. A host that does not answer changes nothing. During the nightly
+updates a check waits for the item being updated.
+
 The site's container images do not count toward that limit. They come from the signed catalog, they are the same
 for every site of a kind, and old ones are removed after an update. Each site account keeps its own copy: about
 1.1 GB for a WordPress site (its image and wp-cli's), about 1.1 GB for a PHP site, and about 0.3 GB for a Node.js
 site (its image and the gate's nginx). On a host where `/home` has user quotas on, the panel also sets the site
-account's quota, to the site's limit plus 4096 MB for those images.
+account's quota, to the site's limit plus 4096 MB for those images. Where it has none, the site's **Settings** tab
+says so under the disk limit: only the check above holds the site to it then, so a site can pass its limit for a few
+minutes before it is stopped.
 
 ## The web proxy
 

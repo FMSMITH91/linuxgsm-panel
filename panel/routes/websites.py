@@ -42,6 +42,7 @@ from panel.security.account_guard import step_up_needed, step_up_refusal, step_u
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
                                  log_website_action)
 from panel.services import website_claims as _claims
+from panel.services import website_disk as _disk
 from panel.routes import websites_update as _wu
 from panel.services import websites_access as _wa
 
@@ -648,6 +649,8 @@ def note_run_state(site, ok, said):
     """
     if site.state == "removing" or (site.state == "creating" and site.app_recipe):
         return
+    if ok and site.disk_state == "stopped":
+        _disk.forget(site)          # it runs again: its disk use is measured at the next pass
     waiting = ok and said == _sw.OK_WAITING
     site.state = ("stopped" if waiting else "running") if ok else "failed"
     site.state_reason = i18n.tr(said)[:200] if waiting or not ok else ""
@@ -713,6 +716,9 @@ def _run_routes(app):
     @login_required
     def website_start(site_id):
         site = _wa.site_for(current_user, site_id, manage_perm(site_id))
+        over = _disk.start_refusal(site)
+        if over:
+            return say(507, over)
         if site.state == "failed":
             return _retry(site)
         ok, said = host_call(_sw.start, site.remote, site)
@@ -729,6 +735,9 @@ def _run_routes(app):
     @login_required
     def website_restart(site_id):
         site = _wa.site_for(current_user, site_id, manage_perm(site_id))
+        over = _disk.start_refusal(site)
+        if over:
+            return say(507, over)
         ok, said = host_call(_sw.stop, site.remote, site)
         if ok:
             ok, said = host_call(_sw.start, site.remote, site)
@@ -776,6 +785,8 @@ def _retry(site):
 
 def _ran(site, action, ok, said, state):
     if ok and site.state != "creating":
+        if state == "running" and site.disk_state == "stopped":
+            _disk.forget(site)
         site.state = state
         site.state_reason = ""
         db.session.commit()
@@ -1057,6 +1068,9 @@ def _settings_apply(site, changed, form, log_was):
     ok, said = install_site(site) if changed else (True, "Saved.")
     if ok and "disk_mb" in changed:
         host_call(_sw.quota_set, site.remote, site)
+        if site.disk_state != "stopped":        # one the panel stopped is measured when it is started
+            _disk.forget(site)
+            db.session.commit()
     if ok and site.enabled and "access_log" in form and bool(site.access_log) != log_was:
         ok, said = reconcile_proxy(site.remote)
     return ok, said

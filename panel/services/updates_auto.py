@@ -36,6 +36,7 @@ import time
 
 from panel.core import i18n, runtime_stats
 from panel.services import updates as U
+from panel.services import website_disk
 
 _log = logging.getLogger("panel.updates.auto")
 
@@ -55,6 +56,7 @@ def loop(app):
     time.sleep(FIRST_DELAY)
     while True:
         t0 = time.time()
+        website_disk.tick(app)      # each website's disk use against its limit, before anything that may take long
         try:
             tick(app)
         except Exception:
@@ -70,12 +72,16 @@ def tick(app, now=None):
         return                # the last pass (or Update everything safe now) is still running
     try:
         with app.app_context():
+            # Between two items too: a night of updates runs for longer than the disk check may wait.
             for site_id in _site_ids():
                 _site_pass(app, site_id, now)
+                website_disk.tick(app)
             for gs_id in _server_ids():
                 _server_pass(app, gs_id, now)
+                website_disk.tick(app)
             for gs_id in _server_ids():
                 _game_pass(app, gs_id, now)
+                website_disk.tick(app)
             from panel.services import game_updates as _gu
             _gu.check_pass(now)
     finally:

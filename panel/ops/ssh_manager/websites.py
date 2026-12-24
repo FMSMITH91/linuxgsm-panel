@@ -1064,9 +1064,15 @@ def egress_guard(remote):
     return (True, OK_GUARD) if ok else (False, out if _host_said(out) else FAILED)
 
 
+# remote id -> whether its file system has user quotas, as website-quota-set last answered in this process.
+HAS_QUOTAS = {}
+
+
 def quota_set(remote, site):
-    """Set the site account's disk quota where the file system has quotas on."""
+    """Set the site account's disk quota where the file system has quotas on (HAS_QUOTAS records which)."""
     ok, out = _helper(remote, "website-quota-set", [site.account, str(int(site.disk_mb))], timeout=60)
+    if ok:
+        HAS_QUOTAS[getattr(remote, "id", None)] = "quota=unavailable" not in out
     if ok and "quota=unavailable" in out:
         return True, NO_QUOTA
     return (True, OK_QUOTA) if ok else (False, out if _host_said(out) else FAILED)

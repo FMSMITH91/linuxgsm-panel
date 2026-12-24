@@ -36,6 +36,8 @@
     <button type="button" id="ws-failed-retry" class="btn btn-sm btn-light" data-action="wsMain"><i class="bi bi-arrow-repeat"></i> Retry</button>
     {% endif %}
   </div>
+  {# Its disk use: near or over its limit, stopped for it, or not measurable (services/website_disk.note). #}
+  <div id="ws-disk-note" class="alert py-2 px-2 small" role="status" data-no-i18n hidden></div>
   <div id="ws-waiting" class="alert alert-info py-2 px-2 small" role="status" hidden>
     <div id="ws-waiting-reason" data-no-i18n></div>
     {% if can_files|default(false) %}

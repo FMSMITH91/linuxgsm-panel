@@ -595,7 +595,8 @@ is capped. The same folder appears in the panel's [SFTP service](sftp.md#website
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through
 SFTP (the Account page has its address and your keys). Uploading a file whose name is already there says so
 and offers **Replace them**. The site's disk limit counts this folder, its backups and its settings, not the
-container images the panel keeps for it ([how websites run](websites-runtime.md#disk)).
+container images the panel keeps for it. The panel warns from 80 % of the limit and stops a site whose own files
+pass 120 % of it ([how websites run](websites-runtime.md#disk)).
 
 ## PHP
 

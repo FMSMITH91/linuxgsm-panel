@@ -16,6 +16,7 @@ from panel.core import i18n
 from panel.core.config import load_config
 from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db
 from panel.security.auth import EDIT_WEBSITE_FILES, MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES
+from panel.services import website_disk
 from panel.services import websites_access as _wa
 
 # Global website settings (config.json websites_<key>): default, low, high (None for text and switches).
@@ -447,7 +448,9 @@ def _site_block(site, admin, probe):
            "app": site.app_recipe or "", "app_version": site.app_version or "", "php_version": site.php_version or "",
            "runtime_version": site.runtime_version or "", "last_backup": _last_backup(probe), "usage": _usage(probe),
            "setup_unfinished": _setup_unfinished(site), "config_note": config_note(site)}
+    out["disk_note"] = website_disk.note(site)
     if admin:
+        out["quota_note"] = website_disk.quota_note(site)
         out["limits"] = {k: getattr(site, k) for k in ("mem_mb", "cpu_milli", "pids", "disk_mb", "max_body_mb", "backup_keep")}
         out.update(access_log=bool(site.access_log), full_egress=bool(site.full_egress), customer_note=site.customer_note or "")
     return out

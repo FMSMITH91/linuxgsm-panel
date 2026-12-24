@@ -2023,6 +2023,8 @@ _LIGHT_MIGRATIONS = {
     ("website_domain", "owner_note"): "ALTER TABLE website_domain ADD COLUMN owner_note VARCHAR(200) DEFAULT ''",
     # Empty on upgrade: migration 6 gives each site its value.
     ("website", "domain_proof"): "ALTER TABLE website ADD COLUMN domain_proof VARCHAR(64) DEFAULT ''",
+    # Empty on upgrade: no site's disk use was measured before (services/website_disk measures each within minutes).
+    ("website", "disk_state"): "ALTER TABLE website ADD COLUMN disk_state VARCHAR(8) DEFAULT ''",
 }
 
 
