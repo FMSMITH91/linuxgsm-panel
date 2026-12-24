@@ -122,10 +122,12 @@ jobs:
         with:
           # The daily run scans the `catalog` branch: its pins are what panels fetch.
           ref: ${{ github.event_name == 'schedule' && 'catalog' || '' }}
-          # The scan reads the tree; no step here needs the job token.
+          # The scan reads the tree; the checkout keeps no token (a step that needs it names it in its env).
           persist-credentials: false
       - name: Lay the releases panels resolve from their publishers over the catalog (daily run)
         if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # api.github.com only: its unsigned limit is per shared address
         run: python3 -I .github/scripts/site_app_versions.py apply panel/addon_images/catalog.json
       - name: What will be scanned
         if: steps.scope.outputs.run == 'true'
