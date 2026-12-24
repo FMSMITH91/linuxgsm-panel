@@ -249,8 +249,8 @@ def pro_service(server, service, action):
     out, err, rc = _core.run_privileged(server, "pro-service", [action, service], timeout=300)
     blob = (out or "") + " " + (err or "")
     low = blob.lower()
-    if rc == 0 or "is already enabled" in low or "is already disabled" in low \
-            or "now enabled" in low or "updating package lists" in low:
+    # Not "updating package lists": the client prints it before apt runs, so a failed update carries it too.
+    if rc == 0 or "is already enabled" in low or "is already disabled" in low or "now enabled" in low:
         return True, _pro_trim(blob) or (i18n.Sentence("{service} enabled", service=service)
                                           if action == "enable" else
                                           i18n.Sentence("{service} disabled", service=service))
