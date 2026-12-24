@@ -36,11 +36,10 @@ from panel.ops import netdev as _netdev
 # game.py already closes this for its version cache, with an after_delete listener and the
 # argument for why it belongs there rather than in the delete route ("the invariant belongs where
 # the row goes away, not at each of the places that remove one"). Three caches were left out of
-# that, and the longest-lived one has no expiry at all (hosts._OS_SLUG_CACHE, found later, has
-# none either):
+# that:
 #
-#   firewall._specs_cache      the host's CPU/RAM/disk/kernel/OS — cached for the PROCESS's life,
-#                              so a recycled id shows the deleted machine's hardware until restart
+#   firewall._specs_cache      the host's CPU/RAM/disk/kernel/OS (hosts.HOST_FACTS_SECONDS), so a recycled
+#                              id shows the deleted machine's hardware
 #   hosts._pro_status_cache    Ubuntu Pro attachment + services, 24h
 #   _gamedig_host_cache        the address player queries are sent to, 1h — so a new host's
 #                              player counts would come from the OLD host's IP, and those counts
@@ -55,7 +54,7 @@ from panel.ops import netdev as _netdev
 # entry is not addressable by a bare row id anyway" — the second half of which was true and is the
 # real reason to fix forget_remote_caches rather than to keep a list of exceptions. It drops tuple
 # keys containing the id now, so registration costs nothing and the exception list is gone. What
-# that list actually hid was hosts._OS_SLUG_CACHE: no expiry at all, keyed ("srv", id), and NOT in
+# that list actually hid was hosts._OS_SLUG_CACHE: no expiry then, keyed ("srv", id), and NOT in
 # it — a deleted host's distro slug chose the package list for whatever host took its rowid next.
 _remote_caches = []
 

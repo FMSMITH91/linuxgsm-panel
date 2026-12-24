@@ -15,6 +15,7 @@ h2. sshd is restarted only on a configuration `sshd -t` accepts, and a restart t
 
 h4. Setting an sshd directive changes no line inside a Match block, in the helper and in the remote rendering.
 h5. An Ubuntu Pro service change that failed while apt updated its lists is a failure.
+h6. A host's specs and distribution are read again after an hour, not once for the panel's whole run.
 
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
@@ -42,6 +43,7 @@ from unit.part12 import P9_ADMIN, P9_HOST, _p9, _p9_client, _p9_json, _p9_patch,
 from panel.db.models import GameDatabase as _GD344, HostDatabaseServer as _HDS344, Website as _Site344, db as _db344
 from panel.ops import system_ops as _so344
 from panel.ops.ssh_manager import _core as _core344
+from panel.ops.ssh_manager import firewall as _fw344
 from panel.ops.ssh_manager import hosts as _hosts344
 from panel.routes import _shared as _sh344
 from panel.routes import databases as _dbr344
@@ -699,11 +701,46 @@ def _s344_pro_service():
         _pro344("One moment\nUbuntu Pro: ESM Apps now enabled\n", 1, "enable")], [True, True, True])
 
 
+# ── h6. a host's specs and distribution are read again ───────────────────────────────────────────
+def _facts344(read, answers, field):
+    """`read` of one host at 0, 50, 70 and 71 minutes, the host answering each of `answers` in turn: (values, reads)."""
+    asked, now = [], [1000.0]
+
+    def run_command(*_a, **_k):
+        asked.append(now[0])
+        got = answers.pop(0)
+        return ("", "timed out", -1) if got is None else (got, "", 0)
+    values, server = [], _NS344(id=934402, host="203.0.113.46")
+    try:
+        with _swap344(_core344, run_command=run_command), _swap344(
+                _hosts344, time=_NS344(monotonic=lambda: now[0], time=lambda: now[0])):
+            for minute in (0, 50, 70, 71):
+                now[0] = 1000.0 + minute * 60
+                values.append(field(read(server)))
+    finally:
+        _core344.forget_remote_caches(934402)
+    return values, len(asked)
+
+
+def _s344_host_facts():
+    eq("the distribution a game's packages are chosen by: a host moved to a new release while the panel runs is read "
+       "again within the hour (the old release's list was used until a restart), and not at every call",
+       _facts344(_hosts344.host_os_slug, ["ubuntu-22.04", "ubuntu-24.04"], str),
+       (["ubuntu-22.04", "ubuntu-22.04", "ubuntu-24.04", "ubuntu-24.04"], 2))
+    specs = ["OS\tUbuntu\nKERNEL\t%s\nARCH\tx86_64\nCORES\t2\nMEM\t4.0\n" % k for k in ("5.15", "6.8")]
+    eq("a host's specs: a new kernel shows within the hour (the old one was shown until a panel restart)",
+       _facts344(_fw344.host_specs, specs, lambda d: d.get("kernel")), (["5.15", "5.15", "6.8", "6.8"], 2))
+    eq("a host's specs and distribution (control): a host that does not answer the second read keeps what was read, and "
+       "is asked again", [_facts344(_fw344.host_specs, [specs[0], None, specs[1]], lambda d: d.get("kernel")),
+                          _facts344(_hosts344.host_os_slug, ["debian-12", None, "debian-13"], str)],
+       [(["5.15", "5.15", "5.15", "6.8"], 3), (["debian-12", "debian-12", "debian-12", "debian-13"], 3)])
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
              _s344_dump_deadline, _s344_site_grant,
              _s344_archive_prune, _s344_prune_daily, _s344_root_login, _s344_sshd_restart,
-             _s344_match_blocks, _s344_pro_service]
+             _s344_match_blocks, _s344_pro_service, _s344_host_facts]
 for _step344 in _STEPS344:
     try:
         _step344()
