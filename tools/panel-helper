@@ -5075,6 +5075,7 @@ VERBS = {
     # something the panel actually hardens it to.
     "sshd-set-directive": ([v_sshd_key, v_ident_free], lambda a: [], None),
     "create-swapfile": ([], lambda a: [], None),
+    "database-archive-prune": ([], lambda a: [], None),
     # Refused here -- see do_gamedig_install. Listed so the two tables stay identical.
     "gamedig-install": ([], lambda a: [], None),
     # Refused here -- see do_nodesource_setup. Listed so the panel's table and this one stay
@@ -10885,6 +10886,23 @@ def _db_prune_archive(path, now=None):
                 os.unlink(entry.path)
 
 
+def do_database_archive_prune(args, content):
+    """Remove the archive's dumps older than DB_ARCHIVE_DAYS, a game server's and a website's; never makes the archive.
+
+    Only a new dump pruned it, so on a host where none was made any more a deleted database's last copy
+    stayed for good, past the days the panel says it is kept.
+    """
+    for path in (DB_ARCHIVE_ROOT, DB_ARCHIVE_DIR):
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return 0
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+            raise OSError("the archive directory is not root's own")
+    _db_prune_archive(DB_ARCHIVE_DIR)
+    return 0
+
+
 def _db_dump_one_archive(sess, directory, name, stamp):
     """Dump `name` into the archive, gzip'd, as root 0600. True when it is complete."""
     final = os.path.join(directory, "%s-%s.sql.gz" % (name, stamp))
@@ -11587,6 +11605,7 @@ ACTIONS = {
     "addon-account-release": do_addon_account_release,
     "sshd-set-directive": do_sshd_set_directive,
     "create-swapfile": do_create_swapfile,
+    "database-archive-prune": do_database_archive_prune,
     "nodesource-setup": do_nodesource_setup,
     "gamedig-install": do_gamedig_install,
     "db-probe": do_db_probe,

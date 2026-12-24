@@ -24,6 +24,7 @@ run yourself: there is no service behind it, no account to make, and nothing is 
 | Remote hosts: address, SSH user, SSH password or key **path**, pinned host key | Managing them over SSH | Encrypted; an SSH key file stays where you keep it |
 | Game servers, their settings and stats history (CPU, memory, players; a host's CPU, memory, disk and network traffic) | The dashboard and the History charts | Per-minute stats older than 14 days are deleted; hourly summaries older than a year are deleted; both go when you delete the server or host |
 | Database logins for game databases | The Databases page | Encrypted |
+| Kept copies of databases (made before a game server's or a website's database is deleted) | Getting a deleted database back | On the database's own host, readable by root only; removed after 30 days (checked daily) |
 | Alert devices (browser push subscriptions) and linked Telegram chats | Sending you your alerts | Encrypted; removed when you remove the device, unlink, or the account is deleted |
 | Alert channel tokens (Telegram, Discord, ntfy) | Sending alerts | Encrypted |
 | API tokens, 2FA backup codes, invite links | Signing in, inviting people | Stored only as hashes |

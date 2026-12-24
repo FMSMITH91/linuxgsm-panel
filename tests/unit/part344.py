@@ -6,6 +6,7 @@
 2. fail2ban, which reads its log files as root, cannot be made to show the panel's account a line of a file it may
    not open: the panel jail's filter is the helper's own text, a `logpath` is only the install's own auth.log, and
    the reads of fail2ban's log leave out what it quotes from the files it watches.
+3. The kept copies of databases go after their days on every host, a website's too, whether or not new ones are made.
 4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
@@ -33,6 +34,7 @@ from unit.part12 import P9_ADMIN, P9_HOST, _p9, _p9_client, _p9_json, _p9_patch,
 from panel.db.models import GameDatabase as _GD344, HostDatabaseServer as _HDS344, Website as _Site344, db as _db344
 from panel.ops import system_ops as _so344
 from panel.ops.ssh_manager import _core as _core344
+from panel.routes import _shared as _sh344
 from panel.routes import databases as _dbr344
 from panel.routes import websites as _w344
 from panel.security import privileged as _priv344
@@ -287,6 +289,73 @@ def _s344_f2b_reads():
     eq("log-tail auth (control): another log is printed as it is", _read344(["log-tail", "auth", "200"]), (0, _LOG344))
 
 
+# ── 3. the kept copies of databases go after their days ──────────────────────────────────────────
+_OLD344 = ("gs7_lp-20260901T000000Z.sql.gz", "ws9_shop-20260901T000000Z.sql.gz")
+_NEW344 = ("gs7_lp-20261220T000000Z.sql.gz", "notes-20260901.txt", "ws9_shop-20261220T000000Z.sql.gz")
+
+
+def _archive344():
+    """(its parent, an archive of the _OLD344 copies, 40 days old, and _NEW344, whose text file is as old)."""
+    root = _tf344.mkdtemp(prefix="archive-", dir=_TREE344)
+    d = os.path.join(root, "databases")
+    os.mkdir(d)
+    for name in _OLD344 + _NEW344:
+        _plain_write344(os.path.join(d, name), b"x")
+        if name in _OLD344 or name.startswith("notes"):
+            os.utime(os.path.join(d, name), (_time344.time() - 40 * 86400,) * 2)
+    return root, d
+
+
+def _bash344(verb, args, d):
+    """The remote rendering of `verb` run by bash with the archive at `d`: its exit status."""
+    cmd = _priv344.remote_command(verb, args).replace(_priv344.DB_ARCHIVE_DIR, d)
+    return _sp344.run(["/bin/bash", "-c", cmd], capture_output=True, timeout=60).returncode  # nosec B603
+
+
+def _s344_archive_prune():
+    root, d = _archive344()
+    with _swap344(_H344, DB_ARCHIVE_ROOT=root, DB_ARCHIVE_DIR=d):
+        rc, _said = _said344(lambda: _H344.main(["panel-helper", "database-archive-prune"]))
+    _root2, far = _archive344()
+    eq("database-archive-prune: a game server's and a website's copy older than 30 days go with no new copy made, and "
+       "a newer one and another file stay, through the helper and the remote rendering",
+       [(rc, sorted(os.listdir(d))), (_bash344("database-archive-prune", [], far), sorted(os.listdir(far)))],
+       [(0, sorted(_NEW344))] * 2)
+    none = os.path.join(root, "none")
+    with _swap344(_H344, DB_ARCHIVE_ROOT=none, DB_ARCHIVE_DIR=none + "/databases"):
+        rc, _said = _said344(lambda: _H344.main(["panel-helper", "database-archive-prune"]))
+    eq("database-archive-prune (control): a host with no archive is left without one",
+       (rc, _bash344("database-archive-prune", [], none), os.path.exists(none)), (0, 0, False))
+    script = _priv344.remote_command("db-dump", ["mariadb", "socket", "archive", "-", "gs1_a"])
+    find = script[script.index("find "):].split(";")[0]
+    _root3, by_dump = _archive344()
+    _sp344.run(["/bin/bash", "-c", 'A=$1; ' + find, "_", by_dump], check=False, timeout=60)  # nosec B603
+    eq("db-dump's remote rendering: a new copy prunes a website's old copies too (only a game server's went)",
+       sorted(os.listdir(by_dump)), sorted(_NEW344))
+
+
+def _s344_prune_daily():
+    asked, gone = [], []
+
+    def run_privileged(server, verb, args=(), **_k):
+        asked.append((server.id, verb))
+        if len(asked) == 1:
+            raise OSError("unreachable")
+        return "", "panel-helper: unknown verb", 2
+    with _p9.app_context():
+        hosts = [r.id for r in _sh344.RemoteServer.query.all()]
+    try:
+        _p9_patch(_sh344._sm, "run_privileged", run_privileged)
+        _p9_patch(_sh344, "lg265_refresh_commands", gone.append)
+        _sh344.lg265_refresh_pass(_p9, lambda row: True)
+    finally:
+        _p9_restore_all()
+    eq("the daily pass asks every host to remove its old database copies; one that cannot be reached and one whose "
+       "helper is older than the verb stop neither the others nor the command lists",
+       ([a for a in asked if a[1] == "database-archive-prune"], len(gone) > 0),
+       ([(h, "database-archive-prune") for h in hosts], True))
+
+
 # ── 4. a write takes every byte or the file stays as it was ──────────────────────────────────────
 class _Disk344:
     """The helper's `os`: write() takes at most `step` bytes a call, and `room` bytes in all; owners are not changed."""
@@ -511,7 +580,8 @@ def _s344_dump_deadline():
 
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
-             _s344_dump_deadline, _s344_site_grant]
+             _s344_dump_deadline, _s344_site_grant,
+             _s344_archive_prune, _s344_prune_daily]
 for _step344 in _STEPS344:
     try:
         _step344()

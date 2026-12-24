@@ -1372,6 +1372,8 @@ _ARGV = {
     # ── host hardening ──
     "sshd-set-directive": ([_sshd_key, _directive_value], lambda a: [], None),
     "create-swapfile": ([], lambda a: [], None),
+    # The kept copies of databases, those past their DB_ARCHIVE_DAYS (the daily pass, on every host).
+    "database-archive-prune": ([], lambda a: [], None),
     # gamedig from the committed lockfile: the three files of tools/gamedig written to GAMEDIG_DIR,
     # then install-gamedig.sh run there. Zero arguments: the content is this checkout's, read at
     # call time, never a caller's. REMOTE hosts only (the add-host bootstrap and the daily pass);
@@ -2944,6 +2946,10 @@ def _db_dd_sh(flavor):
     return 'dump1() { "$D" "${CONN[@]}" %s "$1"; }; ' % _db_dump_opts(flavor)
 
 
+# Removes the archive's dumps past their days: a game server's (gs…) and a website's (ws…).
+_DB_PRUNE_SH = "find \"$A\" -maxdepth 1 -type f -name '[gw]s*_*-*.sql.gz' -mtime +%d -delete" % DB_ARCHIVE_DAYS
+
+
 def _db_archive_sh(names):
     """Shell that dumps each of `names` into the root-only archive; rc 1 if any dump failed."""
     return ("A=%s; mkdir -p -m 700 %s \"$A\" && chmod 700 \"$A\" && [ ! -L \"$A\" ] || exit 1; "
@@ -2951,8 +2957,7 @@ def _db_archive_sh(names):
             "for n in %s; do o=\"$A/$n-$t.sql.gz\"; "
             "if dump1 \"$n\" | gzip > \"$o.tmp\" && mv -f \"$o.tmp\" \"$o\"; then echo \"dumped=$n\"; "
             "else rm -f \"$o.tmp\"; echo \"failed=$n\"; rc=1; fi; done; "
-            "find \"$A\" -maxdepth 1 -type f -name 'gs*_*-*.sql.gz' -mtime +%d -delete; "
-            % (shlex.quote(DB_ARCHIVE_DIR), shlex.quote(DB_ARCHIVE_ROOT), " ".join(names), DB_ARCHIVE_DAYS))
+            % (shlex.quote(DB_ARCHIVE_DIR), shlex.quote(DB_ARCHIVE_ROOT), " ".join(names)) + _DB_PRUNE_SH + "; ")
 
 
 # Run AS THE GAME ACCOUNT: makes ~/panel-db-dumps and writes one dump's .tmp from stdin. A link
@@ -3181,6 +3186,8 @@ _REMOTE_ACTIONS.update({
     "db-admin-check": _db_admin_check_remote,
     "db-rehost": _db_rehost_remote,
     "db-query": _db_query_remote,
+    # The helper's do_database_archive_prune in shell: it never makes the archive.
+    "database-archive-prune": lambda a: ("A=%s; [ -d \"$A\" ] && [ ! -L \"$A\" ] || exit 0; %s" % (shlex.quote(DB_ARCHIVE_DIR), _DB_PRUNE_SH)),
 })
 DB_VERBS = frozenset(v for v in _ARGV if v.startswith("db-"))
 # The website verbs (privileged_websites): the helper's own. No shell form renders them, so they are local-only for

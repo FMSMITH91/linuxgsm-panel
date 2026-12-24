@@ -1629,14 +1629,34 @@ def lg265_schedule_gained(gs, old, cmds):
     return added
 
 
+def _db_archive_prune_pass(still_in_db):
+    """Every host's kept database copies past their days go (database-archive-prune); one failing stops nothing.
+
+    Every new copy prunes them too; a host where none is made any more kept the last ones for good.
+    A host whose helper is older than the verb refuses it (rc 2) and prunes at its next copy, as before.
+    """
+    for r in RemoteServer.query.all():
+        if not still_in_db(r):
+            continue
+        try:
+            _out, _err, rc = _sm.run_privileged(r, "database-archive-prune", [], timeout=60)
+            if rc != 0:
+                _log.debug("database copies not pruned on %s (rc=%s)", row_label(r, "name"), rc)
+        except Exception:
+            _log.debug("database copies not pruned on %s", row_label(r, "name"), exc_info=True)
+
+
 def lg265_refresh_pass(app, still_in_db):
-    """The daily pass: lg265_refresh_commands for every installed server; one failing stops nothing.
+    """The daily pass's second half: the kept database copies, then every server's command list.
+
+    lg265_refresh_commands runs for every installed server; one failing stops nothing.
 
     The weekly update-lgsm cron moves an account to a release that can offer more commands
     (LinuxGSM v26.5.0 gave QuakeWorld `update`), and the stored list would hide them.
     `still_in_db`: app._still_in_db, which re-reads a row and says whether it is still there.
     """
     with app.app_context():
+        _db_archive_prune_pass(still_in_db)
         for gs in GameServer.query.all():
             if not still_in_db(gs) or gs.remote is None or not gs.installed:
                 continue

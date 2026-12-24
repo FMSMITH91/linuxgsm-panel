@@ -1672,6 +1672,7 @@ _VERB_SAMPLES = {
     "f2b-log-lines": ["2026-09-02"],
     "sshd-set-directive": ["ClientAliveInterval", "300"],
     "create-swapfile": [],
+    "database-archive-prune": [],
     "gamedig-install": [],
     "nodesource-setup": [],
     "journal-cron": [],
