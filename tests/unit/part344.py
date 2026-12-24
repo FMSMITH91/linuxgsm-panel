@@ -8,6 +8,10 @@
    the reads of fail2ban's log leave out what it quotes from the files it watches.
 3. The kept copies of databases go after their days on every host, a website's too, whether or not new ones are made.
 4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
+The host hardening of Prepare & Secure (remote_bootstrap_vps), numbered with an h:
+h1. A PermitRootLogin at least as strict as the panel's is never written over, and one that could not be read is
+    left alone and said.
+
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
 7. The panel's own narrow database login makes a website's databases too; one made before is told the line it lacks.
@@ -34,6 +38,7 @@ from unit.part12 import P9_ADMIN, P9_HOST, _p9, _p9_client, _p9_json, _p9_patch,
 from panel.db.models import GameDatabase as _GD344, HostDatabaseServer as _HDS344, Website as _Site344, db as _db344
 from panel.ops import system_ops as _so344
 from panel.ops.ssh_manager import _core as _core344
+from panel.ops.ssh_manager import hosts as _hosts344
 from panel.routes import _shared as _sh344
 from panel.routes import databases as _dbr344
 from panel.routes import websites as _w344
@@ -578,10 +583,58 @@ def _s344_dump_deadline():
        _game_dump344("printf dump", DB_JOB_SECONDS=30, DB_WRITER_SECONDS=30), (0, "dumped=gs7_lp", True, ["gs7_lp.sql.gz"]))
 
 
+# ── h1. Prepare & Secure's SSH step ──────────────────────────────────────────────────────────
+_EFFECTIVE344 = ("clientaliveinterval 300\nclientalivecountmax 2\npermitrootlogin %s\npasswordauthentication no\n")
+
+
+def _bootstrap344(effective, rcs=None):
+    """remote_bootstrap_vps on a key-auth host: (ok, message, log, the directives written, the units restarted).
+
+    `effective`: sshd -T's answers in turn (the last one repeats), None for a read that fails. `rcs`: a verb's status.
+    """
+    answers, written, restarted = list(effective), [], []
+
+    def run_privileged(server, verb, args=(), **_k):
+        if verb == "sshd-set-directive":
+            written.append(tuple(args))
+        elif verb == "service-restart":
+            restarted.append(args[0])
+        elif verb == "sshd-effective-config":
+            got = answers.pop(0) if len(answers) > 1 else answers[0]
+            return ("", "bad configuration", 255) if got is None else (got, "", 0)
+        return "", "", (rcs or {}).get(verb, 0)
+    with _swap344(_core344, run_privileged=run_privileged, run_command=lambda *a, **k: ("NO\n", "", 0),
+                  _wait_for_dpkg_lock=lambda *a, **k: True):
+        ok, msg, log = _hosts344.remote_bootstrap_vps(
+            _NS344(id=934400, host="203.0.113.44", auth_method="key"), set_timezone="", enable_ufw=False,
+            install_lgsm_deps=False, username="", install_fail2ban=False, do_reboot=False)
+    return ok, str(msg), log, written, restarted
+
+
+def _s344_root_login():
+    strict = {v: _bootstrap344([_EFFECTIVE344 % v]) for v in ("no", "forced-commands-only", "prohibit-password")}
+    eq("Prepare & Secure: a host whose root login is already at least as strict keeps it (prohibit-password was "
+       "written over `no`, which let root in with a key again)",
+       {v: (r[0], [w for w in r[3] if w[0] == "PermitRootLogin"]) for v, r in strict.items()},
+       {v: (True, []) for v in strict})
+    loose = _bootstrap344([_EFFECTIVE344 % "yes", _EFFECTIVE344 % "prohibit-password"])
+    eq("Prepare & Secure (control): a host that lets root in with a password has that closed, and is complete",
+       (loose[0], loose[3], loose[1].startswith("VPS bootstrap complete (")),
+       (True, [("PermitRootLogin", "prohibit-password")], True))
+    unread = {"no answer": _bootstrap344([None]), "then an answer": _bootstrap344([None, _EFFECTIVE344 % "yes"]),
+              "not in the answer": _bootstrap344([(_EFFECTIVE344 % "x").replace("permitrootlogin x\n", "")])}
+    eq("Prepare & Secure: a root login setting that could not be read is not written, and the job says so",
+       {k: ([w for w in r[3] if w[0] == "PermitRootLogin"], "could not be verified" in r[1],
+            "PermitRootLogin) could not be read, so it was left as it is" in r[2]) for k, r in unread.items()},
+       {k: ([], True, True) for k in unread})
+    eq("Prepare & Secure (control): with sshd unread, password sign-in is still turned off",
+       ("PasswordAuthentication", "no") in unread["no answer"][3], True)
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
              _s344_dump_deadline, _s344_site_grant,
-             _s344_archive_prune, _s344_prune_daily]
+             _s344_archive_prune, _s344_prune_daily, _s344_root_login]
 for _step344 in _STEPS344:
     try:
         _step344()

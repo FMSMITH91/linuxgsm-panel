@@ -884,6 +884,7 @@
   "the reboot a kernel/library update needs was not sent ({why}) — reboot this host from its Power card": "no se envió el reinicio que necesita una actualización del kernel o de bibliotecas ({why}): reinicia este host desde su tarjeta Energía",
   "the swap file was not created": "no se creó el archivo de intercambio",
   "the timezone was not set to {tz}": "no se configuró la zona horaria {tz}",
+  "the SSH root login setting (PermitRootLogin) could not be read, so it was left as it is": "no se pudo leer el ajuste de inicio de sesión de root por SSH (PermitRootLogin), así que se dejó como está",
   "this panel's origin is not a github.com repository address it recognises, so its automated checks cannot be looked up": "el origen de este panel no es una dirección de repositorio de github.com que reconozca, así que no se pueden consultar sus comprobaciones automáticas",
   "{address} isn't an address on this host, so sshd could only bind it in name — SSH would answer nowhere. Use one of the host's own addresses.": "{address} no es una dirección de este host, así que sshd solo podría enlazarla de nombre: SSH no respondería en ninguna parte. Usa una de las direcciones del propio host.",
   "{keys} is set in secrets-{name}.cfg, which LinuxGSM reads after {name}.cfg, so a change here would not take effect. Edit it in that file — nothing has been changed.": "{keys} está definido en secrets-{name}.cfg, que LinuxGSM lee después de {name}.cfg, así que un cambio aquí no surtiría efecto. Edítalo en ese archivo: no se ha cambiado nada.",
