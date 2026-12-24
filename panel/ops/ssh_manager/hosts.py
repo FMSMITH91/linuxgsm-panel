@@ -2703,6 +2703,24 @@ def _r11a_step_failed(note, not_done, res, what):
     return True
 
 
+def _sshd_hardening_to_write(server, hardening, note):
+    """(the (key, value) pairs of `hardening` to write, those to check afterwards).
+
+    A setting sshd already uses at least as strictly is left alone: writing prohibit-password over a host's
+    `PermitRootLogin no` opened the root key login its administrator had turned off. So PermitRootLogin is
+    written only over a value that was read, and one that could not be read is a NOT DONE note; the other
+    settings have no stricter value to lose.
+    """
+    unapplied, readable = _sshd_unapplied_directives(server, hardening)
+    to_write = [(key, want) for key, want, _got in unapplied] if readable else hardening
+    root_read = readable and ("PermitRootLogin", "") not in [(key, got) for key, _want, got in unapplied]
+    if root_read or "PermitRootLogin" not in dict(hardening):
+        return to_write, hardening
+    msg = i18n.Sentence("the SSH root login setting (PermitRootLogin) could not be read, so it was left as it is")
+    note(i18n.Sentence("NOT DONE: {why}.", why=msg))
+    return tuple([pair for pair in pairs if pair[0] != "PermitRootLogin"] for pairs in (to_write, hardening))
+
+
 def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lgsm_deps=True,
                            username="", install_fail2ban=True, do_reboot=True,
                            progress=None):
@@ -2871,7 +2889,8 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
         # key or Tailscale. NEVER touch these on a password-auth remote or the reboot
         # would lock everyone (including you via PuTTY) out of the box.
         hardening += [("PermitRootLogin", "prohibit-password"), ("PasswordAuthentication", "no")]
-    for _key, _val in hardening:
+    _to_write, hardening = _sshd_hardening_to_write(server, hardening, note)
+    for _key, _val in _to_write:
         _core.run_privileged(server, "sshd-set-directive", [_key, _val], timeout=20, merge_stderr=False)
     # The write is not the result. Ubuntu's sshd_config Includes sshd_config.d/*.conf at its top
     # and sshd keeps the FIRST value it reads, so on a cloud image whose 50-cloud-init.conf says
@@ -2882,7 +2901,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     hardening_failed = []
     _unapplied, _readable = _sshd_unapplied_directives(server, hardening)
     # Unknown is not "applied": the final message carries it, rather than a bare "complete".
-    hardening_unverified = (not _readable) and server.auth_method != "password"
+    hardening_unverified = server.auth_method != "password" and not (_readable and "PermitRootLogin" in dict(hardening))
     if not _readable:
         note("Could not read sshd's effective configuration to confirm the SSH hardening took "
              "effect — check `sshd -T` on the host.")
