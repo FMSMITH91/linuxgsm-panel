@@ -11,6 +11,7 @@
 The host hardening of Prepare & Secure (remote_bootstrap_vps), numbered with an h:
 h1. A PermitRootLogin at least as strict as the panel's is never written over, and one that could not be read is
     left alone and said.
+h2. sshd is restarted only on a configuration `sshd -t` accepts, and a restart that failed is said.
 
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
@@ -583,7 +584,7 @@ def _s344_dump_deadline():
        _game_dump344("printf dump", DB_JOB_SECONDS=30, DB_WRITER_SECONDS=30), (0, "dumped=gs7_lp", True, ["gs7_lp.sql.gz"]))
 
 
-# ── h1. Prepare & Secure's SSH step ──────────────────────────────────────────────────────────
+# ── h1, h2. Prepare & Secure's SSH step ──────────────────────────────────────────────────────────
 _EFFECTIVE344 = ("clientaliveinterval 300\nclientalivecountmax 2\npermitrootlogin %s\npasswordauthentication no\n")
 
 
@@ -631,10 +632,22 @@ def _s344_root_login():
        ("PasswordAuthentication", "no") in unread["no answer"][3], True)
 
 
+def _s344_sshd_restart():
+    bad = _bootstrap344([None], {"sshd-validate": 255})
+    eq("Prepare & Secure: sshd is not restarted on a configuration sshd -t refuses, and the job says so (the restart "
+       "stopped the running sshd, the new one would not start, and the job said complete)",
+       (bad[0], bad[4], "sshd -t did not accept the host's SSH configuration" in bad[1]), (False, [], True))
+    failed = _bootstrap344([_EFFECTIVE344 % "no"], {"service-restart": 1})
+    eq("Prepare & Secure: a restart of sshd that failed is said (the settings are not in effect)",
+       (failed[0], failed[4], "the SSH service was not restarted" in failed[1]), (False, ["ssh", "sshd"], True))
+    good = _bootstrap344([_EFFECTIVE344 % "no"])
+    eq("Prepare & Secure (control): sshd is restarted on a configuration it accepts", (good[0], good[4]), (True, ["ssh"]))
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
              _s344_dump_deadline, _s344_site_grant,
-             _s344_archive_prune, _s344_prune_daily, _s344_root_login]
+             _s344_archive_prune, _s344_prune_daily, _s344_root_login, _s344_sshd_restart]
 for _step344 in _STEPS344:
     try:
         _step344()
