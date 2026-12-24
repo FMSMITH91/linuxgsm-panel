@@ -329,6 +329,30 @@ LOG_FILES = {
 }
 OS_UPDATE_LOG = "/run/panel-os-update.log"
 
+# fail2ban's own log quotes lines of the files it watches, in full: "Match without a timestamp: <line>", "Line with odd
+# timestamp: <line>", "...ignoring invalid characters: <line>", "Failed to process line: <line>" and an action's
+# failure with its `matches` (server/filter.py and server/actions.py, 0.11.2 to 1.1.0). It reads those files as root, so a quoted
+# line may come from one the panel's account cannot open. An INFO or NOTICE message (Found, Ban, Unban, a jail's
+# start) quotes none; any other line is cut after the first word that introduces a quote.
+_F2B_PLAIN_LINE = re.compile(r"\S+ \S+ +fail2ban\S* +\[[0-9]+\]: (?:INFO|NOTICE) ")
+_F2B_QUOTES = re.compile(r"(?i)\b(?:lines?|characters|timestamp|time found for|match(?:es|ed)?)\b")
+F2B_HIDDEN = " [not shown: a line fail2ban read from a log file]"
+
+
+def f2b_log_shown(text):
+    """fail2ban's log `text` with whatever it quotes from the files it watches left out."""
+    out = []
+    for line in text.split("\n"):
+        m = None if _F2B_PLAIN_LINE.match(line) else _F2B_QUOTES.search(line)
+        out.append(line[:m.end()] + F2B_HIDDEN if m else line)
+    return "\n".join(out)
+
+
+def shown_output(verb, args, text):
+    """What `verb` may print of its tool's `text`: all of it, but for what fail2ban's log quotes (f2b_log_shown)."""
+    return f2b_log_shown(text) if verb in ("journal", "log-tail") and args[0] == "fail2ban" else text
+
+
 # Linux user names the panel may act on. Deliberately narrower than useradd itself accepts: it must
 # start with a letter or underscore and hold only [A-Za-z0-9._-], so it can never be an option
 # (-o, --system), a path fragment (., ..), or empty. This one validator is what makes the home
@@ -589,7 +613,13 @@ _RE_SSHD_SOCKET = re.compile(r"(\[Socket\]|ListenStream=|ListenStream=\[?[0-9A-F
 # `%` interpolation, and any character outside printable ASCII (str.splitlines breaks on \x0c and
 # friends, which a file read does not, so a validator splitting differently from fail2ban could be
 # shown a different file).
-_F2B_JAIL_SECTIONS = re.compile(r"DEFAULT|sshd|linuxgsm-panel")
+# Each file also says only what the panel sends in THAT file: fail2ban opens a `logpath` as root and writes some
+# of the lines it reads there into its own log (a match with no date, a line with an odd date, one it cannot
+# decode), which the panel may read. So `logpath` and `filter` are for the panel's own jail alone, the first
+# only as the auth.log of the install panel.conf records and the second only as the panel's filter, whose text is
+# this helper's (F2B_PANEL_FILTER_BODY). The log reads hide what fail2ban quotes (f2b_log_shown), which is what
+# covers a link the panel's account puts at that auth.log.
+_F2B_HOST_SECTIONS = re.compile(r"DEFAULT|sshd")
 _F2B_IP = r"[0-9A-Fa-f:.]+(?:/[0-9]{1,3})?"
 _F2B_JAIL_KEYS = {
     "enabled": re.compile(r"true|false"),
@@ -597,7 +627,7 @@ _F2B_JAIL_KEYS = {
     "findtime": re.compile(r"[0-9]+[smhdw]?"),
     "maxretry": re.compile(r"[0-9]+"),
     "port": re.compile(r"[A-Za-z0-9]+(?:[,:][A-Za-z0-9]+)*"),
-    "filter": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*"),     # a name in filter.d: no path, no [
+    "filter": re.compile(r"linuxgsm-panel"),
     "backend": re.compile(r"auto|polling|pyinotify|systemd|gamin"),
     "logpath": re.compile(r"/[A-Za-z0-9._@+/-]+"),
     # IPs and CIDRs only — no hostname, and no IPv6 zone id (`%eth0`), which ipaddress keeps
@@ -608,12 +638,7 @@ _F2B_JAIL_KEYS = {
     # exactly this one, for a panel reached through a proxy (system_ops._F2B_PANEL_ALLPORTS_ACTION).
     "banaction": re.compile(r"iptables-allports"),
 }
-_F2B_FILTER_SECTIONS = re.compile(r"Definition")
-_F2B_FILTER_KEYS = {
-    # A regex is matched against log lines, never run; only `%` (interpolation) is kept out.
-    "failregex": re.compile(r"[^%]*"),
-    "ignoreregex": re.compile(r"[^%]*"),
-}
+_F2B_HOST_KEYS = {k: _F2B_JAIL_KEYS[k] for k in ("enabled", "bantime", "findtime", "maxretry", "port", "ignoreip")}
 _RE_F2B_TEXT = re.compile(r"[\x20-\x7e\n]*")
 
 
@@ -658,10 +683,24 @@ class _WholeFile:
         return bool(self.fn(content))
 
 
+def _f2b_panel_logpath_ok(content):
+    """Whether every logpath in the panel's jail is the auth.log of the install panel.conf records.
+
+    The folder is compared as resolved, so an install reached through a link in its path still matches. No recorded
+    folder matches nothing.
+    """
+    data_dir = panel_conf().get("data_dir", "")
+    wanted = os.path.join(os.path.realpath(data_dir), "auth.log") if data_dir.startswith("/") else None
+    paths = [ln.split("=", 1)[1].strip() for ln in content.split("\n") if ln.split("=", 1)[0].strip() == "logpath"]
+    return all(wanted == os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)) for p in paths)
+
+
 _F2B_JAIL_RULE = _WholeFile(
-    lambda c: _fail2ban_config_ok(c, _F2B_JAIL_SECTIONS, _F2B_JAIL_KEYS))
-_F2B_FILTER_RULE = _WholeFile(
-    lambda c: _fail2ban_config_ok(c, _F2B_FILTER_SECTIONS, _F2B_FILTER_KEYS))
+    lambda c: _fail2ban_config_ok(c, _F2B_HOST_SECTIONS, _F2B_HOST_KEYS))
+_F2B_WHITELIST_RULE = _WholeFile(
+    lambda c: _fail2ban_config_ok(c, re.compile(r"DEFAULT"), {"ignoreip": _F2B_JAIL_KEYS["ignoreip"]}))
+_F2B_PANEL_JAIL_RULE = _WholeFile(
+    lambda c: _fail2ban_config_ok(c, re.compile(r"linuxgsm-panel"), _F2B_JAIL_KEYS) and _f2b_panel_logpath_ok(c))
 # The sshd port drop-in says ONE thing: which ports the sshd jail bans on. It is read after every
 # other jail file, so a key it admitted beyond `port` (enabled, maxretry...) would override the
 # operator's jail.local — the narrowest grammar, not the jail rule's.
@@ -730,13 +769,21 @@ WRITE_CONTENT = {
     "sshd-port-dropin": _RE_SSHD_PORT,
     "sshd-socket-dropin": _RE_SSHD_SOCKET,
     "fail2ban-jail-local": _F2B_JAIL_RULE,
-    "fail2ban-panel-whitelist": _F2B_JAIL_RULE,
-    "fail2ban-panel-filter": _F2B_FILTER_RULE,
-    "fail2ban-panel-jail": _F2B_JAIL_RULE,
+    "fail2ban-panel-whitelist": _F2B_WHITELIST_RULE,
+    # The helper's own text, as node-tools-cron: a failregex the caller chose decides which lines of the file it
+    # reads fail2ban copies into its log.
+    "fail2ban-panel-filter": None,
+    "fail2ban-panel-jail": _F2B_PANEL_JAIL_RULE,
     "fail2ban-panel-sshd": _F2B_SSHD_PORT_RULE,
 }
 
-# The one body the helper writes itself. Byte-identical to what the panel sends remote hosts
+# The panel jail's filter: byte-identical to what the panel sends (system_ops._panel_f2b_filter_body; a unit check
+# holds the two together), so a panel that compares the file on disk with its own text finds it current.
+F2B_PANEL_FILTER_BODY = ("[Definition]\n"
+                         "failregex = panel (?:login|api token|sftp login) (?:failed|blocked) from <HOST>$\n"
+                         "ignoreregex =\n")
+
+# A cron body the helper writes itself. Byte-identical to what the panel sends remote hosts
 # (panel/ops/ssh_manager/hosts.py:_NODE_TOOLS_CRON) and to install.sh's copy — a unit gate holds the
 # three together. It re-runs install-gamedig.sh, which installs gamedig from the hash-locked
 # lockfile beside it and fetches nothing when that tree is already in place: a repair job, not an
@@ -747,6 +794,8 @@ NODE_TOOLS_CRON_BODY = (
     "30 4 * * 0 root [ -x /usr/local/lib/linuxgsm-panel/gamedig/install-gamedig.sh ] && "
     "/usr/local/lib/linuxgsm-panel/gamedig/install-gamedig.sh >/var/log/lgsm-node-tools.log 2>&1\n"
 )
+# {destination: the text written there whatever stdin says}: every destination whose WRITE_CONTENT rule is None.
+WRITE_BODIES = {"node-tools-cron": NODE_TOOLS_CRON_BODY, "fail2ban-panel-filter": F2B_PANEL_FILTER_BODY}
 
 
 
@@ -9944,9 +9993,9 @@ def do_write_file(args, content):
         print("panel-helper: no content rule for %s" % target, file=sys.stderr)
         return 2
     rule = WRITE_CONTENT[target]
-    if target == "node-tools-cron":
-        content = NODE_TOOLS_CRON_BODY      # helper-owned; stdin is not trusted for a cron file
-    elif rule is not None and not _content_ok(content, rule):
+    if rule is None:
+        content = WRITE_BODIES[target]      # helper-owned; stdin is not trusted for a cron file or a filter
+    elif not _content_ok(content, rule):
         print("panel-helper: content rejected for %s" % target, file=sys.stderr)
         return 2
     directory = os.path.dirname(path)
@@ -11881,7 +11930,7 @@ def main(argv):
     finally:
         if keep_dir:
             shutil.rmtree(keep_dir, ignore_errors=True)
-    sys.stdout.write(p.stdout or "")
+    sys.stdout.write(shown_output(verb, checked, p.stdout or ""))
     sys.stderr.write(p.stderr or "")
     if verb == "user-create" and p.returncode == 0:
         _enrol_created_account(checked[0])

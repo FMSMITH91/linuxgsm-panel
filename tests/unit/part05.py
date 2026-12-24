@@ -3281,12 +3281,10 @@ _F2B_ROOT = [
     ("fail2ban-panel-jail", "[linuxgsm-panel]\nfilter = linuxgsm-panel\x0cignorecommand = id\n"),
     ("fail2ban-panel-whitelist", "ignoreip = 10.0.0.1\n"),                    # before any section
     ("fail2ban-panel-whitelist", "[DEFAULT]\nignoreip = 127.0.0.1/8 ::1%eth0\n"),
-    ("fail2ban-panel-filter", "[Definition]\nactionban = touch /tmp/pwned\n"),
     # banaction admits the ONE stock action the panel sends for a proxied panel, nothing else: a
     # different action.d name, or the right one carrying an inline override, is a root command.
     ("fail2ban-panel-jail", "[linuxgsm-panel]\nbanaction = sendmail-whois\n"),
     ("fail2ban-panel-jail", "[linuxgsm-panel]\nbanaction = iptables-allports[actionban=\"id\"]\n"),
-    ("fail2ban-panel-filter", "[Definition]\nfailregex = x\n    <HOST>\n"),
     # The sshd port drop-in is read after EVERY other jail file, so it may say one thing only: the
     # ports. Any other key would override the operator's own jail.local — switching the jail off,
     # or making it ban nobody.
@@ -3303,16 +3301,15 @@ check("helper fail2ban: a continuation, an injected action, ignorecommand, INCLU
 check("helper fail2ban: ...and the write verb consults that whole-file rule, not a per-line one",
       all(isinstance(_helper.WRITE_CONTENT[n], _helper._WholeFile)
           for n in ("fail2ban-jail-local", "fail2ban-panel-whitelist",
-                    "fail2ban-panel-filter", "fail2ban-panel-jail", "fail2ban-panel-sshd")))
+                    "fail2ban-panel-jail", "fail2ban-panel-sshd")))
 # The bodies the PANEL actually sends have to pass, or the feature is simply broken.
 from panel.ops.ssh_manager import hosts as _f2b_hosts                              # noqa: E402
 _F2B_BODIES = {
-    "fail2ban-panel-jail": _nsr_so._panel_f2b_jail_body("/var/log/auth.log", 5000, ["10.0.0.0/8"]),
+    "fail2ban-panel-jail": _nsr_so._panel_f2b_jail_body("/srv/p/data/auth.log", 5000, ["10.0.0.0/8"]),
     # ...including the all-ports ban a proxied panel writes: `%(banaction_allports)s` would be
     # refused by the helper's banaction rule and the jail would never be written at all.
-    "fail2ban-panel-jail/allports": _nsr_so._panel_f2b_jail_body("/var/log/auth.log", 5000, [],
+    "fail2ban-panel-jail/allports": _nsr_so._panel_f2b_jail_body("/srv/p/data/auth.log", 5000, [],
                                                                   allports=True),
-    "fail2ban-panel-filter": _nsr_so._panel_f2b_filter_body(),
     "fail2ban-jail-local": ("[DEFAULT]\nbantime = 1h\nfindtime = 10m\nmaxretry = 5\n\n"
                             "[sshd]\nenabled = true\nport = 22\n"),
     "fail2ban-panel-whitelist": _f2b_hosts._f2b_dropin_ignoreip_body(["10.0.0.0/8", "100.64.0.1"]),
@@ -3320,6 +3317,8 @@ _F2B_BODIES = {
     # below — i.e. on a host with no jail.local at all, the stock install it exists for.
     "fail2ban-panel-sshd": _f2b_hosts._f2b_sshd_dropin_body(["2222", "22"]),
 }
+# The panel's jail names the auth.log of the install panel.conf records (part344 has the refusals).
+_f2b_real_conf, _helper.panel_conf = _helper.panel_conf, lambda: {"data_dir": "/srv/p/data"}
 _f2b_rejected = [n for n, b in _F2B_BODIES.items()
                  if _helper.WRITE_CONTENT[n.split("/")[0]] is None
                  or not _helper._content_ok(b, _helper.WRITE_CONTENT[n.split("/")[0]])]
@@ -3565,6 +3564,7 @@ check("helper: write-file refuses a fail2ban body that would run a command as ro
 # target as the plain one); the helper target is the part before it.
 _f2b_real_written = [_k for _k, _v in _F2B_BODIES.items()
                      if _write_through_helper(_k.split("/")[0], _v) != (0, _v)]
+_helper.panel_conf = _f2b_real_conf
 check("helper: ...and still writes every fail2ban body the panel sends (positive control)",
       not _f2b_real_written, "refused: %s" % _f2b_real_written)
 _rc_cron, _written_cron = _write_through_helper("node-tools-cron", "* * * * * root id > /tmp/pwned")

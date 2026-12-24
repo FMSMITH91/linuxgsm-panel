@@ -3,6 +3,9 @@
 1. The web proxy's binary is never run as root by the helper (status, the check of a new build, the check of a
    configuration), and its page cache build takes images from Caddy's official repository only, in the helper's
    table, the panel's and the catalog's check; every pin the catalog ships or a followed release gives passes.
+2. fail2ban, which reads its log files as root, cannot be made to show the panel's account a line of a file it may
+   not open: the panel jail's filter is the helper's own text, a `logpath` is only the install's own auth.log, and
+   the reads of fail2ban's log leave out what it quotes from the files it watches.
 
 HOW IT RUNS. tools/panel-helper is loaded by path (it runs nothing at import) with its folders under a scratch
 tree and its subprocess a recording stand-in; the panel's side runs over stand-in hosts. Nothing reaches a host.
@@ -18,6 +21,7 @@ import tempfile as _tf344
 from types import SimpleNamespace as _NS344
 
 from unit.part01 import _root, check, eq
+from panel.ops import system_ops as _so344
 from panel.security import privileged as _priv344
 from panel.security import privileged_websites as _pw344
 from panel.services import upstream_sources as _src344
@@ -176,7 +180,101 @@ def _s344_catalog_images():
        ([], ["docker.io/library/caddy@" + moved], [False]))
 
 
-_STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images]
+# ── 2. fail2ban reads as root: what it may be pointed at, and what comes back ────────────────────
+_DATA344 = os.path.join(_TREE344, "panel", "data")
+
+
+def _write344(target, content, conf=None):
+    """`write-file <target>` through the helper's main() with `content` on stdin: (rc, what landed, or None)."""
+    path = os.path.join(_TREE344, "etc", target)
+    if os.path.exists(path):
+        os.unlink(path)
+    with _swap344(_H344, WRITE_TARGETS=dict(_H344.WRITE_TARGETS, **{target: (path, 0o644)}),
+                  panel_conf=lambda: {"data_dir": _DATA344} if conf is None else conf,
+                  sys=_NS344(stdin=_io344.StringIO(content), stdout=_io344.StringIO(), stderr=_io344.StringIO())):
+        rc, _out = _said344(lambda: _H344.main(["panel-helper", "write-file", target]))
+    if not os.path.exists(path):
+        return rc, None
+    with open(path, encoding="utf-8") as fh:
+        return rc, fh.read()
+
+
+def _jail344(log, **kw):
+    return _so344._panel_f2b_jail_body(log, 5000, ["203.0.113.0/24"], **kw)
+
+
+def _s344_f2b_writes():
+    os.makedirs(_DATA344, exist_ok=True)
+    own = os.path.join(_DATA344, "auth.log")
+    hostile = "[Definition]\nfailregex = ^<F-ID>root:.*</F-ID>$\nignoreregex =\n"
+    eq("write-file fail2ban-panel-filter: the filter written is the helper's own text whatever is sent (a caller's "
+       "failregex chose which lines of a root-only file fail2ban copied into its log), and it is the panel's text",
+       [_write344("fail2ban-panel-filter", b) for b in (hostile, _so344._panel_f2b_filter_body())],
+       [(0, _so344._panel_f2b_filter_body())] * 2)
+    others = [("fail2ban-panel-jail", _jail344(p)) for p in (
+        "/etc/shadow", "/root/auth.log", "/var/log/auth.log", own + ".1", os.path.join(_DATA344, "..", "x", "auth.log"))]
+    others += [("fail2ban-panel-jail", _jail344(own) + "logpath = /etc/shadow\n"),
+               ("fail2ban-panel-jail", _jail344(own).replace("filter = linuxgsm-panel", "filter = recidive")),
+               ("fail2ban-panel-jail", "[sshd]\nport = 22\n"),
+               ("fail2ban-jail-local", "[sshd]\nenabled = true\nlogpath = /etc/shadow\n"),
+               ("fail2ban-jail-local", "[DEFAULT]\nlogpath = %s\n" % own),
+               ("fail2ban-jail-local", "[linuxgsm-panel]\nlogpath = /etc/shadow\n"),
+               ("fail2ban-panel-whitelist", "[DEFAULT]\nignoreip = 127.0.0.1\nlogpath = /etc/shadow\n")]
+    eq("write-file, the fail2ban jails: a logpath that is not this install's own auth.log, another filter and a "
+       "section another file is for are refused and nothing is written",
+       [i for i, (t, b) in enumerate(others) if _write344(t, b) != (2, None)], [])
+    eq("write-file fail2ban-panel-jail: with no data folder recorded in panel.conf no logpath is taken",
+       _write344("fail2ban-panel-jail", _jail344(own), conf={}), (2, None))
+    linked = os.path.join(_TREE344, "by-link")
+    if not os.path.islink(linked):
+        os.symlink(os.path.join(_TREE344, "panel"), linked)
+    bodies = [_jail344(own, allports=False), _jail344(own, allports=True), _jail344(os.path.join(linked, "data", "auth.log"))]
+    eq("write-file fail2ban-panel-jail (control): the jail the panel sends is written as sent, direct, behind a proxy, "
+       "and for an install reached through a link", [_write344("fail2ban-panel-jail", b) for b in bodies],
+       [(0, b) for b in bodies])
+
+
+# What fail2ban 0.11.2, 1.0.2 and 1.1.0 write around a line they read (server/filter.py, server/actions.py).
+_QUOTED344 = (
+    "WARNING [linuxgsm-panel] Match without a timestamp: SECRET344",
+    "WARNING [linuxgsm-panel] Found a match but no valid date/time found for 'SECRET344'.",
+    "WARNING [linuxgsm-panel] Please check jail has possibly a timezone issue. Line with odd timestamp: SECRET344",
+    "WARNING Continuing to process line ignoring invalid characters: b'SECRET344'",
+    "ERROR   Failed to process line: 'SECRET344', caught exception: ValueError()",
+    "ERROR   Failed to execute ban jail 'x' action 'y' info 'ActionInfo({'matches': 'SECRET344'})': Error")
+_PLAIN344 = ("INFO    [sshd] Found 203.0.113.5 - 2026-12-24 08:00:00", "NOTICE  [sshd] Ban 203.0.113.5",
+             "ERROR   Have not found any log file for sshd jail", "INFO    Jail 'sshd' uses timestamp lines")
+
+
+class _TailSub344(_ProxySub344):
+    """The helper's subprocess: `tail` and `journalctl` print _LOG344."""
+
+    def run(self, argv, **kw):
+        return _NS344(returncode=0, stdout=_LOG344, stderr="")
+
+
+_LOG344 = "".join("2026-12-24 08:00:00,123 fail2ban.filter         [812]: %s\n" % m for m in _QUOTED344 + _PLAIN344)
+
+
+def _read344(argv):
+    out = _io344.StringIO()
+    with _swap344(_H344, subprocess=_TailSub344(), resolve=lambda name: "/usr/bin/" + name,
+                  sys=_NS344(stdin=_io344.StringIO(""), stdout=out, stderr=_io344.StringIO())):
+        rc, _said = _said344(lambda: _H344.main(["panel-helper"] + argv))
+    return rc, out.getvalue()
+
+
+def _s344_f2b_reads():
+    got = [_read344(["log-tail", "fail2ban", "200"]), _read344(["journal", "fail2ban", "200"])]
+    eq("log-tail and journal fail2ban: a line fail2ban quotes from a file it read as root is left out, each line kept",
+       [(rc, "SECRET344" in out, out.count("\n"), out.count(_H344.F2B_HIDDEN)) for rc, out in got],
+       [(0, False, len(_QUOTED344 + _PLAIN344), len(_QUOTED344))] * 2)
+    eq("log-tail and journal fail2ban (control): the Found, Ban and start-up lines are shown whole",
+       [all(m + "\n" in out for m in _PLAIN344) for _rc, out in got], [True, True])
+    eq("log-tail auth (control): another log is printed as it is", _read344(["log-tail", "auth", "200"]), (0, _LOG344))
+
+
+_STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads]
 for _step344 in _STEPS344:
     try:
         _step344()
