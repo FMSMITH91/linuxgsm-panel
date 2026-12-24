@@ -11004,8 +11004,35 @@ def _db_child(fn, *args):
         os._exit(code)
 
 
+# How long the child that writes a dump into a game account's files may go on once the dumper has ended.
+DB_WRITER_SECONDS = 50
+
+
+def _db_reap_writer(pid):
+    """Whether the writer child `pid` ended well; one still running after DB_WRITER_SECONDS is killed.
+
+    It writes on the account's own disk, where a write can block for good (a network share that went away).
+    What it leaves behind is its .tmp file, which the next dump of that database starts by removing.
+    """
+    end = time.monotonic() + DB_WRITER_SECONDS
+    while True:
+        got, status = os.waitpid(pid, os.WNOHANG)
+        if got:
+            return os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
+        if time.monotonic() >= end:
+            break
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)        # our own child, not yet waited for: the number is still its own
+    os.waitpid(pid, 0)
+    return False
+
+
 def _db_dump_one_game(sess, pw, name):
-    """Dump `name` into the game account's files, written by the account. True when complete."""
+    """Dump `name` into the game account's files, written by the account. True when complete.
+
+    The dumper is stopped after DB_JOB_SECONDS, as in the archive: it ran on, and held the backup, for as long
+    as the copy into the account's files was blocked.
+    """
     errf = tempfile.TemporaryFile()
     p = subprocess.Popen(_db_dump_argv(sess, name), shell=False, stdout=subprocess.PIPE,  # nosec B603
                          stderr=errf, env=_clean_env())
@@ -11017,17 +11044,21 @@ def _db_dump_one_game(sess, pw, name):
         _db_child(_db_game_writer, pw, name, p.stdout.fileno(), r)
     os.close(r)
     p.stdout.close()
-    rc = p.wait(timeout=DB_DUMP_TIMEOUT)
+    timer = _r40_deadline(p, DB_JOB_SECONDS)
     try:
-        os.write(w, b"1" if rc == 0 else b"0")
+        ok = p.wait() == 0 and not timer.fired.is_set()
+    finally:
+        timer.cancel()
+    try:
+        os.write(w, b"1" if ok else b"0")
     except OSError:
         pass                       # the writer is gone already; its exit status says so
     os.close(w)
-    _pid, status = os.waitpid(pid, 0)
+    written = _db_reap_writer(pid)
     errf.seek(0)
     _db_fail(sess, errf.read().decode("utf-8", "replace"))
     errf.close()
-    return rc == 0 and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
+    return ok and written
 
 
 def _db_dump_game(sess, account, names):

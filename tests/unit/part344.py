@@ -9,6 +9,7 @@
 4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
+8. A database dump into a game's files ends: its dumper after its deadline, its writer soon after that.
 
 HOW IT RUNS. tools/panel-helper is loaded by path (it runs nothing at import) with its folders under a scratch
 tree and its subprocess a recording stand-in; the panel's side runs over stand-in hosts. Nothing reaches a host.
@@ -21,7 +22,9 @@ import io as _io344
 import json as _json344
 import os
 import subprocess as _sp344
+import sys
 import tempfile as _tf344
+import time as _time344
 from types import SimpleNamespace as _NS344
 
 from unit.part01 import _root, check, eq
@@ -407,8 +410,54 @@ def _s344_tools_named():
        "clean-up never switched it off)", (sorted(named - set(_H344.TOOLS)), len(named) > 20), ([], True))
 
 
+# ── 8. a dump into a game's files has a deadline ─────────────────────────────────────────────────
+# Its own Python, as the helper has: this suite's is green (eventlet), where a forked child's sleep never ends.
+_DUMP_PY344 = r"""
+import importlib.machinery, importlib.util, json, sys, time
+from types import SimpleNamespace
+path, home, script, names, stuck = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), sys.argv[5]
+spec = importlib.util.spec_from_loader("h", importlib.machinery.SourceFileLoader("h", path))
+h = importlib.util.module_from_spec(spec)
+sys.dont_write_bytecode = True
+spec.loader.exec_module(h)
+me = SimpleNamespace(pw_uid=1500, pw_gid=1500, pw_dir=home)
+h.pwd, h._drop_to = SimpleNamespace(getpwnam=lambda n: me), lambda pw: True
+h._db_dump_argv = lambda sess, name: ["/bin/sh", "-c", script]
+if stuck == "stuck":
+    h._db_game_writer = lambda *a: time.sleep(25)
+for name, value in names.items():
+    setattr(h, name, value)
+sys.exit(h._db_dump({"secrets": []}, ["mariadb", "socket", "game", "p344u", "gs7_lp"]))
+"""
+
+
+def _game_dump344(script, stuck="", **names):
+    """db-dump's game half with a /bin/sh dumper: (rc, what it printed, it ended in time, files left)."""
+    home = _tf344.mkdtemp(prefix="home-", dir=_TREE344)
+    names = dict({"DB_JOB_SECONDS": 1, "DB_WRITER_SECONDS": 1, "DB_DUMP_TIMEOUT": 4}, **names)
+    argv = [sys.executable, "-c", _DUMP_PY344, os.path.join(_root, "tools", "panel-helper"), home, script,
+            _json344.dumps(names), stuck]
+    began = _time344.monotonic()
+    p = _sp344.run(argv, capture_output=True, text=True, timeout=90, check=False)  # nosec B603 - this part's own script
+    folder = os.path.join(home, _H344.DB_DUMP_DIR)
+    return (p.returncode, p.stdout.strip(), _time344.monotonic() - began < 12,
+            sorted(os.listdir(folder)) if os.path.isdir(folder) else [])
+
+
+def _s344_dump_deadline():
+    eq("db-dump into a game's files: a dumper that never ends is stopped at its deadline, reported failed, and "
+       "nothing half-made is kept (the wait raised, and the dumper and the writer ran on)",
+       _game_dump344("printf half; exec sleep 25"), (1, "failed=gs7_lp", True, []))
+    eq("db-dump into a game's files: a writer stuck on the account's disk is stopped too (nothing bounded it)",
+       _game_dump344("exec head -c 4000000 /dev/zero", "stuck"),
+       (1, "failed=gs7_lp", True, []))
+    eq("db-dump into a game's files (control): a dump that ends is kept",
+       _game_dump344("printf dump", DB_JOB_SECONDS=30, DB_WRITER_SECONDS=30), (0, "dumped=gs7_lp", True, ["gs7_lp.sql.gz"]))
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
-             _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named]
+             _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
+             _s344_dump_deadline]
 for _step344 in _STEPS344:
     try:
         _step344()
