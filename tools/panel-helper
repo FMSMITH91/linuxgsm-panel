@@ -5690,6 +5690,9 @@ def do_sshd_set_directive(args, content):
     directive (commented or not), or append it if there is none. Both the key and the value come
     from SSHD_DIRECTIVES, so this cannot write a directive the panel does not harden.
 
+    Only the lines before the first Match block count, and a line added goes before it: one inside a
+    block is the operator's exception for some users or addresses, and one after it would be part of it.
+
     Editing sshd_config was not enough, and the verb could not tell. sshd uses the FIRST value it
     obtains for a keyword, Ubuntu's sshd_config Includes sshd_config.d before its own body, and
     cloud images put PasswordAuthentication in 50-cloud-init.conf — so on a stock Ubuntu VPS the
@@ -5713,17 +5716,15 @@ def do_sshd_set_directive(args, content):
     except OSError:
         return 1
     pattern = re.compile(r"^\s*#?\s*%s\b" % re.escape(key))
-    out, replaced = [], False
-    for line in lines:
-        if not replaced and pattern.match(line):
-            out.append("%s %s\n" % (key, value))
-            replaced = True
-        else:
-            out.append(line)
-    if not replaced:
-        if out and not out[-1].endswith("\n"):
-            out[-1] += "\n"
-        out.append("%s %s\n" % (key, value))
+    out = list(lines)
+    block = next((i for i, line in enumerate(lines) if re.match(r"\s*match\b", line, re.IGNORECASE)), len(lines))
+    at = next((i for i, line in enumerate(lines[:block]) if pattern.match(line)), None)
+    if at is not None:
+        out[at] = "%s %s\n" % (key, value)
+    else:
+        if block and not out[block - 1].endswith("\n"):
+            out[block - 1] += "\n"
+        out.insert(block, "%s %s\n" % (key, value))
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(SSHD_CONFIG), prefix=".panel-", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as fh:
         fh.writelines(out)
