@@ -1753,24 +1753,41 @@ LGSM_COMMON_DEPS = (
 # silently drops the rest. The game server then fails to start on a missing library with nothing
 # in the log pointing at why, for the life of the process.
 _OS_SLUG_CACHE = _core.register_remote_cache({})
+# How long a host's specs and distribution are taken as read. A managed host is resized, given a new kernel or
+# moved to a new Ubuntu release while the panel keeps running, and its games install by that release.
+HOST_FACTS_SECONDS = 3600
+_fact_read_at = _core.register_remote_cache({})   # (remote id, the fact's name) -> when it was read
+
+
+def host_fact(cache, name, key):
+    """What `cache` holds for host `key`, or None once it was read more than HOST_FACTS_SECONDS ago."""
+    read_at = _fact_read_at.get((key, name))
+    return cache.get(key) if read_at is not None and time.monotonic() - read_at < HOST_FACTS_SECONDS else None
+
+
+def remember_host_fact(cache, name, key, value):
+    """Keep `value`, read just now, in `cache` for host `key` (host_fact gives it back)."""
+    cache[key] = value
+    _fact_read_at[(key, name)] = time.monotonic()
 
 
 def host_os_slug(server):
     """The host's '<id>-<version>' from /etc/os-release ('ubuntu-22.04', 'debian-12'), or None.
 
     LinuxGSM names its package lists exactly this way, so the slug IS the filename. Cached per
-    host: a box does not change release between two package installs, and this would otherwise be
-    an extra SSH round trip on every install.
+    host for HOST_FACTS_SECONDS (an SSH round trip on every install otherwise), and no longer: a
+    host moved to a new release went on installing the old one's packages. A host that does not answer
+    then keeps the release read last.
     """
     key = _pro_key(server)
     # `.get()`, not `key in` — a membership test made a FAILED read a cache HIT. The read below is
     # guarded (`rc == 0 and 3 < len(cand) < 24`), so a timed-out /etc/os-release leaves slug None —
-    # and this then stored that None in a cache with no TTL, so it was returned for the life of the
+    # and this then stored that None in a cache that had no TTL, so it was returned for the life of the
     # process and nothing but deleting the host cleared it. None flows to deps_for_game →
     # _load_deps_csv → lgsm_data.deps_name(None), which falls back to ubuntu-24.04.csv: a Debian 12
     # box got Ubuntu's package list, and apt-get install is atomic, so one nonexistent package
     # aborted the whole batch on every install from then on.
-    cached = _OS_SLUG_CACHE.get(key)
+    cached = host_fact(_OS_SLUG_CACHE, "os", key)
     if cached:
         return cached
     slug = None
@@ -1785,8 +1802,9 @@ def host_os_slug(server):
             slug = cand
     except Exception:
         _core._log.debug("could not read the host's os-release", exc_info=True)
-    if slug:      # never memoise a failed read — a retry must be able to win
-        _OS_SLUG_CACHE[key] = slug
+    if not slug:      # never memoise a failed read — a retry must be able to win
+        return _OS_SLUG_CACHE.get(key)
+    remember_host_fact(_OS_SLUG_CACHE, "os", key, slug)
     return slug
 
 
