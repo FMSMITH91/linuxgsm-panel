@@ -4489,7 +4489,11 @@ def do_website_guard_unban(args, content):
 
 
 def _web_deny_flush(jail):
-    """Take `jail` off the deny list's entries (None: every entry, and anything else in the folder). -> how many changed."""
+    """Take `jail` off the deny list's entries (None: every entry, and anything else in the folder). -> how many changed.
+
+    One jail's flush is recorded as an event before the lock is let go: the event's number is the last one's plus
+    one, so a ban recorded at the same moment took the same number, and one of the two was lost.
+    """
     try:
         names = os.listdir(WEB_DENY_DIR)
     except OSError:
@@ -4507,15 +4511,14 @@ def _web_deny_flush(jail):
                     n += 1 if _web_deny_drop_jail(name, entry, jail) else 0
             except OSError:
                 pass    # gone already (fail2ban's own unban), or not removable: the next flush tries again
+        if n and jail is not None:
+            _web_guard_event("flush", "-", jail)
     return n
 
 
 def do_website_guard_flush(args, content):
     """fail2ban stopping a jail (lgsm-web-deny's actionstop): its entries go. Prints flushed=<n>."""
-    n = _web_deny_flush(args[0])
-    if n:
-        _web_guard_event("flush", "-", args[0])
-    sys.stdout.write("flushed=%d\n" % n)
+    sys.stdout.write("flushed=%d\n" % _web_deny_flush(args[0]))
     return 0
 
 

@@ -7,6 +7,7 @@
    not open: the panel jail's filter is the helper's own text, a `logpath` is only the install's own auth.log, and
    the reads of fail2ban's log leave out what it quotes from the files it watches.
 4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
+5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 
 HOW IT RUNS. tools/panel-helper is loaded by path (it runs nothing at import) with its folders under a scratch
 tree and its subprocess a recording stand-in; the panel's side runs over stand-in hosts. Nothing reaches a host.
@@ -327,8 +328,40 @@ def _s344_whole_writes():
     eq("the helper's writes on a disk with room (control)", [_prolong344(os), _le_copy344(os)][1:], [(0, [4000])])
 
 
+# ── 5. every ban event is written under the deny list's lock ─────────────────────────────────────
+def _flush344(jail_of_entry):
+    """website-guard-flush of the login jail: (rc and what it printed, [(event kind, was the lock held)], names left)."""
+    deny, seen = _tf344.mkdtemp(prefix="deny-", dir=_TREE344), []
+    _plain_write344(os.path.join(deny, "203.0.113.9"),
+                    _H344.web_guard_entry_text(jail_of_entry, 1000, 2000, "example.org").encode())
+
+    def event(kind, *_a, **_k):
+        fd = os.open(deny, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            _H344.fcntl.flock(fd, _H344.fcntl.LOCK_EX | _H344.fcntl.LOCK_NB)
+            seen.append((kind, False))
+        except BlockingIOError:
+            seen.append((kind, True))
+        finally:
+            os.close(fd)
+    with _swap344(_H344, WEB_DENY_DIR=deny, _web_guard_event=event):
+        got = _said344(lambda: _H344.do_website_guard_flush([_JAILS344[0]], ""))
+    return got, seen, os.listdir(deny)
+
+
+_JAILS344 = sorted(_H344.WEB_GUARD_JAILS)
+
+
+def _s344_flush_event():
+    eq("website-guard-flush: its event is recorded while the deny list's lock is held (a ban landing between the two "
+       "took the same event number, and one was never shown)", _flush344(_JAILS344[0]),
+       ((0, "flushed=1\n"), [("flush", True)], []))
+    eq("website-guard-flush (control): with no entry of the jail nothing is removed and no event is recorded",
+       _flush344(_JAILS344[1]), ((0, "flushed=0\n"), [], ["203.0.113.9"]))
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
-             _s344_whole_writes]
+             _s344_whole_writes, _s344_flush_event]
 for _step344 in _STEPS344:
     try:
         _step344()
