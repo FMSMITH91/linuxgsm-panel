@@ -6,6 +6,7 @@
 2. fail2ban, which reads its log files as root, cannot be made to show the panel's account a line of a file it may
    not open: the panel jail's filter is the helper's own text, a `logpath` is only the install's own auth.log, and
    the reads of fail2ban's log leave out what it quotes from the files it watches.
+4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
 
 HOW IT RUNS. tools/panel-helper is loaded by path (it runs nothing at import) with its folders under a scratch
 tree and its subprocess a recording stand-in; the panel's side runs over stand-in hosts. Nothing reaches a host.
@@ -274,7 +275,60 @@ def _s344_f2b_reads():
     eq("log-tail auth (control): another log is printed as it is", _read344(["log-tail", "auth", "200"]), (0, _LOG344))
 
 
-_STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads]
+# ── 4. a write takes every byte or the file stays as it was ──────────────────────────────────────
+class _Disk344:
+    """The helper's `os`: write() takes at most `step` bytes a call, and `room` bytes in all; owners are not changed."""
+
+    def __init__(self, step, room=None):
+        self.step, self.room = step, room
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def fchown(self, *_a):
+        """Only root may give a file away."""
+
+    def write(self, fd, data):
+        n = min(self.step, len(data)) if self.room is None else min(self.step, len(data), self.room)
+        if data and not n:
+            raise OSError(28, "No space left on device")
+        if self.room is not None:
+            self.room -= n
+        return os.write(fd, bytes(data[:n]))
+
+
+def _prolong344(disk):
+    """website-guard-prolong over a deny list with one entry: (rc, the entry read back, the folder's names)."""
+    deny = _tf344.mkdtemp(prefix="deny-", dir=_TREE344)
+    entry = os.path.join(deny, "203.0.113.9")
+    _plain_write344(entry, _H344.web_guard_entry_text("lgsm-web-login", 1000, 2000, "example.org").encode())
+    with _swap344(_H344, os=disk, WEB_DENY_DIR=deny, pwd=_NS344(getpwnam=lambda n: _NS344(pw_uid=1500, pw_gid=1500))):
+        rc, _said = _said344(lambda: _H344.do_website_guard_prolong(["203.0.113.9", "lgsm-web-login", "1000", "9000"], ""))
+        got = _H344._web_deny_entries().get("203.0.113.9") or {}
+    return rc, got.get("until"), sorted(os.listdir(deny))
+
+
+def _le_copy344(disk):
+    """tls-le-copy of a 4000-byte chain and key: (rc, the sizes that landed)."""
+    ssl = _tf344.mkdtemp(prefix="ssl-", dir=_TREE344)
+    with _swap344(_H344, os=disk, _tls_le_refusal=lambda n: "", _tls_le_read=lambda *_a: b"x" * 4000,
+                  _tls_le_ssl_dir=lambda: os.open(ssl, os.O_RDONLY | os.O_DIRECTORY)):
+        rc, _said = _said344(lambda: _H344.do_tls_le_copy(["example.org"], ""))
+    return rc, sorted({os.path.getsize(os.path.join(ssl, n)) for n in os.listdir(ssl)})
+
+
+def _s344_whole_writes():
+    eq("a web file the helper replaces is written whole when the disk takes it in parts, and on a disk that fills "
+       "part-way the call fails, the file stays as it was and no temporary file is left (the first part was installed "
+       "over it and reported done)", [_prolong344(_Disk344(7)), _prolong344(_Disk344(7, room=10))],
+       [(0, 10000, ["203.0.113.9"]), ("OSError", 2000, ["203.0.113.9"])])
+    eq("tls-le-copy: the certificate and key are copied whole when the disk takes them in parts",
+       _le_copy344(_Disk344(1024)), (0, [4000]))
+    eq("the helper's writes on a disk with room (control)", [_prolong344(os), _le_copy344(os)][1:], [(0, [4000])])
+
+
+_STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
+             _s344_whole_writes]
 for _step344 in _STEPS344:
     try:
         _step344()
