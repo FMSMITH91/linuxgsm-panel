@@ -1657,6 +1657,12 @@ STEAM_DUMP_SLOTS = ("/tmp/dumps",) + tuple("/tmp/dumps%02d" % i  # nosec B108  #
 _STEAM_DUMP_SLOTS_SH = " ".join(shlex.quote(p) for p in STEAM_DUMP_SLOTS)
 
 
+# Sets a shell variable to the number of sshd_config's first line that starts with a pattern, or to "": the
+# directive's own line, commented out or not (m), and the one that opens the first Match block (n; sshd's keywords
+# have no case). [ \t] in awk: what every awk a host may have reads alike.
+_SSHD_LINE_SH = "%s=$(LC_ALL=C awk '%s ~ /^[ \\t]*%s/ {print NR; exit}' " + shlex.quote(SSHD_CONFIG) + "); "
+
+
 def _sshd_hardening_dropin_remote(key, value):
     """The remote half of do_sshd_set_directive's drop-in write, as shell.
 
@@ -2219,18 +2225,17 @@ _REMOTE_ACTIONS = {
     # form this table replaced. Key and value are still the closed SSHD_DIRECTIVES pair checked in
     # check_args, so nothing user-shaped reaches the sed script.
     "sshd-set-directive": lambda a: (
-        "if grep -qE '^[[:space:]]*#?[[:space:]]*%s\\b' %s; then "
-        "sed -i -E 's/^[[:space:]]*#?[[:space:]]*%s\\b.*/%s %s/' %s; "
+        _SSHD_LINE_SH % ("m", "$0", "#?[ \\t]*%s([^A-Za-z0-9_]|$)" % a[0]) + _SSHD_LINE_SH % ("n", "tolower($0)", "match([^a-z0-9_]|$)")
+        # Up to the first Match block only, as the helper: a line inside one is the operator's exception for
+        # some users or addresses (sed changed those too), and one added after it would belong to that block.
+        + "if [ -n \"$m\" ] && [ \"$m\" -lt \"${n:-$((m + 1))}\" ]; then sed -i \"${m}s/.*/%s %s/\" %s; "
+        "elif [ -n \"$n\" ]; then sed -i \"${n}i %s %s\" %s; "
         # A file whose last line has no newline would otherwise get the directive glued onto it,
         # producing an sshd_config that does not parse. `$(…)` strips trailing newlines, so this
         # is empty exactly when the file already ends in one. do_sshd_set_directive guards the
         # same case with `if out and not out[-1].endswith("\n")`.
-        "else { [ -n \"$(tail -c1 %s)\" ] && printf '\\n' >> %s; }; "
-        "printf '%%s %%s\\n' %s %s >> %s; fi"
-        % (a[0], shlex.quote(SSHD_CONFIG),
-           a[0], a[0], a[1], shlex.quote(SSHD_CONFIG),
-           shlex.quote(SSHD_CONFIG), shlex.quote(SSHD_CONFIG),
-           shlex.quote(a[0]), shlex.quote(a[1]), shlex.quote(SSHD_CONFIG))
+        "else { [ -n \"$(tail -c1 %s)\" ] && printf '\\n' >> %s; }; printf '%%s %%s\\n' %s %s >> %s; fi"
+        % ((a[0], a[1], SSHD_CONFIG) * 2 + (SSHD_CONFIG, SSHD_CONFIG, shlex.quote(a[0]), shlex.quote(a[1]), SSHD_CONFIG))
         + _sshd_hardening_dropin_remote(a[0], a[1])),
     # As the helper's: an existing swap file is done only while it is in use, and a step that fails
     # removes the file it made (a failed swapon left 2 GB behind and the next try "succeeded"). In a

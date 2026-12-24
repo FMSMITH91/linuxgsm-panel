@@ -13,6 +13,8 @@ h1. A PermitRootLogin at least as strict as the panel's is never written over, a
     left alone and said.
 h2. sshd is restarted only on a configuration `sshd -t` accepts, and a restart that failed is said.
 
+h4. Setting an sshd directive changes no line inside a Match block, in the helper and in the remote rendering.
+
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
 7. The panel's own narrow database login makes a website's databases too; one made before is told the line it lacks.
@@ -644,10 +646,48 @@ def _s344_sshd_restart():
     eq("Prepare & Secure (control): sshd is restarted on a configuration it accepts", (good[0], good[4]), (True, ["ssh"]))
 
 
+# ── h4. a Match block's lines are the operator's ─────────────────────────────────────────────────
+_BLOCK344 = "Match Address 192.0.2.0/24\n    PasswordAuthentication yes\n    PermitRootLogin no\n"
+_SSHD344 = {        # (sshd_config as it was, as it must be after `PasswordAuthentication no`)
+    "set before the block": ("Port 22\nPasswordAuthentication yes\n" + _BLOCK344,
+                             "Port 22\nPasswordAuthentication no\n" + _BLOCK344),
+    "set only in the block": ("Port 22\n" + _BLOCK344, "Port 22\nPasswordAuthentication no\n" + _BLOCK344),
+    "the block first, in capitals": (_BLOCK344.replace("Match", "MATCH"),
+                                     "PasswordAuthentication no\n" + _BLOCK344.replace("Match", "MATCH")),
+    "no block, commented (control)": ("#   PasswordAuthentication yes\nPort 22\n", "PasswordAuthentication no\nPort 22\n"),
+    "no block, absent, no last newline (control)": ("Port 22", "Port 22\nPasswordAuthentication no\n")}
+
+
+def _set_directive344(before, remote):
+    """sshd_config after sshd-set-directive PasswordAuthentication no, by the remote rendering or the helper."""
+    d = _tf344.mkdtemp(prefix="sshd-", dir=_TREE344)
+    conf, args = os.path.join(d, "sshd_config"), ["PasswordAuthentication", "no"]
+    _plain_write344(conf, before.encode())
+    if remote:
+        cmd = _priv344.remote_command("sshd-set-directive", args).replace(os.path.dirname(_priv344.SSHD_CONFIG), d)
+        _sp344.run(["/bin/bash", "-c", cmd], capture_output=True, check=False, timeout=60)  # nosec B603
+    else:
+        with _swap344(_H344, SSHD_CONFIG=conf, _sshd_includes_dropin_dir=lambda: False,
+                      subprocess=_NS344(run=lambda *a, **k: _NS344(returncode=1, stdout="", stderr=""),
+                                        TimeoutExpired=_sp344.TimeoutExpired)):
+            _said344(lambda: _H344.do_sshd_set_directive(args, ""))
+    with open(conf, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _s344_match_blocks():
+    for remote, where in ((True, "remote rendering"), (False, "helper")):
+        eq("sshd-set-directive (%s): the directive is set before the first Match block, and no line inside one changes "
+           "(the operator's exception for some addresses was overwritten, or the new line became part of it)" % where,
+           {k: _set_directive344(before, remote) for k, (before, _after) in _SSHD344.items()},
+           {k: after for k, (_before, after) in _SSHD344.items()})
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
              _s344_dump_deadline, _s344_site_grant,
-             _s344_archive_prune, _s344_prune_daily, _s344_root_login, _s344_sshd_restart]
+             _s344_archive_prune, _s344_prune_daily, _s344_root_login, _s344_sshd_restart,
+             _s344_match_blocks]
 for _step344 in _STEPS344:
     try:
         _step344()
