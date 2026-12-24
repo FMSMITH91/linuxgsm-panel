@@ -2721,6 +2721,21 @@ def _sshd_hardening_to_write(server, hardening, note):
     return tuple([pair for pair in pairs if pair[0] != "PermitRootLogin"] for pairs in (to_write, hardening))
 
 
+def _sshd_hardening_restart(server, note, not_done):
+    """Restart sshd on the hardened configuration, only when `sshd -t` accepts it; a failure is a NOT DONE note.
+
+    A restart stops the running daemon before the new one starts: on a configuration sshd refuses, nobody gets
+    in over SSH again.
+    """
+    if _r34j_sshd_config_ok(server):
+        _r11a_step_failed(note, not_done, _core._restart_sshd(server, timeout=15),
+                          "the SSH service was not restarted, so the SSH settings are not in effect yet")
+        return
+    msg = i18n.Sentence("the SSH service was not restarted, because sshd -t did not accept the host's SSH configuration")
+    not_done.append(msg)
+    note(i18n.Sentence("NOT DONE: {why}.", why=msg))
+
+
 def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lgsm_deps=True,
                            username="", install_fail2ban=True, do_reboot=True,
                            progress=None):
@@ -2914,7 +2929,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     if any(k == "PasswordAuthentication" for k, _ in hardening_failed):
         note("Password SSH login is still ENABLED on this host.")
     if server.auth_method != "password":
-        _core._restart_sshd(server, timeout=15)
+        _sshd_hardening_restart(server, note, not_done)
     else:
         note("Password + root-password SSH login left ENABLED — this remote authenticates with a password, so SSH access was not restricted.")
 
