@@ -8,10 +8,12 @@
    the reads of fail2ban's log leave out what it quotes from the files it watches.
 4. A root-written file is whole or as it was: a write that takes part of the bytes is finished or fails.
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
+6. A swap file that could not be finished is switched off and removed, a step that never ends included.
 
 HOW IT RUNS. tools/panel-helper is loaded by path (it runs nothing at import) with its folders under a scratch
 tree and its subprocess a recording stand-in; the panel's side runs over stand-in hosts. Nothing reaches a host.
 """
+import ast as _ast344
 import contextlib as _ctx344
 import importlib.machinery as _mach344
 import importlib.util as _ilu344
@@ -360,8 +362,53 @@ def _s344_flush_event():
        _flush344(_JAILS344[1]), ((0, "flushed=0\n"), [], ["203.0.113.9"]))
 
 
+# ── 6. a swap file that could not be finished is switched off and removed ────────────────────────
+def _swap344_run(slow):
+    """create-swapfile whose `slow` step never ends: (rc, file left, the steps run, fstab lines)."""
+    d = _tf344.mkdtemp(prefix="swap-", dir=_TREE344)
+    swapfile, fstab, ran = os.path.join(d, "swapfile"), os.path.join(d, "fstab"), []
+    _plain_write344(fstab, b"# fstab\n")
+
+    def run(argv, **kw):
+        ran.append(os.path.basename(argv[0]))
+        if ran[-1] == "fallocate":
+            _plain_write344(swapfile, b"half")
+        if ran[-1] == slow:
+            raise _sp344.TimeoutExpired(argv, kw.get("timeout"))
+        return _NS344(returncode=0, stdout=b"", stderr=b"")
+
+    def resolve(name):      # the helper's own table, as if each tool in it were installed
+        if name not in _H344.TOOLS:
+            raise FileNotFoundError(name)
+        return _H344.TOOLS[name][0]
+    with _swap344(_H344, SWAPFILE=swapfile, FSTAB=fstab, resolve=resolve, _swap_in_use=lambda p: False,
+                  SWAP_FSTAB_LINE=swapfile + " none swap sw 0 0",
+                  subprocess=_NS344(run=run, TimeoutExpired=_sp344.TimeoutExpired, PIPE=_sp344.PIPE)):
+        rc, _said = _said344(lambda: _H344.do_create_swapfile([], ""))
+    with open(fstab, encoding="utf-8") as fh:
+        return rc, os.path.exists(swapfile), ran, len(fh.read().splitlines())
+
+
+def _s344_swap():
+    steps = ["fallocate", "mkswap", "swapon"]
+    eq("create-swapfile: a step that does not end in time fails the verb, and the file is switched off and removed "
+       "(it stayed, 2 GB of it, and every later try was refused over it)",
+       [_swap344_run(s) for s in steps],
+       [(124, False, steps[:i + 1] + ["swapoff"], 1) for i in range(len(steps))])
+    eq("create-swapfile (control): one whose steps all end is kept and persisted", _swap344_run(None), (0, True, steps, 2))
+
+
+def _s344_tools_named():
+    with open(os.path.join(_root, "tools", "panel-helper"), encoding="utf-8") as fh:
+        tree = _ast344.parse(fh.read())
+    named = {n.args[0].value for n in _ast344.walk(tree) if isinstance(n, _ast344.Call) and n.args
+             and getattr(n.func, "id", "") == "resolve" and isinstance(n.args[0], _ast344.Constant)}
+    eq("the helper: every tool a verb resolves by name is in TOOLS (one that is not raises each time: the swap file's "
+       "clean-up never switched it off)", (sorted(named - set(_H344.TOOLS)), len(named) > 20), ([], True))
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
-             _s344_whole_writes, _s344_flush_event]
+             _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named]
 for _step344 in _STEPS344:
     try:
         _step344()
