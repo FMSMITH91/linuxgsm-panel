@@ -14,6 +14,7 @@ h1. A PermitRootLogin at least as strict as the panel's is never written over, a
 h2. sshd is restarted only on a configuration `sshd -t` accepts, and a restart that failed is said.
 
 h4. Setting an sshd directive changes no line inside a Match block, in the helper and in the remote rendering.
+h5. An Ubuntu Pro service change that failed while apt updated its lists is a failure.
 
 5. The websites' ban events are numbered under the deny list's lock, a jail's flush too.
 6. A swap file that could not be finished is switched off and removed, a step that never ends included.
@@ -683,11 +684,26 @@ def _s344_match_blocks():
            {k: after for k, (_before, after) in _SSHD344.items()})
 
 
+# ── h5. an Ubuntu Pro service change that failed is a failure ────────────────────────────────────
+def _pro344(out, rc, action="disable"):
+    with _swap344(_core344, run_privileged=lambda *a, **k: (out, "", rc)):
+        return _hosts344.pro_service(_NS344(id=934401, host="203.0.113.45"), "esm-apps", action)[0]
+
+
+def _s344_pro_service():
+    eq("Ubuntu Pro: turning a service off that failed after its \"Updating package lists\" line is a failure (the line "
+       "is printed before apt runs, and it was read as success)",
+       _pro344("Updating package lists\nE: Failed to fetch https://esm.example/dists\n", 1), False)
+    eq("Ubuntu Pro (control): a change that worked, and one that was made already, still succeed",
+       [_pro344("Updating package lists\n", 0), _pro344("Ubuntu Pro: ESM Apps is already disabled\n", 1),
+        _pro344("One moment\nUbuntu Pro: ESM Apps now enabled\n", 1, "enable")], [True, True, True])
+
+
 _STEPS344 = [_s344_never_root, _s344_build_images, _s344_catalog_images, _s344_f2b_writes, _s344_f2b_reads,
              _s344_whole_writes, _s344_flush_event, _s344_swap, _s344_tools_named,
              _s344_dump_deadline, _s344_site_grant,
              _s344_archive_prune, _s344_prune_daily, _s344_root_login, _s344_sshd_restart,
-             _s344_match_blocks]
+             _s344_match_blocks, _s344_pro_service]
 for _step344 in _STEPS344:
     try:
         _step344()
