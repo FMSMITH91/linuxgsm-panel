@@ -256,7 +256,7 @@ def _register_account(app):
             return _auth_token_refused(u, "wrong password")
         # Checked LAST, and in this order, for the reasons account_2fa_disable spells out: a
         # one-time backup code must never be spent on an otherwise-invalid request, and a TOTP
-        # code stays valid for ~90s, so verify_totp_STEP plus the last_totp_step comparison is
+        # code stays valid for ~60s, so verify_totp_STEP plus the last_totp_step comparison is
         # what makes an observed code single-use rather than replayable for the rest of its window.
         code = (request.form.get("totp_code") or "").strip()
         if u.totp_enabled:
@@ -472,7 +472,7 @@ def _register_2fa_and_profile(app):
             # authenticator code, and the one the earlier audit missed. Login refuses a step that
             # has already been spent (see the comment there), and last_totp_step defaults to 0, so
             # enrolling without recording the step left the very code that turned 2FA on still
-            # good at /login for the rest of its ~90s window: step S vs 0 passes the guard. The
+            # good at /login for the rest of its ~60s window: step S vs 0 passes the guard. The
             # other two live-code routes — login step 2 and account_change_password — both switched
             # to the step form for exactly this reason.
             _enrol_step = (verify_totp_step(secret, request.form.get("totp_code", ""))
@@ -957,6 +957,22 @@ def _login_succeed(attempt, user, remember):
     return redirect(next_page)
 
 
+# A code from a phone whose clock runs ahead is one the panel has not reached yet (verify_totp_step).
+WRONG_2FA = ("Invalid authentication code or backup code. If it was the code your app shows now, check that your "
+             "phone sets its clock automatically.")
+
+
+def _prompt_over(attempt, u):
+    """Whether the two-factor prompt for `u` has run out: five minutes, or the account moved on.
+
+    The password step's proof is of the account as it was then: after a password change, a reset or "sign out
+    everywhere" (each bumps the epoch) the prompt is as dead as the sessions those ended.
+    """
+    epoch = session.get("_2fa_epoch")
+    g._login_proof = (epoch, True)
+    return attempt.now - session.get("_2fa_at", 0) > 300 or bool(u and epoch != (u.auth_epoch or 0))
+
+
 def _login_second_factor(attempt, pending_id):
     """Step 2: the 2FA code (or a backup code) for a login that passed the password step."""
     u = db.session.get(User, pending_id)
@@ -990,7 +1006,7 @@ def _login_second_factor(attempt, pending_id):
                        detail=f"{u.backup_codes_remaining} codes left")
             reauth_release(u, stamp)
             return _login_succeed(attempt, u, bool(session.get("_2fa_remember")))
-    return _login_fail(attempt, "Invalid authentication code or backup code.",
+    return _login_fail(attempt, WRONG_2FA,
                        attempted=(u.username if u else None), reason="wrong 2FA code", two_factor=True)
 
 
@@ -1002,8 +1018,8 @@ def _login_totp_code(attempt, u, entered, stamp=None):
     _step = verify_totp_step(u.totp_secret_plain, entered)
     if _step is None:
         return None
-    # Single-use: a TOTP code is valid for ~90s (its step plus one either side
-    # for skew), so accepting it on "is it valid" alone lets a code that was
+    # Single-use: a TOTP code is valid for ~60s (its step and the
+    # next one), so accepting it on "is it valid" alone lets a code that was
     # observed once be replayed for the rest of that window. Refuse any step
     # already spent — committed BEFORE the session is granted so a crash
     # between the two can't leave the step unspent.

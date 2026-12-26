@@ -573,7 +573,7 @@ def _register_account_routes(app):
             return short
         # Checked LAST, and in this order, for the same reasons the password change gives: a
         # one-time backup code must never be spent on an otherwise-invalid request, and a TOTP
-        # code stays valid for ~90s, so accepting it on validity alone lets an observed code be
+        # code stays valid for ~60s, so accepting it on validity alone lets an observed code be
         # replayed within that window. verify_totp_STEP + last_totp_step is what makes it single
         # use, and it is committed below with the rest.
         code = (request.form.get("totp_code") or "").strip()
@@ -637,8 +637,8 @@ def _register_account_routes(app):
         # 2FA is checked LAST so a one-time backup code is never spent on an otherwise-invalid
         # request. A matching authenticator code passes; otherwise a valid backup code is consumed.
         #
-        # verify_totp_STEP, not verify_totp: a code stays valid for ~90 seconds (its step plus one
-        # either side for skew), so accepting it on "is it valid" alone lets one that was observed
+        # verify_totp_STEP, not verify_totp: a code stays valid for ~60 seconds (its step and
+        # the next one), so accepting it on "is it valid" alone lets one that was observed
         # once be replayed for the rest of that window. The login path has recorded the spent step
         # since single-use was introduced; this — the panel's other route that accepts a live code —
         # was still asking the yes/no question. The step is committed below with the new password.
