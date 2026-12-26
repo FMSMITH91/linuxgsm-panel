@@ -2309,10 +2309,10 @@ def files_access(user, perms=None):
 
     `perms`: their get_user_permissions(), when the caller already holds it (no second read).
 
-    view/edit: the files; manage: the server settings tabs; dl/rm/rs: a game backup's download,
-    delete and restore; su: the superadmin-only backup controls (take one now, the schedule); bk: the Backups
-    tab at all; page: the page itself. Server access is the caller's question
-    (server_access_required), as it is for every permission.
+    view/edit: the files; manage: the server settings tabs; mods: installing and removing mods; alert: a
+    test alert; dl/rm/rs: a game backup's download, delete and restore; su: the superadmin-only backup
+    controls (take one now, the schedule); bk: the Backups tab at all; page: the page itself. Server
+    access is the caller's question (server_access_required), as it is for every permission.
     """
     su = bool(getattr(user, "is_superadmin", False))
     if perms is None:
@@ -2321,7 +2321,8 @@ def files_access(user, perms=None):
     def _has(p):
         return su or p in perms
     out = {"view": _has(VIEW_FILES), "edit": _has(EDIT_FILES), "manage": _has(MANAGE_SERVERS),
-           "dl": _has(DOWNLOAD_BACKUP), "rm": _has(DELETE_BACKUP), "rs": _has(RESTORE_BACKUP), "su": su}
+           "dl": _has(DOWNLOAD_BACKUP), "rm": _has(DELETE_BACKUP), "rs": _has(RESTORE_BACKUP), "su": su,
+           "mods": _has(UPDATE_SERVER), "alert": _has(_perm_for_action("test-alert"))}
     out["bk"] = out["su"] or out["dl"] or out["rm"] or out["rs"]
     out["page"] = any(_has(p) for p in FILES_PAGE_PERMS)
     return out

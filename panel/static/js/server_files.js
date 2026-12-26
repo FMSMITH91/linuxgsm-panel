@@ -1865,7 +1865,8 @@ function modLabel(m){
 }
 function modRow(m, installed){
   // One row per mod: installed → green tick + Remove; not installed → Install. Same place for both.
-  var btn = installed
+  // Without "Update game servers" the server refuses both, so neither is drawn (the card says why).
+  var btn = !SF_CAN.mods ? '' : installed
     ? '<button class="btn btn-sm btn-outline-danger"' + _da('modAction', ['remove', m.id, '@self']) + '><i class="bi bi-trash"></i> Remove</button>'
     : '<button class="btn btn-sm btn-outline-primary"' + _da('modAction', ['install', m.id, '@self']) + '><i class="bi bi-download"></i> Install</button>';
   var tick = installed ? '<i class="bi bi-check-circle-fill text-success me-1" title="Installed"></i>' : '';
