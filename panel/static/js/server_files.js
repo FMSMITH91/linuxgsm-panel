@@ -700,7 +700,8 @@ function openFile(path){
     // An instance's _default.cfg: LinuxGSM puts its own copy back on every run, and a save is refused.
     var dw=document.getElementById('cmpc-default-warn');
     if(dw) dw.style.display = new RegExp('^([.]/)*lgsm/config-lgsm/[^/]+/_default[.]cfg$').test(path) ? '' : 'none';
-    document.getElementById('editor').value=d.content||'';
+    // U+FFFD stands for each byte that is not UTF-8 text; the server refuses a save that would write it over them.
+    document.getElementById('editor').value=d.content||''; if((d.content||'').indexOf('\ufffd')>=0) document.getElementById('file-save-msg').textContent=_tr('This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.');
     syncGutter();
     var edl=document.getElementById('editor-download');
     if(edl) edl.href=MOUNT+'/server/'+serverId+'/download?path='+encodeURIComponent(path);

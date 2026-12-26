@@ -266,13 +266,43 @@ def _guarded(user, abspath, inner):
     degrades to the lexical answer — no worse than before this existed, and never a hard failure on
     a minimal image.
     """
-    home = f"/home/{user}"
-    hq = _core._quote(home)
     aq = _core._quote(abspath)
-    return (_r21b_real_home(hq)
+    return (_r21b_real_home(_core._quote(f"/home/{user}"))
             + f"p=$(realpath -m {aq} 2>/dev/null && printf x) && p=${{p%?x}} || p={aq}; "
-            f'case "$p" in {hq}|{hq}/*|"$h"|"$h"/*) : ;; *) echo {_OUTSIDE_HOME}; exit 9 ;; esac; '
-            + _confine_guard(user, "p") + inner)
+            + _inside_sh(user) + inner)
+
+
+def _inside_sh(user):
+    """Shell refusing (exit 9, _OUTSIDE_HOME) when "$p" is outside the home, or the confined folder."""
+    hq = _core._quote(f"/home/{user}")
+    return (f'case "$p" in {hq}|{hq}/*|"$h"|"$h"/*) : ;; *) echo {_OUTSIDE_HOME}; exit 9 ;; esac; '
+            + _confine_guard(user, "p"))
+
+
+# ── Acting on what was checked ─────────────────────────────────────────────────────────────────
+# A check of a path and a later use of that path are two lookups, and whatever runs as the account can
+# swap a folder on the way for a symbolic link between them. For a game server that gains nothing (the
+# game IS the account). A website's own code is held in a container with only its document root to
+# write, so a swap there made the panel, which is outside the container, act anywhere in the account's
+# home. OWASP Path Traversal Prevention Cheat Sheet, "Symbolic Links and Race Conditions": enforce
+# containment where the file is opened, not on the string before. Its first choice, openat2 with
+# RESOLVE_BENEATH, has no shell form, so each command here holds the folder or the file itself, asks
+# the kernel which one it holds, judges THAT, and from then on acts on `./name` or on the descriptor.
+#
+# `/bin/pwd -P` (getcwd) and not the shell's own `pwd`: bash answers with the name it remembers having
+# changed to, which a swap during the `cd` makes a different folder from the one it is in.
+_HELD_DIR = "d=$(/bin/pwd -P 2>/dev/null && printf x) && d=${d%?x} || { echo " + _OUTSIDE_HOME + "; exit 9; }; "
+
+
+def _in_folder_sh(user, inner):
+    """Shell entering the folder "$p" (a guard's), judging the one it is now in, then running `inner` there."""
+    return f'cd -P -- "$p" || exit 1; {_HELD_DIR}p=$d; ' + _inside_sh(user) + inner
+
+
+def _open_file_sh(user):
+    """Shell opening the file "$p" on descriptor 8 and judging the file that was opened; status 1 when it cannot be."""
+    return ('{ exec 8<"$p"; } 2>/dev/null && p=$(readlink /proc/self/fd/8 && printf x) && p=${p%?x} && { '
+            + _inside_sh(user) + "}")
 
 
 def _guarded_write(user, abspath, inner):
@@ -303,24 +333,20 @@ def _b64_stdin(data_bytes):
 def _keep_mode(dest, staged):
     """Shell fragment copying `dest`'s permission bits onto `staged`.
 
-    Both are shell WORDS, already quoted or expanded (`"$p"`, `"$p".new`).
-
-    For a write that renames `staged` over `dest`. True when `dest` does not exist yet. When it
-    exists and the chmod fails, the fragment removes `staged` and fails, so the save is refused
-    rather than landing with a silently changed mode.
+    Both are shell WORDS, already quoted or expanded (`"./$nm"`). For a write that renames `staged`
+    over `dest`. True when `dest` does not exist yet. When it exists and the chmod fails, the
+    fragment fails, so the save is refused rather than landing with a silently changed mode.
     """
-    return f"{{ [ ! -e {dest} ] || chmod --reference={dest} {staged} || {{ rm -f {staged}; false; }}; }}"
+    return f"{{ [ ! -e {dest} ] || chmod --reference={dest} {staged}; }}"
 
 
-# The file the writers below replace: the one the guard resolved ("$p", set by _guarded), not the
-# name asked for. A rename onto a name replaces a SYMLINK there with a regular file, so saving a
-# home's convenience link (`server.cfg -> serverfiles/.../server.cfg`) answered "Saved" while the
-# file the game reads kept the old text, and the link was gone. Every read follows the link (the
-# editor showed the target), so the write now does too; the guard has already checked that the
-# target is inside the home, exactly as it did for the name.
-_R22B_TARGET = '"$p"'
-# ...and its folder, which a link to a file not created yet may name before it exists.
-_R22B_MKDIR = 'mkdir -p -- "${p%/*}"'
+# A write's staged copy: hidden, beside its target, its name random so that nobody can plant a link at
+# it. (The fixed `<name>.paneltmp` it replaces was opened through a symbolic link waiting there, and
+# two saves of one file shared it.) The shell removes its own on every exit it lives to see; one that
+# was killed outright leaves it, and the next write into that folder removes any older than a day.
+_STAGE_PREFIX = ".paneltmp-"
+_STAGE_SWEEP = (f"find . -maxdepth 1 -type f -name '{_STAGE_PREFIX}??????????' -mmin +1440 -delete "
+                "2>/dev/null; ")
 
 
 def _r23b_console_frag(user, selfname):
@@ -344,7 +370,30 @@ def _r23b_console_frag(user, selfname):
                                                                                    above=True)
 
 
-def _write_file_as_user(server, user, abspath, data_bytes, selfname=None):
+def _write_folder_sh(user, selfname=None):
+    """Shell entering the folder of the resolved target "$p", making what is missing of it, and judging each.
+
+    The target is the one the guard resolved, not the name asked for. A rename onto a name replaces a
+    SYMLINK there with a regular file, so saving a home's convenience link (`server.cfg ->
+    serverfiles/.../server.cfg`) answered "Saved" while the file the game reads kept the old text, and
+    the link was gone. Every read follows the link (the editor showed the target), so the write does
+    too; and a link to a file not created yet may name its folder before that exists.
+
+    From the deepest folder that exists, each missing one is made and entered by its own name, and the
+    folder the shell is then in is judged (k) before anything is made in it: `mkdir -p` on the whole
+    path followed whatever a folder on it had been swapped for. Leaves the target as "./$nm".
+    """
+    k = (f"k() {{ {_HELD_DIR}p=$d/$rest$nm; " + _inside_sh(user)
+         + _login_guard(_core._quote(f"/home/{user}"), "p") + _r23b_console_frag(user, selfname) + "}; ")
+    return (k + 'nm=${p##*/}; rest=; up=${p%/*}; '
+            'while [ -n "$up" ] && [ ! -d "$up" ]; do rest=${up##*/}/$rest; up=${up%/*}; done; '
+            'cd -P -- "${up:-/}" || exit 1; k; '
+            'while [ -n "$rest" ]; do seg=${rest%%/*}; rest=${rest#*/}; '
+            '[ -d "./$seg" ] || mkdir -- "./$seg" || [ -d "./$seg" ] || exit 1; '
+            'cd -P -- "./$seg" || exit 1; k; done; ')
+
+
+def _write_file_as_user(server, user, abspath, data_bytes, selfname=None, before=""):
     """Write bytes to a file as the game user, in ONE command, the bytes on its stdin as base64.
 
     Round trips are the whole cost here. Every run_command is a separate SSH exec, and uploading a
@@ -354,26 +403,22 @@ def _write_file_as_user(server, user, abspath, data_bytes, selfname=None):
     The bytes never appear in the command (see _WRITE_B64_STEP): the command's text is visible to
     every local account and to sudo's log, and the stdin is not.
 
-    The command writes a temp file and `mv`s it into place. Decoding straight over the
+    The command writes a staged copy and `mv`s it into place. Decoding straight over the
     destination left the real file truncated when a write failed part-way; a rename within the
     same directory is atomic, so the destination is either the old file or the whole new one.
 
-    A rename also replaces the destination's INODE, and the temp file was created under the game
+    A rename also replaces the destination's INODE, and the staged copy was created under the game
     user's umask — so without _keep_mode every save reset the file to 0644. Editing LinuxGSM's own
     0755 launch script stripped its exec bit (start and the monitor cron then fail with "permission
     denied", silently, long after the save said "Saved"), and a hand-placed 0600 file became
-    world-readable. The destination's mode is copied onto the temp file before the rename; a new
+    world-readable. The destination's mode is on the staged copy before its first byte; a new
     file keeps the umask default, which is what `>` gave it before.
 
     With `selfname`, a target that resolves to the live console's log is refused on the host
-    (_r23b_console_frag) before any byte is staged.
+    (_r23b_console_frag) before any byte is staged. `before` is shell run with the target "./$nm" in
+    the folder the command is in, before anything is staged (write_file's _CR_CHECK).
     """
-    parent = _pp.dirname(abspath)
-    mk = "mkdir -p " + _core._quote(parent)
-    # The guard rides the front of the command, so a target that resolves outside the home dir is
-    # refused before any byte is written.
-    mk = _r23b_console_frag(user, selfname) + mk
-    ok, msg = _write_one_shot(server, user, abspath, data_bytes, mk, selfname)
+    ok, msg = _write_one_shot(server, user, abspath, data_bytes, selfname, before)
     if not ok:
         # A host-side refusal's mark (_r31j_console_mark), as its fixed text.
         said = next((text for mark, text in _r34b_write_marks() if mark in (msg or "")), None)
@@ -388,24 +433,31 @@ def _r34b_write_marks():
             (_R32J_RESERVED_MARK, R34B_WRITE_RESERVED), (_LOGIN_MARK, LOGIN_FILE_REFUSED))
 
 
-def _write_one_shot(server, user, abspath, data_bytes, mk, selfname=None):
+def _write_one_shot(server, user, abspath, data_bytes, selfname=None, before=""):
     """Write `data_bytes` in ONE guarded command: decode stdin to a staged copy, keep mode, rename."""
     # `mv -T`: the destination is the file's own name, never a directory to move INTO. Plain
-    # `mv -f tmp cfg`, with a folder named cfg there, put the file inside it as cfg/cfg.paneltmp
+    # `mv -f tmp cfg`, with a folder named cfg there, put the file inside it as cfg/<staged name>
     # and exited 0 — "Uploaded", a success audit row, and no file at `cfg`. -T refuses instead,
     # and the staged copy is removed rather than left beside it.
-    # Staged beside the resolved target (_R22B_TARGET), so the rename stays inside one directory.
+    # Staged in the resolved target's own folder, so the rename stays inside one directory.
+    # Created exclusively (noclobber's O_EXCL, which never follows a link) and written, measured and
+    # given its mode through descriptor 9 only: its name is visible to whatever else writes in that
+    # folder, and a link put there after it was made would be followed by a second open of the name.
     # `base64 -d` is the one reader of stdin in the command; a refusal before it leaves it unread.
-    t, st = _R22B_TARGET, _R22B_TARGET + ".paneltmp"
     # The staged copy must hold every byte sent before it is renamed into place: a stdin cut short
     # (the connection stalled, the panel stopped) ends the decode early with exit 0 at a 4-character
     # boundary, and the part decoded so far replaced the file as "Saved".
-    inner = (f"{mk} && {_R22B_MKDIR} && {{ base64 -d > {st} || {{ rm -f {st}; false; }}; }} "
-             f"&& {{ [ \"$(wc -c < {st})\" -eq {len(data_bytes)} ] || {{ rm -f {st}; false; }}; }} "
-             f"&& {_keep_mode(t, st)} && {{ mv -f -T {st} {t} "
-             f"|| {{ rm -f {st}; false; }}; }}")
+    dest, held = '"./$nm"', "/proc/self/fd/9"
+    inner = (_login_guard(_core._quote(f"/home/{user}"), "p") + _write_folder_sh(user, selfname) + before
+             + _STAGE_SWEEP
+             + f"s=$(mktemp -u ./{_STAGE_PREFIX}XXXXXXXXXX) || exit 1; trap 'rm -f -- \"$s\"' EXIT; "
+             # Private until it has the mode of the file it replaces, when there is one.
+             f"[ ! -e {dest} ] || umask 077; set -C; exec 9>\"$s\" || exit 1; "
+             f"{_keep_mode(dest, held)} && base64 -d >&9 "
+             f"&& [ \"$(stat -Lc %s {held})\" -eq {len(data_bytes)} ] "
+             f"&& mv -f -T -- \"$s\" {dest}")
     timeout = 60 + (len(data_bytes) * 4 // 3) // _WRITE_B64_RATE
-    out, e, rc = _core.shell_as_game_user(server, user, _guarded_write(user, abspath, inner),
+    out, e, rc = _core.shell_as_game_user(server, user, _guarded(user, abspath, inner),
                                           timeout=timeout, selfname=selfname,
                                           stdin_text=_b64_stdin(data_bytes))
     if _r12b_outside_home(out):
@@ -1373,6 +1425,11 @@ _PROTECTED_MARK = "__PROTECTED__"
 _NO_SUCH_DIR = "No such directory"
 
 
+def _here(name):
+    """`name`'s last component as a shell word naming it in the folder the shell is in (_HELD_DIR)."""
+    return _core._quote("./" + _pp.basename(name))
+
+
 def _protected_resolved(user, ap, selfname, inner):
     """Prefix `inner` with delete_path's protected-path check, made ON THE HOST.
 
@@ -1386,8 +1443,9 @@ def _protected_resolved(user, ap, selfname, inner):
 
     The parent is resolved with `cd -P`/`pwd -P` and the last component is NOT: `rm` removes a
     symlink itself rather than what it points at, so the path that matters is "real parent + the
-    name as given". The same check as _is_protected_path runs on that, in the same command as the
-    delete, so nothing can be re-pointed between them.
+    name as given". The same check as _is_protected_path runs on that. The shell stays in that folder
+    and `inner` acts on `./<name>` there (_HELD_DIR), so a folder on the way that is swapped for a link
+    after the check changes nothing.
     """
     home = f"/home/{user}"
     hq = _core._quote(home)
@@ -1396,8 +1454,8 @@ def _protected_resolved(user, ap, selfname, inner):
     # whose name ENDS in a newline lost it to `$(...)`, so "$t" named the sibling without it, and
     # `rm -rf -- "$t"` removed `foo/bar` when `foo<LF>/bar` was asked for.
     return (_r21b_real_home(hq)
-            + f"d=$(cd -P -- {_core._quote(_pp.dirname(ap))} 2>/dev/null && pwd -P && printf x) "
-            f"&& d=${{d%?x}} || {{ echo '{_NO_SUCH_DIR}' >&2; exit 1; }}; "
+            + f"cd -P -- {_core._quote(_pp.dirname(ap))} 2>/dev/null || {{ echo '{_NO_SUCH_DIR}' >&2; exit 1; }}; "
+            + _HELD_DIR +
             f't="$d"/{_core._quote(_pp.basename(ap))}; '
             f'case "$t" in {hq}/*) r=${{t#{hq}/}} ;; "$h"/*) r=${{t#"$h"/}} ;; '
             f'*) echo {_OUTSIDE_HOME}; exit 9 ;; esac; ' + _confine_guard(user, "t") +
@@ -1415,15 +1473,15 @@ def browse_dir(server, user, relpath="", selfname=None):
     ap = _safe_abspath(user, relpath)
     if ap is None:
         return None
-    # `-H` and `%Y`: a symlinked folder is a folder. Plain find does not descend a symlinked
+    # The folder resolved, and `%Y`: a symlinked folder is a folder. Plain find does not descend a symlinked
     # starting point — it printed nothing and exited 0, so `log/server` (LinuxGSM's own link, which
     # stays inside the home) read as "this folder is empty" — and `%y` types a link
     # `l`, so the parent listed it as a file whose editor said "File not found". `%Y` is the
-    # target's type (`N` for a dangling link, which stays a file). prune_game_backups fixed the
-    # same find trap with the same `-H`. A link whose target is OUTSIDE the home (a serverfiles
+    # target's type (`N` for a dangling link, which stays a file). A link whose target is OUTSIDE the home (a serverfiles
     # moved to a bigger disk) still lists as a folder, but _guarded refuses to open it: containment
     # in the home is the boundary, so that is reported as such rather than as "Invalid path".
-    inner = f"find -H {_core._quote(ap)} -maxdepth 1 -mindepth 1 -printf '%Y\\t%s\\t%f\\0' 2>/dev/null"
+    # Listed from inside the folder (_in_folder_sh), which is the link's target already.
+    inner = _in_folder_sh(user, "find . -maxdepth 1 -mindepth 1 -printf '%Y\\t%s\\t%f\\0' 2>/dev/null")
     out, _, rc = _core.shell_as_game_user(server, user, _guarded(user, ap, inner), timeout=20)
     if _r12b_outside_home(out):
         return {"path": (relpath or "").strip("/"), "entries": [], "outside_home": True}
@@ -1475,10 +1533,11 @@ _READ_BEGIN = "__LGSMP_FILE_BEGIN__"
 _READ_END = "__LGSMP_FILE_END__"
 
 
-def read_file(server, user, relpath, max_bytes=1048576):
+def read_file(server, user, relpath, max_bytes=1048576, exact=False):
     """Read a text file from the game user's home. Returns (content, error).
 
-    Refuses binaries and files larger than max_bytes.
+    Refuses binaries and files larger than max_bytes; with `exact`, one that is not UTF-8 text too
+    (else what is not shows as U+FFFD, and write_file refuses to save it back).
     """
     ap = _safe_abspath(user, relpath)
     if ap is None:
@@ -1500,8 +1559,11 @@ def read_file(server, user, relpath, max_bytes=1048576):
     # 'alpha\nbeta\ngamma\n'. UT2004's .ini files and anything pasted from Windows are CRLF.
     # Encoding on the host means no byte can be altered in transit, which is the same reason
     # _write_file_as_user has always done it in the other direction.
+    held = "/proc/self/fd/8"
     inner = (
-        f"if [ ! -f {_core._quote(ap)} ]; then echo __NOFILE__; exit 0; fi; "
+        'if [ ! -f "$p" ]; then echo __NOFILE__; exit 0; fi; '
+        # Opened once, and the file that was opened is the one judged, measured and read.
+        f"{_open_file_sh(user)} || {{ echo __UNREADABLE__; exit 0; }}; "
         # `stat -Lc`, matching stat_path below. Every OTHER operator in this script — [ -f ],
         # [ -s ], grep, base64 — dereferences a symlink; `stat -c %s` does not, it reports the
         # length of the link's own target string (tens of bytes). So for a symlink the cap was
@@ -1509,7 +1571,7 @@ def read_file(server, user, relpath, max_bytes=1048576):
         # whole line exists for simply did not apply: a convenience link like
         # `latest.log -> serverfiles/.../errors.log` pointing at a multi-GB log was base64'd
         # whole, buffered as one Python string and serialised into a JSON response.
-        f"sz=$(stat -Lc %s {_core._quote(ap)} 2>/dev/null); "
+        f"sz=$(stat -Lc %s {held} 2>/dev/null); "
         # ...and a size we could not READ must refuse, not pass. `[ "" -gt N ]` is a bash
         # "integer expression expected" error whose non-zero status makes the `if` false, so an
         # unreadable size fell through to the uncapped read. Exiting with no output at all puts it
@@ -1521,17 +1583,16 @@ def read_file(server, user, relpath, max_bytes=1048576):
         # exited 1 and was refused as "Binary file", and a file the game account cannot read
         # exited 2 and said the same, pointing at a download that fails too. The empty pattern
         # matches any line; -I still makes a file with a NUL in it no match (1); 2 is a read error.
-        f"if [ ! -r {_core._quote(ap)} ]; then echo __UNREADABLE__; exit 0; fi; "
-        f"rc=0; [ ! -s {_core._quote(ap)} ] || {{ grep -qI '' {_core._quote(ap)} 2>/dev/null; rc=$?; }}; "
+        f"rc=0; [ ! -s {held} ] || {{ grep -qI '' {held} 2>/dev/null; rc=$?; }}; "
         # base64's own status decides the frame (see _lgsm_frame): piped into tr, a read that failed
         # after grep's printed an empty frame, which the editor showed, and saved, as an empty file.
-        f"case $rc in 0) if x=$(base64 {_core._quote(ap)} 2>/dev/null); then "
+        f"case $rc in 0) if x=$(base64 {held} 2>/dev/null); then "
         f"printf %s {_core._quote(_READ_BEGIN)}; printf %s \"$x\" | tr -d '\\n'; "
         f"printf %s {_core._quote(_READ_END)}; else echo __UNREADABLE__; fi;; "
         f"1) echo __BINARY__;; *) echo __UNREADABLE__;; esac"
     )
     out, _err, _rc = _core.shell_as_game_user(server, user, _guarded(user, ap, inner), timeout=20)
-    return _read_file_reply(out, _rc)
+    return _read_file_reply(out, _rc, exact)
 
 
 # What read_file's script prints INSTEAD of a frame, and what each one tells the editor.
@@ -1543,7 +1604,7 @@ _READ_REFUSALS = {
 }
 
 
-def _decode_read_frame(framed):
+def _decode_read_frame(framed, exact=False):
     """The (content, error) for the base64 text between read_file's sentinels."""
     if not framed:
         return "", None          # a genuinely empty file, framed and confirmed
@@ -1551,14 +1612,16 @@ def _decode_read_frame(framed):
         import base64 as _b64
         # errors="replace" matches what the text transport did for a file that is not valid
         # UTF-8: grep -qI calls it text, and the editor still has to show something.
-        return _b64.b64decode(framed, validate=True).decode("utf-8", "replace"), None
+        return _b64.b64decode(framed, validate=True).decode("utf-8", "strict" if exact else "replace"), None
+    except UnicodeDecodeError:
+        return None, NOT_EXACT
     except Exception:
         # No path in the line: it is the browser's text (OWASP Logging Cheat Sheet, "Data to exclude").
         _core._log.warning("read_file: the framed body was not valid base64")
         return None, "Could not read that file — the host did not answer. Nothing has been changed."
 
 
-def _read_file_reply(out, _rc):
+def _read_file_reply(out, _rc, exact=False):
     """Turn read_file's script output into (content, error) — see read_file."""
     if _r12b_outside_home(out):
         return None, "Invalid path"
@@ -1571,7 +1634,7 @@ def _read_file_reply(out, _rc):
     i = body.find(_READ_BEGIN)
     j = body.rfind(_READ_END)
     if i != -1 and j > i:
-        return _decode_read_frame(body[i + len(_READ_BEGIN):j].strip())
+        return _decode_read_frame(body[i + len(_READ_BEGIN):j].strip(), exact)
     # No frame, and none of the three sentinels above: the read never got as far as `cat`. This
     # used to `return body, None` — i.e. "" with no error — and that is destructive, not merely
     # wrong. run_command does not raise on the local or Tailscale transports; it returns
@@ -1690,6 +1753,97 @@ def _rawlts_refusal(server, user, ap, data):
 
 # write_file's answer for contents that cannot be written as UTF-8 (a lone surrogate in JSON).
 R14B_NOT_TEXT = "The file contents must be text."
+# ...and for text the editor could not show, or a save could not keep, exactly as the file has it.
+NOT_EXACT = ("This file has characters that are not UTF-8 text, so the editor cannot show them, and saving "
+             "it here would destroy them. Download it, edit it in its own encoding, then upload it. "
+             "Nothing was saved.")
+MIXED_LINE_ENDS = ("This file mixes Windows and Unix line endings in the part you edited, so saving it here "
+                   "would change lines you did not touch. Download it, edit it, then upload it. "
+                   "Nothing was saved.")
+# Asked in the write's own command: the file there now has carriage returns, and the text sent has none
+# (a browser's text box turns every line ending into LF). Printed instead of writing.
+_CR_MARK = "__HAS_CR__"
+_CR_CHECK = ("if [ -f \"./$nm\" ] && LC_ALL=C grep -q \"$(printf '\\r')\" \"./$nm\" 2>/dev/null; "
+             f"then echo {_CR_MARK}; exit 14; fi; ")
+
+
+def _same_run(a, b, room):
+    """How many items `a` and `b` start with in common, at most `room`."""
+    n = 0
+    while n < room and a[n] == b[n]:
+        n += 1
+    return n
+
+
+def _middle_ends(old, new, ends):
+    """The line endings for the edited lines `new` that replaced `old` (which ended with `ends`), or None.
+
+    One ending all through the old lines is the new lines' too. Where the old lines mix them, a line's
+    own ending is known only when no line moved: as many lines as before, and none of the changed ones
+    the text of another.
+    """
+    if len(set(ends)) == 1:
+        return ends[:1] * len(new)
+    was = set(old)
+    if len(old) == len(new) == len(ends) and all(o == n or n not in was for o, n in zip(old, new)):
+        return ends
+    return None
+
+
+def _keep_line_ends(original, edited):
+    """`edited` (its lines ended with LF by a text box) with the line endings `original` has, or None.
+
+    Every line nobody changed keeps the ending it had. None when that cannot be told: the edited part
+    mixed endings and its lines moved.
+    """
+    parts = re.split(r"(\r\n|\r|\n)", original)
+    old, ends, new = parts[0::2], parts[1::2], edited.split("\n")
+    room = min(len(old), len(new))
+    head = _same_run(old, new, room)
+    tail = _same_run(old[::-1], new[::-1], room - head)
+    stop_old, stop_new = len(old) - tail, len(new) - tail
+    kept, changed, last = ends[:min(head, len(new) - 1)], ends[head:stop_old], ends[stop_old:]
+    # The lines whose ending has to be found: the edited ones, and an old last line that had none.
+    want = len(new) - 1 - len(kept) - len(last)
+    if want > 0:
+        near = (kept or ends)[-1:] or ["\n"]
+        mid = _middle_ends(old[head:stop_old], new[head:stop_new], changed) if changed else near * want
+        if mid is None:
+            return None
+        changed = (mid + near * want)[:want]
+    else:
+        changed = []
+    out = "".join(ln + end for ln, end in zip(new, kept + changed + last + [""]))
+    # A lone CR that came to stand before a LF would read as one ending, not two.
+    return out if re.sub(r"\r\n?", "\n", out) == edited else None
+
+
+def _exact_refusal(server, user, relpath, content):
+    """Why saving `content` would destroy text the editor could not show, else None.
+
+    U+FFFD stands in the editor for every byte that is not UTF-8 text (_decode_read_frame). A file that
+    really holds that character is exact, and one that is not there yet has nothing to lose.
+    """
+    if "\ufffd" not in content:
+        return None
+    was, err = read_file(server, user, relpath, exact=True)
+    return err if was is None and err != _READ_REFUSALS["__NOFILE__"] else None
+
+
+def _write_kept_ends(server, user, ap, relpath, content, selfname):
+    """write_file's write: the file's own line endings kept when the text came from a text box."""
+    if "\r" in content:
+        return _write_file_as_user(server, user, ap, content.encode(), selfname)     # sent as it is meant
+    ok, msg = _write_file_as_user(server, user, ap, content.encode(), selfname, before=_CR_CHECK)
+    if ok or _CR_MARK not in (msg or ""):
+        return ok, msg
+    was, err = read_file(server, user, relpath)
+    if was is None:
+        return False, err
+    kept = _keep_line_ends(was, content)
+    if kept is None:
+        return False, MIXED_LINE_ENDS
+    return _write_file_as_user(server, user, ap, kept.encode(), selfname)
 
 
 # An instance's _default.cfg is LinuxGSM's copy of lgsm/config-default/config-lgsm/<game>/_default.cfg,
@@ -1707,6 +1861,9 @@ def write_file(server, user, relpath, content, selfname=None):
 
     `selfname` (the LinuxGSM script name) refuses the live console's log, by name and resolved,
     while the server's console is attached (_r23b_console_frag).
+
+    What nobody edited is written back as it was: the file's own line endings are kept
+    (_write_kept_ends), and a file the editor could not show exactly is refused (_exact_refusal).
     """
     ap = _safe_abspath(user, relpath)
     if ap is None:
@@ -1717,10 +1874,11 @@ def write_file(server, user, relpath, content, selfname=None):
         return False, LOGIN_FILE_REFUSED     # by name here; resolved on the host (_login_guard)
     if not _is_text(content or ""):
         return False, R14B_NOT_TEXT        # a lone surrogate: .encode() below raised, a 500
-    refusal = _rawlts_refusal(server, user, ap, content or "")
+    text = content or ""
+    refusal = _rawlts_refusal(server, user, ap, text) or _exact_refusal(server, user, relpath, text)
     if refusal:
         return False, refusal
-    return _write_file_as_user(server, user, ap, (content or "").encode(), selfname)
+    return _write_kept_ends(server, user, ap, relpath, text, selfname)
 
 
 # upload_file returns this as its message when the target exists and overwrite wasn't granted.
@@ -1741,11 +1899,10 @@ def stat_upload_targets(server, user, reldir, names):
     apdir = _safe_abspath(user, reldir)
     if apdir is None:
         return None
-    # `-H`, as browse_dir: plain find does not descend a symlinked starting point, so in a folder
+    # The folder resolved, as browse_dir: plain find does not descend a symlinked starting point, so in a folder
     # the browser opens through a link (LinuxGSM's own log/server) it listed nothing, no conflict
     # was found, and an upload onto an existing file looped on "already existed — re-drop".
-    inner = (f"find -H {_core._quote(apdir)} -maxdepth 1 -mindepth 1 "
-             f"-printf '%y\\t%s\\t%T@\\t%f\\0' 2>/dev/null")
+    inner = _in_folder_sh(user, "find . -maxdepth 1 -mindepth 1 -printf '%y\\t%s\\t%T@\\t%f\\0' 2>/dev/null")
     out, err, rc = _core.shell_as_game_user(server, user, _guarded(user, apdir, inner), timeout=20)
     if _r12b_outside_home(out):
         return None
@@ -1898,11 +2055,11 @@ def delete_path(server, user, relpath, selfname=None):
     refusal = _delete_refusal(user, relpath, selfname, ap)
     if refusal:
         return False, refusal
-    # `"$t"`: the path _protected_resolved checked — the real parent plus this name — so what is
-    # removed is exactly what was judged.
+    # `./<name>` in the folder _protected_resolved entered and judged, so what is removed is exactly
+    # what was judged.
     # _console_guard: the console's path as named and RESOLVED, so a folder the logs reach through
     # a link (`log -> disk/logs`, then deleting disk) is refused as `log` is, while the server runs.
-    inner = _console_guard(user, selfname) + 'rm -rf -- "$t" && echo __OK__'
+    inner = _console_guard(user, selfname) + f"rm -rf -- {_here(ap)} && echo __OK__"
     # The most destructive of the six, so it gets a host-side resolution check: a symlink under
     # the home dir must not turn `rm -rf` loose on whatever it points at — nor on a protected tree
     # reached through a symlinked directory. _protected_resolved is that check, and its containment
@@ -2226,7 +2383,7 @@ def _rename_inner(ap, new_name, user, selfname=None):
       means a symlink on the way, and the rename is refused rather than followed: delete_path's
       check only asks where the link LEADS, and a rename has two ends to keep in one place.
     * The live console's log, or a folder it is in, reached by its resolved path (_console_guard).
-    * The new name is joined to "$d", the same real folder, so the two ends cannot part.
+    * Both names are taken in "$d" itself, the folder the shell is in, so the two ends cannot part.
     * `mv -T` takes the destination as a name, never as a folder to move INTO — a symlink to a
       folder sitting at the new name would otherwise swallow the source — and `-n` never replaces.
       GNU mv (coreutils 8.29 and later) does `-n -T` as one renameat2(RENAME_NOREPLACE), so a name
@@ -2238,19 +2395,20 @@ def _rename_inner(ap, new_name, user, selfname=None):
       and the move is reported as taken, never clobbered.
     """
     q = _core._quote
-    taken = '[ -e "$n" ] || [ -L "$n" ]'
+    old, new = _here(ap), _here(new_name)
+    taken = f"[ -e {new} ] || [ -L {new} ]"
     return (f'{_r21b_named_folder(user, _pp.dirname(ap))} || {{ echo {_RENAME_LINKED}; exit 10; }}; '
             + _console_guard(user, selfname) +
-            f'si=$(stat -c %d:%i -- "$t" 2>/dev/null) || {{ echo {_RENAME_GONE}; exit 7; }}; '
+            f'si=$(stat -c %d:%i -- {old} 2>/dev/null) || {{ echo {_RENAME_GONE}; exit 7; }}; '
             f'n="$d"/{q(new_name)}; '
             # A folder renamed onto the link's target repairs it, as create's folder does.
-            + 'if [ -d "$t" ] && [ ! -L "$t" ]; then :; '
+            + f'if [ -d {old} ] && [ ! -L {old} ]; then :; '
             + _r32j_console_dest_guard(user, selfname, "n", folder=True)
             + 'else :; ' + _r32j_console_dest_guard(user, selfname, "n") + 'fi; ' +
             f'if {taken}; then echo {_RENAME_TAKEN}; exit 6; fi; '
             'm=mv; command -v gnumv >/dev/null 2>&1 && m=gnumv; '
-            '"$m" -n -T -- "$t" "$n"; '
-            f'if [ "$(stat -c %d:%i -- "$n" 2>/dev/null)" = "$si" ]; then echo {_RENAME_DONE}; exit 0; fi; '
+            f'"$m" -n -T -- {old} {new}; '
+            f'if [ "$(stat -c %d:%i -- {new} 2>/dev/null)" = "$si" ]; then echo {_RENAME_DONE}; exit 0; fi; '
             f'if {taken}; then echo {_RENAME_TAKEN}; exit 6; fi; '
             f'echo {_RENAME_MVFAIL}; exit 1')
 
@@ -2381,11 +2539,12 @@ def _create_inner(dest, kind, user, selfname=None):
     * Whether it was made is read from the filesystem, never from the exit status alone: the new
       name must then be a folder (or a regular file), and not a symlink.
     """
-    taken = '[ -e "$t" ] || [ -L "$t" ]'
+    here = _here(dest)
+    taken = f"[ -e {here} ] || [ -L {here} ]"
     if kind == "folder":
-        make, is_kind = 'mkdir -- "$t" 2>/dev/null', '[ -d "$t" ] && [ ! -L "$t" ]'
+        make, is_kind = f"mkdir -- {here} 2>/dev/null", f"[ -d {here} ] && [ ! -L {here} ]"
     else:
-        make, is_kind = '( set -o noclobber; : > "$t" ) 2>/dev/null', '[ -f "$t" ] && [ ! -L "$t" ]'
+        make, is_kind = f"( set -o noclobber; : > {here} ) 2>/dev/null", f"[ -f {here} ] && [ ! -L {here} ]"
     return (f'{_r21b_named_folder(user, _pp.dirname(dest))} || {{ echo {_CREATE_LINKED}; exit 10; }}; '
             + _console_guard(user, selfname)
             + _r32j_console_dest_guard(user, selfname, "t", folder=kind == "folder") +
@@ -2491,8 +2650,8 @@ def stat_path(server, user, relpath):
             "rel": _pp.relpath(ap, f"/home/{user}")}
 
 
-def _remote_read_command(user, as_tar):
-    """The remote command that reads a download over SSH. It takes the PATH ON STDIN.
+def _download_body(user, as_tar):
+    """The shell that reads a download, as the game account. It takes the PATH ON STDIN.
 
     Everywhere else in this module a path is shell-quoted into the command. That is correct, but a
     download over SSH parses the string TWICE — once when the local `ssh` argv is assembled, again
@@ -2507,7 +2666,8 @@ def _remote_read_command(user, as_tar):
 
     The containment check is the same one `_guarded` makes, against the resolved path: a relative
     path cannot climb out with `..` (the panel sends a canonical one), but a symlink under the home
-    directory can still point anywhere, and only the host can resolve that.
+    directory can still point anywhere, and only the host can resolve that. What is read is what was
+    judged: the file opened (_open_file_sh), or the entry of the folder entered (_HELD_DIR).
     """
     home = "/home/%s" % user
     hq = _core._quote(home)
@@ -2520,15 +2680,23 @@ def _remote_read_command(user, as_tar):
     # -- everywhere, so a name can never be read as an option.
     body = (f"rel=$(cat; printf x); rel=${{rel%x}}; home={hq}; " + _r21b_real_home(hq)
             + 'p=$(realpath -m "$home/$rel" 2>/dev/null && printf x) && p=${p%?x} || p="$home/$rel"; '
-            f'case "$p" in {hq}|{hq}/*|"$h"|"$h"/*) : ;; *) echo {_OUTSIDE_HOME}; exit 9 ;; esac; '
-            + _confine_guard(user, "p"))
-    body += ('d=${p%/*}; tar czf - -C "${d:-/}" -- "${p##*/}"' if as_tar
-             else 'cat -- "$p"')
-    return _core.game_user_cmd(user, body)
+            + _inside_sh(user))
+    if as_tar:
+        return (body + 'nm=${p##*/}; up=${p%/*}; cd -P -- "${up:-/}" || exit 1; ' + _HELD_DIR + 'p=$d/$nm; '
+                + _inside_sh(user) + 'tar czf - -- "$nm"')
+    return body + _open_file_sh(user) + " || exit 1; cat <&8"
+
+
+def _remote_read_command(user, as_tar):
+    """The remote command that reads a download over SSH: _download_body as the game account."""
+    return _core.game_user_cmd(user, _download_body(user, as_tar))
 
 
 def _local_download_argv(user, rel, ap, as_tar):
     """The argv that reads a download on the panel's own host AS THE GAME USER, or None if refused.
+
+    Held to a folder (confined_to), it is the shell the SSH hosts run, with the path on its stdin: the
+    helper's verbs keep a read inside the home and know no narrower folder.
 
     The helper opens the file only after dropping supplementary groups, gid and uid
     to the game user, and redoes the containment check there — the same reasoning as
@@ -2536,6 +2704,8 @@ def _local_download_argv(user, rel, ap, as_tar):
     property that matters, reading AS THE GAME USER, and stays an argv: no shell is
     involved on either branch, so the caller's path is never text anything parses.
     """
+    if _CONFINE.get():
+        return cron._as_user_argv(user, "bash", "-c", _core.GAME_SHELL_CWD + _download_body(user, as_tar))
     if _core.helper_present():
         try:
             return _priv.helper_argv("game-dir-tar" if as_tar else "game-file-read", [user, rel])
@@ -2595,11 +2765,12 @@ def _close_and_wait(p):
 
 
 def _stream_argv(argv, rel, chunk, ok=(0,)):
-    """Yield the stdout of `argv` in `chunk`-sized blocks, handing the SSH form the path on stdin."""
-    # stdin is a pipe only for the SSH form, which expects the path there. The local forms
-    # take it in argv (helper) or already resolved (the pre-helper fallback), and get
-    # DEVNULL -- never the panel's own stdin, which a helper verb would read to EOF.
-    feed = rel.encode() if argv[0] == "ssh" else None
+    """Yield the stdout of `argv` in `chunk`-sized blocks, handing the shell forms the path on stdin."""
+    # stdin is a pipe only for the forms that run _download_body (over SSH, or here held to a folder),
+    # which expects the path there. The other local forms take it in argv (helper) or already resolved
+    # (the pre-helper fallback), and get DEVNULL -- never the panel's own stdin, which a helper verb
+    # would read to EOF.
+    feed = rel.encode() if argv[0] == "ssh" or "bash" in argv else None
     p = subprocess.Popen(argv, stdout=subprocess.PIPE,  # nosec B603  # nosemgrep - argv list, no shell; argv[0] is a literal
                          stdin=subprocess.PIPE if feed is not None else subprocess.DEVNULL)
     if feed is not None:
@@ -2639,7 +2810,11 @@ def _stream_paramiko(server, shell, rel, chunk, ok=(0,)):
 
 
 def _download_blocks(server, user, rel, ap, as_tar, chunk):
-    """Yield the raw download bytes over whichever transport this host uses."""
+    """The raw download bytes, as a generator, over whichever transport this host uses.
+
+    The command is built HERE, not at the generator's first block: that is read after the caller's
+    confined_to block has ended, and the folder it holds a download to was then no longer known.
+    """
     shell = _remote_read_command(user, as_tar)
     # The reader exit statuses that mean the download is whole: 0, and for an archive also 1 —
     # GNU tar exits 1 when a file changed while it was being read (a running server's live logs,
@@ -2650,11 +2825,8 @@ def _download_blocks(server, user, rel, ap, as_tar, chunk):
     elif getattr(server, "auth_method", "") == "tailscale":
         argv = _ssh_download_argv(server, shell)
     else:
-        yield from _stream_paramiko(server, shell, rel, chunk, ok=ok)
-        return
-    if argv is None:
-        return
-    yield from _stream_argv(argv, rel, chunk, ok=ok)
+        return _stream_paramiko(server, shell, rel, chunk, ok=ok)
+    return iter(()) if argv is None else _stream_argv(argv, rel, chunk, ok=ok)
 
 
 def stream_path(server, user, relpath, as_tar=False, limit=None, chunk=262144):
@@ -2681,7 +2853,7 @@ def stream_path(server, user, relpath, as_tar=False, limit=None, chunk=262144):
     """
     ap = _safe_abspath(user, relpath)
     if ap is None:
-        return
+        return iter(())
     # The CANONICAL relative path, recomputed from the resolved absolute one. Two reasons it is not
     # the caller's string: "cfg/../server.cfg" is a legitimate request that _safe_abspath collapses
     # to "cfg/server.cfg", and the helper's validator refuses a ".." component outright — so
@@ -2689,10 +2861,14 @@ def stream_path(server, user, relpath, as_tar=False, limit=None, chunk=262144):
     # aside, it keeps what crosses the boundary in one shape.
     rel = _pp.relpath(ap, f"/home/{user}")
     if rel in (".", "", "/"):
-        return   # the home directory itself: archiving a whole game install is not a download
+        return iter(())   # the home directory itself: archiving a whole game install is not a download
+    return _checked_blocks(_download_blocks(server, user, rel, ap, as_tar, chunk), limit)
 
+
+def _checked_blocks(blocks, limit):
+    """`blocks` for the browser: nothing at all when they are the guard's refusal, and at most `limit` bytes."""
     first, sent = True, 0
-    for block in _download_blocks(server, user, rel, ap, as_tar, chunk):
+    for block in blocks:
         if first:
             first = False
             # The guard prints its sentinel and exits 9. On the shell paths that text IS the body,
@@ -2713,5 +2889,5 @@ _WRITE_REASONS = frozenset({
     "Invalid path", "Invalid filename", "Invalid account or script name",
     _RAWLTS_REFUSED, _RAWLTS_UNCHECKED, UPLOAD_CHECK_FAILED, R14B_NOT_TEXT,
     LGSM_TIMESTAMPS_REFUSED, LGSM_CONFIG_UNREAD, LGSM_CONFIG_TOO_BIG, WRITE_CONSOLE, R31J_CONSOLE_UNREAD, R34B_WRITE_RESERVED,
-    CMPC_DEFAULT_CFG_REFUSED, LOGIN_FILE_REFUSED,
+    CMPC_DEFAULT_CFG_REFUSED, LOGIN_FILE_REFUSED, NOT_EXACT, MIXED_LINE_ENDS,
 })

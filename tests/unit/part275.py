@@ -145,7 +145,7 @@ def _cfg_posts275(bodies):
     _p9_arm(who="part275")
     _p9_patch(_files275, "_read_instance_cfg_lines", lambda *a, **k: list(_CFG_LINES275))
     _p9_patch(_files275, "_write_file_as_user",
-              lambda server, user, path, content, selfname: (writes.append(content.decode()), (True, ""))[1])
+              lambda server, user, path, content, selfname, before="": (writes.append(content.decode()), (True, ""))[1])
     _p9_patch(_sf275, "_write_refused", lambda gs, action: None)
     _p9_patch(_lgp275, "forget", lambda *a: None)
     answers = []

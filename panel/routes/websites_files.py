@@ -109,13 +109,14 @@ def _read_routes(app):
             return refused
         with _files.confined_to(_wf.DOCROOT):
             info = _files.stat_path(site.remote, site.account, rel)
-        if not info:
-            return _w.say(404, "That file is not there, or the host did not answer.")
-        is_dir = info["type"] == "d"
+            if not info:
+                return _w.say(404, "That file is not there, or the host did not answer.")
+            is_dir = info["type"] == "d"
+            # Asked for in here: the download is read after this block, and keeps the folder it was asked in.
+            blocks = _files.stream_path(site.remote, site.account, info["rel"], as_tar=is_dir,
+                                        limit=None if is_dir else info["size"])
         _w.audit(site, "website_files_download", _wf.page_rel(rel) + (" (as .tar.gz)" if is_dir else ""))
-        resp = Response(_files.stream_path(site.remote, site.account, info["rel"], as_tar=is_dir,
-                                           limit=None if is_dir else info["size"]),
-                        mimetype="application/gzip" if is_dir else "application/octet-stream")
+        resp = Response(blocks, mimetype="application/gzip" if is_dir else "application/octet-stream")
         if not is_dir:
             resp.headers["Content-Length"] = str(info["size"])
         resp.headers["Content-Disposition"] = _attachment_header(info["name"] + (".tar.gz" if is_dir else ""))

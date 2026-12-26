@@ -114,12 +114,11 @@ _DEFAULT_CFG = (
 _INSTANCE_CFG = "maxplayers=\"24\"\ndiscordalert=\"on\"\ndiscordwebhook=\"https://discord.example/x\"\n"
 
 
-# The file browser's `find` of a directory in the game user's home: the run of name characters
-# after /home/, then the rest of the path up to the closing quote or the space. Each part can match
-# only one way, so a long path is read once rather than backtracked over. `-H` is optional because
-# browse_dir has passed it since #403 (a symlinked folder is a folder): without it nothing matched,
-# every folder listed empty, and the walk's rename flow found no row to rename.
-_BROWSE_FIND = re.compile(r"find (?:-H )?'?/home/([a-z0-9_]+)([^a-z0-9_' ][^' ]*)?'? -maxdepth 1")
+# The file browser's listing of a directory in the game user's home: the folder is what its guard
+# resolves (`p=$(realpath -m <folder>`), the `find .` runs inside it. The run of name characters after
+# /home/, then the rest of the path up to the closing quote or the space; each part can match only one
+# way, so a long path is read once rather than backtracked over.
+_BROWSE_FIND = re.compile(r"p=\$\(realpath -m [\\'\"]*/home/([a-z0-9_]+)([^a-z0-9_'\\ ][^'\\ ]*)?")
 
 
 def _browse_rel(command):
@@ -405,7 +404,7 @@ def _account_probe(command):
 # the one shell word _core._quote makes of it, not up to a following command: the script after it
 # changes (the console-path guard went in between), and reading up to `; if [` took that guard into
 # the name, so a taken name was "renamed" to "server.cfg;" and the flow saw no error.
-_RN_PARTS = (re.compile(r"cd -P -- (.*?) 2>/dev/null && pwd -P"),
+_RN_PARTS = (re.compile(r"; cd -P -- (.*?) 2>/dev/null \|\| "),
              re.compile(r't="\$d"/(.*?); case "\$t"'),
              re.compile(r'n="\$d"/((?:\'[^\']*\'|"[^"]*"|[^\s;\'"])+);'))
 
@@ -440,7 +439,7 @@ def _create(command):
     except (AttributeError, ValueError, IndexError):
         return None
     rel = folder.split("/", 3)[3] if folder.count("/") >= 3 else ""
-    is_dir = 'mkdir -- "$t"' in inner
+    is_dir = "mkdir -- " in inner
     with _lock:
         entries = _TREE.setdefault(rel, [("f", 10, "readme.txt")])
         if name in [e[2] for e in entries]:
@@ -453,8 +452,8 @@ def _create(command):
 
 # (pattern, answer): answer is text, or a callable taking the command. First match wins.
 _TABLE = [
-    (r'-n -T -- "\$t" "\$n"', _rename),
-    (r'mkdir -- "\$t"|set -o noclobber; : > "\$t"', _create),
+    (r'"\$m" -n -T -- ', _rename),
+    (r"echo __CREATE_DONE__", _create),
     (r"LGSM_ACCT_PROBE_DONE", _account_probe),
     (r"tail -c \+\d+|printf B; tail -\d+|echo \"@\$1 \$2\"", _console),
     (r"stat -c '?%i %s'?", lambda c: "4242 %d" % len(_log_text().encode())),

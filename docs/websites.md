@@ -198,7 +198,8 @@ the Websites page:
   starting the connector and says it did not start when it stopped in that time (Cloudflare refuses a
   wrong token only once the connector has started). Switching to Tunnel closes ports 80 and 443 first, so
   the sites are never reachable straight at the host while the mode says Tunnel, even when the connector
-  fails; a failed apply says the ports were closed (or, with the host's firewall off, that its stored rules were not changed). **Check the web proxy** on the card shows the proxy's
+  fails; a failed apply says the ports were closed (or, with the host's firewall off, that its stored rules were not changed). Switching away from Tunnel stops the connector and removes its unit and token
+  from the host, so it does not come back at a reboot. **Check the web proxy** on the card shows the proxy's
   version and state and, in tunnel mode, the connector's; **Apply again** applies the host's settings again.
 
 In Public and Restricted mode, ports 80 and 443 are opened in the host's firewall when the first site

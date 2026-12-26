@@ -428,14 +428,14 @@ def extract(remote, account, reldir, tar_file):
 
     -> (ok, message). Run under files.confined_to(DOCROOT) by the caller; the folder is checked on
     the host as every write is (it must resolve inside the document root and not be a sign-in path),
-    and tar takes no owners or modes from the archive.
+    and tar takes no owners or modes from the archive. tar unpacks into the folder the shell has entered
+    (files._in_folder_sh), not into a path looked up again.
     """
     ap = _files._safe_abspath(account, reldir)
     if ap is None:
         return False, "Invalid path"
-    inner = ('[ -d "$p" ] && [ ! -L "$p" ] || { echo __NOT_A_FOLDER__; exit 4; }; '
-             'base64 -d | tar -x --no-same-owner --no-same-permissions --no-overwrite-dir -C "$p" -f - '
-             '&& echo __OK__')
+    inner = ('[ -d "$p" ] || { echo __NOT_A_FOLDER__; exit 4; }; ' + _files._in_folder_sh(
+        account, 'base64 -d | tar -x --no-same-owner --no-same-permissions --no-overwrite-dir -f - && echo __OK__'))
     out, _err, rc = _core.shell_as_game_user(remote, account, _files._guarded_write(account, ap, inner),
                                              timeout=600, stdin_text=_b64_of(tar_file))
     text = out or ""

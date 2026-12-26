@@ -3594,7 +3594,7 @@ try:
     # 1015d: a partial copy was left as .paneltmp).
     _r25d_fl_one = _r25d_fl_cmds[0] if _r25d_fl_cmds else ""
     check("file write (large): ...the command removes its staged copy when the decode fails",
-          'base64 -d > "$p".paneltmp || { rm -f "$p".paneltmp; false; }' in _r25d_fl_one,
+          "trap " in _r25d_fl_one and 'rm -f -- "$s"' in _r25d_fl_one and "base64 -d >&9 &&" in _r25d_fl_one,
           repr(_r25d_fl_cmds[:1])[:300])
 
     # ── LinuxGSM config read ───────────────────────────────────────────────────────────────────
@@ -3618,7 +3618,7 @@ try:
 
     # ── LinuxGSM config write: an invalid key never becomes a line ──────────────────────────────
     _written = []
-    _F._write_file_as_user = lambda server, user, ap, data, selfname=None: (_written.append((ap, data)), (True, ""))[1]
+    _F._write_file_as_user = lambda server, user, ap, data, selfname=None, before="": (_written.append((ap, data)), (True, ""))[1]
     _fl_rc(("__NOFILE__", "", 0))
     eq("lgsm config write: a key that is not an identifier is skipped; a fresh instance cfg is "
        "just the valid updates",

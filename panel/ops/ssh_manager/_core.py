@@ -3465,7 +3465,7 @@ def _share(used, total):
 # old one — two schedules. And every line equal to `raw` went, so deleting one of two identical
 # tasks removed both.
 _CRON_DROP_AWK = (
-    'awk \'BEGIN{w=ENVIRON["CRON_DROP"]} '
+    'LC_ALL=C awk \'BEGIN{w=ENVIRON["CRON_DROP"]} '
     '{t=$0; gsub(/^[ \\t]+|[ \\t]+$/,"",t); if (t==w && !d) d=1; else print} '
     'END{exit (d ? 0 : 3)}\' '
 )
@@ -3515,7 +3515,10 @@ def _rewrite_crontab(server, user, grep_args, add_lines, extra_pre="", drop_line
         # The line it names is not there (_CRON_DROP_AWK's exit 3): install nothing, and say so.
         gone = '[ $R -eq 3 ] && exit 3; '
     elif grep_args:
-        filt, filt_ok = f"grep {grep_args} ", 1
+        # -a and the C locale: every byte is text. In a UTF-8 locale grep takes a crontab with one byte
+        # that is not UTF-8 (a Latin-1 comment) for a binary file: it left that line out, said so on
+        # stderr only and exited 0, and the crontab was installed without the operator's line.
+        filt, filt_ok = f"LC_ALL=C grep -a {grep_args} ", 1
     else:
         filt, filt_ok = "cat ", 0
     appends = "".join(f'printf \'%s\\n\' {_quote(ln)} >> "$T" || exit 1; '
