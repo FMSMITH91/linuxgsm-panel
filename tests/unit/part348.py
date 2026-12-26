@@ -6,6 +6,7 @@
 2. Backups (real tar): the oldest kept backup restores and stays; a built Node.js site restores with its links; links
    out of the document root are left out and named, and an archive holding one is refused; a backup without a dump, or
    one that does not unpack whole, never passes current data off as restored.
+3. A stopped site gets its update, limits, PHP version and php.ini and is not started; Start still starts it.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -448,6 +449,53 @@ def _s2_backups(host, su):
     _s2_dumps(host, su)
 
 
+# ── 3. a stopped site stays stopped ─────────────────────────────────────────────────────────────
+_AS_SITE348 = _sw348._as_site
+
+
+def _install348(remote, site, db=None, start_it=True, restart=True, progress=None):
+    """ssh_manager.websites.install, recorded as (start_it, memory, full egress, object cache); it starts the site."""
+    _CALLS348.append(("install", site.id, (bool(start_it), site.mem_mb, bool(site.full_egress), bool(site.object_cache))))
+    waiting = _ANSWER348.get("install")
+    ok, text = waiting.pop(0) if waiting else (True, _sw348.OK_STARTED if start_it else _sw348.OK_INSTALLED)
+    if ok and start_it:
+        _active348(site, True)
+    return ok, text
+
+
+def _s3_stopped(host, su):
+    _p9_patch(_sw348, "install", _install348)
+    _p9_patch(_w348, "current_image", lambda site: "new")
+    off, live = _site348(host, "p348-off", state="stopped"), _site348(host, "p348-live")
+    got = {}
+    for s in (off, live):
+        done = _ua348.update_site(_p9, s, _ua348.ACTOR)
+        _db348.session.expire_all()
+        got[s.name] = (done, s.state, _active348(s), s.image_digest, _calls348(s, "install")[-1][2][0])
+    eq("stopped (the nightly update, updates_auto.update_site): a stopped site gets its new image and stays stopped; a "
+       "running one is restarted (control)", got,
+       {"p348-off": ((True, _sw348.OK_KEPT_STOPPED), "stopped", False, "new", False),
+        "p348-live": ((True, _sw348.OK_STARTED), "running", True, "new", True)})
+    said = [_post348(su.id, "/websites/%d/%s" % (off.id, path), form).get_json() for path, form in (
+        ("settings", {"limits": {"mem_mb": 700}}), ("performance", {"object_cache": True}), ("php", {"version": "8.3"}))]
+    _db348.session.expire_all()
+    eq("stopped (POST /websites/<id>/settings, /performance and /php): a new limit, object cache or PHP version starts "
+       "nothing, and says the site is still stopped",
+       ([(d.get("success"), d.get("message")) for d in said], off.state, _active348(off)),
+       ([(True, _sw348.OK_KEPT_STOPPED)] * 3, "stopped", False))
+    ran = []
+    _p9_patch(_sw348, "_as_site", lambda remote, account, sh, timeout=0, stdin_text=None: (ran.append(sh) or True, ""))
+    kept = _post348(su.id, "/websites/%d/php" % off.id, {"settings": {"memory_limit": "256M"}}).get_json()
+    _post348(su.id, "/websites/%d/php" % live.id, {"settings": {"memory_limit": "256M"}})
+    _p9_patch(_sw348, "_as_site", _AS_SITE348)
+    eq("stopped (POST /websites/<id>/php): a stopped site's php.ini is written without starting it, a running one is "
+       "restarted (control)", (["user try-restart " in sh for sh in ran], ["user restart " in sh for sh in ran],
+                               kept.get("message")), ([True, False], [False, True], _sw348.OK_KEPT_STOPPED))
+    r = _post348(su.id, "/websites/%d/start" % off.id)
+    _db348.session.expire_all()
+    eq("stopped (POST /websites/<id>/start): Start still starts it (control)", (r.status_code, off.state), (200, "running"))
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -482,7 +530,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

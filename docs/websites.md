@@ -768,6 +768,10 @@ can leave the page meanwhile; the History on the Updates page keeps the result. 
 put back on the image it ran before too, and sends no alert (you see it). Saving a site's Settings restarts it only when one of its limits changed; the note and the
 access log alone never do.
 
+A stopped site stays stopped through all of this: an Update (yours or the nightly one), a new limit, a PHP version or
+the object cache writes its new files and image, and it runs with them once you press **Start**. Only **Start**,
+**Restart** and an app's **Save and rebuild** or **Build** start a stopped site.
+
 ## Access logs
 
 Off by default, for visitors' privacy. When an administrator turns them on for a site, visitor

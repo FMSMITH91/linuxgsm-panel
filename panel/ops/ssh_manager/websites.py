@@ -90,6 +90,7 @@ OK_BUILT_STARTED = "The app was built and started."
 BUILD_FAILED = ("The app's install and build command failed, so the running app was left as it was. Check the "
                 "command and the app's files, then try again.")
 OK_INSTALLED = "The website's files and units were written."
+OK_KEPT_STOPPED = "The change is in place. The website is stopped, and stays stopped until you start it."
 OK_ENV_WRITTEN = "The app's variables were written."
 OK_WAITING = ("The app's account and folders are ready, and it waits for its files: upload them on the Files tab, then "
               "press Save and rebuild on the App tab, which installs its packages and starts it.")
@@ -1079,17 +1080,24 @@ def quota_set(remote, site):
 
 
 def _rewrite_and_restart(remote, site, files):
-    sh = (_ws()._ENV + _ws().write_files_sh() + "systemctl --user daemon-reload; systemctl --user restart %s"
-          % _ws().unit_service(_ws().UNIT))
+    """Write `files` and restart the site; one that is stopped only gets the files (try-restart starts nothing)."""
+    verb = "try-restart" if site.state == "stopped" else "restart"
+    sh = (_ws()._ENV + _ws().write_files_sh() + "systemctl --user daemon-reload; systemctl --user %s %s"
+          % (verb, _ws().unit_service(_ws().UNIT)))
     return _as_site(remote, site.account, sh, timeout=180, stdin_text=_ws().bundle(files))
 
 
+def _restarted(site, said):
+    """The sentence of a rewrite that worked: `said`, or that the site is still stopped."""
+    return OK_KEPT_STOPPED if site.state == "stopped" else said
+
+
 def php_apply(remote, site):
-    """Write the site's php.ini and restart its container gracefully."""
+    """Write the site's php.ini and restart its container gracefully (a stopped one stays stopped)."""
     if site.kind not in _ws().KINDS_PHP:
         return False, REFUSED
     ok, out = _rewrite_and_restart(remote, site, _ws().php_files(site))
-    return (True, OK_PHP) if ok else (False, _mark(out))
+    return (True, _restarted(site, OK_PHP)) if ok else (False, _mark(out))
 
 
 def php_effective(remote, site):
@@ -1156,7 +1164,7 @@ def env_apply(remote, site, restart=True):
                            stdin_text=_ws().bundle(files))
         return (True, OK_ENV_WRITTEN) if ok else (False, _mark(out))
     ok, out = _rewrite_and_restart(remote, site, files)
-    return (True, OK_ENV) if ok else (False, _mark(out))
+    return (True, _restarted(site, OK_ENV)) if ok else (False, _mark(out))
 
 
 def _step_values(site, step):

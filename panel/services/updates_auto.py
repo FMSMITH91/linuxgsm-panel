@@ -157,6 +157,7 @@ def update_site(app, site, who, user=None):
     A site another action holds now (a Delete, an install, a restore, an Update from its page) is not updated: the
     History says so and the next window tries again. A site removed meanwhile is left alone.
     """
+    from panel.db.models import db
     from panel.routes import websites as _w
     from panel.services import website_claims as _claims
     with _claims.site_claim(site.id, "update") as other:
@@ -164,7 +165,10 @@ def update_site(app, site, who, user=None):
             said = _claims.busy_sentence(other)
             _site_audit(site, "update_skipped", "%s: not updated, %s" % (who, i18n.tr(said)), True, who, user)
             return False, said
-        if _w.gone(site) or site.state == "removing":
+        if _w.gone(site):
+            return False, _w.S_GONE
+        db.session.refresh(site)       # someone may have stopped it since this pass read it: it must stay stopped
+        if site.state == "removing":
             return False, _w.S_GONE
         return _update_held(site, who, user)
 

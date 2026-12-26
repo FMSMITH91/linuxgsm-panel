@@ -181,8 +181,16 @@ def install_site(site, restart=True, progress=None):
     `restart` False starts only what is not running yet: the site keeps serving (the object cache turned on or off).
     A done install that restarted the site records the image and the files' revision it wrote (note_installed), which
     Update compares; one that left a running site alone does not, as its server still runs the files it started with.
+    A stopped site gets its new files and image and is not started, whatever asked for the install (an Update, the
+    nightly window, a limit, a PHP version): someone stopped it, or the panel did for its disk use. Its next start runs
+    them, so they are recorded too.
     `progress` is told each part of the install as it begins (ssh_manager.websites.install).
     """
+    if site.state == "stopped":
+        ok, said = host_install(site, site_db(site), False)
+        if ok:
+            note_installed(site)
+        return ok, _sw.OK_KEPT_STOPPED if ok and said == _sw.OK_INSTALLED else said
     if progress is not None:
         ok, said = host_install(site, site_db(site), True, restart, progress)
     elif restart:
@@ -645,9 +653,12 @@ def note_run_state(site, ok, said):
     """Record on `site` what an install, update or rebuild that ran it left (committed).
 
     Done: running, or stopped with the reason when it is an app waiting for its files (OK_WAITING). Failed:
-    failed with the reason. A site being made by an app install or being removed keeps its state.
+    failed with the reason. A site being made by an app install or being removed keeps its state, and so does one
+    that was stopped and only got its new files (OK_KEPT_STOPPED).
     """
     if site.state == "removing" or (site.state == "creating" and site.app_recipe):
+        return
+    if ok and said == _sw.OK_KEPT_STOPPED:
         return
     if ok and site.disk_state == "stopped":
         _disk.forget(site)          # it runs again: its disk use is measured at the next pass

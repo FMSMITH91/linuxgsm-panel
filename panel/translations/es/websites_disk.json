@@ -15,5 +15,6 @@
   "A website nears its disk limit, or is stopped for passing it": "Un sitio web se acerca a su límite de disco o se detiene por superarlo",
   "A website is near its disk limit, or was stopped for passing it.": "Un sitio web está cerca de su límite de disco o se detuvo por superarlo.",
   "Backup made. It leaves out what a restore never writes (links that lead outside the website's files or use an absolute path, and pipes): {names}.": "Copia de seguridad hecha. Deja fuera lo que una restauración nunca escribe (enlaces que llevan fuera de los archivos del sitio web o usan una ruta absoluta, y tuberías): {names}.",
-  "Backup restored. It holds no copy of {names}, so that data was left as it is now.": "Copia de seguridad restaurada. No contiene ninguna copia de {names}, así que esos datos se dejaron como están ahora."
+  "Backup restored. It holds no copy of {names}, so that data was left as it is now.": "Copia de seguridad restaurada. No contiene ninguna copia de {names}, así que esos datos se dejaron como están ahora.",
+  "The change is in place. The website is stopped, and stays stopped until you start it.": "El cambio está hecho. El sitio web está detenido y seguirá detenido hasta que lo inicies."
 }

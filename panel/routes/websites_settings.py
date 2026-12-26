@@ -203,6 +203,8 @@ def _cache_install(site):
     namespace (it is started beside it, or stopped and removed by the install), so the site keeps serving.
     """
     ok, said = _w.install_site(site, restart=False)
+    if said == _sw.OK_KEPT_STOPPED:
+        return ok, said
     return ok, (S_CACHE_ON if site.object_cache else S_CACHE_OFF) if ok else said
 
 
