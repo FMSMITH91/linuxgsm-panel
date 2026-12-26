@@ -125,9 +125,12 @@ def _cmpd_entry_from(body, gs):
     wait_empty = _r12c_json_flag(body, "wait_empty", True)
     if wait_empty is None:
         return None, "wait_empty must be true or false."
+    tz, now = clock.valid_timezone(body.get("tz")) or "UTC", time.time()
+    if wipe.next_after(spec, now, tz) is None:
+        return None, "This schedule never runs: no day matches it."
     entry = dict(wipe.identity(gs), kind=kind, preset=preset, at=_json_str(body, "at")[:5],
-                 cron=line, tz=clock.valid_timezone(body.get("tz")) or "UTC", wait_empty=wait_empty,
-                 anchor=time.time(), pending_since=0, backed_up=0, tried=0, wait="")
+                 cron=line, tz=tz, wait_empty=wait_empty,
+                 anchor=now, pending_since=0, backed_up=0, tried=0, wait="")
     return entry, None
 
 

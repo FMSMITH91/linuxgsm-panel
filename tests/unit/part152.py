@@ -347,6 +347,10 @@ try:
         {"enabled": "yes"}, {"enabled": True, "kind": "nuke", "preset": "custom", "cron": "* * * * *"},
         {"enabled": True, "kind": "map", "preset": "custom", "cron": "@reboot"},
         {"enabled": True, "kind": "map", "preset": "first-thursday", "at": "19:00", "wait_empty": "no"})]
+    _never_cmpd, _leap_cmpd = [_A2_cmpd.post(_url_cmpd, json={
+        "enabled": True, "kind": "map", "preset": "custom", "cron": c}) for c in ("0 4 31 2 *", "0 4 29 2 *")]
+    _never_cmpd = _never_cmpd.status_code, (_never_cmpd.get_json() or {}).get("message")
+    _leap_cmpd = _leap_cmpd.status_code, _A2_cmpd.get(_url_cmpd).get_json().get("next")
     _cs_cmpd = _A2_cmpd.post("/api/server/%d/wipe-schedule" % _csid_cmpd,
                              json={"enabled": True, "kind": "map", "preset": "first-thursday", "at": "19:00"})
     _viewer_cmpd = _p9_client(P9_VIEWER).post(_url_cmpd, json={"enabled": False}).status_code
@@ -356,6 +360,10 @@ finally:
     _ws152.put(_rsid_cmpd, None)
     _p9_delete_server(_rsid_cmpd)
     _p9_delete_server(_csid_cmpd)
+check("wipe route: a schedule no day matches (31 February) is refused, saying it never runs; one on 29 February is saved "
+      "and shows its next run, years away or not",
+      _never_cmpd == (400, "This schedule never runs: no day matches it.") and _leap_cmpd[0] == 200
+      and isinstance(_leap_cmpd[1], float), repr((_never_cmpd, _leap_cmpd)))
 check("wipe route: a Rust server's schedule is stored, audited, and read back with its next run",
       _set_cmpd.status_code == 200 and _got_cmpd.get("enabled") and _got_cmpd.get("kind") == "full"
       and _got_cmpd.get("cron") == "0 19 1-7 * 4" and _got_cmpd.get("tz") == "Europe/London"

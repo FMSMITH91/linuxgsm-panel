@@ -31,6 +31,7 @@
   "The server is not running: the panel tries to start it again.": "Le serveur ne tourne pas : le panneau essaie de le redémarrer.",
   "The server was started again.": "Le serveur a été redémarré.",
   "The server was stopped before the reset and is left stopped.": "Le serveur était arrêté avant la réinitialisation et reste arrêté.",
+  "This schedule never runs: no day matches it.": "Cette planification ne s'exécute jamais : aucun jour ne correspond.",
   "Time (your time)": "Heure (votre heure)",
   "Wait until the server is empty (up to 12 hours)": "Attendre que le serveur soit vide (jusqu'à 12 heures)",
   "Waiting:": "En attente :",
