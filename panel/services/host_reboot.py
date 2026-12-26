@@ -40,7 +40,7 @@ import time
 import uuid
 
 from panel.core import i18n, runtime_stats
-from panel.services import reboot_words as _rw
+from panel.services import reboot_words as _rw, stopped_servers as _stopped
 from panel.core.config import _r15a_cfg_int, load_config
 from panel.core.panel_state import (_expected_offline, _full_backup_lock,
                                     _host_reboots, _hr_lock, _install_jobs, _install_lock,
@@ -766,19 +766,18 @@ def reboot_busy(remote_id):
 busy_message = _rw.busy_message
 
 
-
 def panel_host_busy():
     """busy_message() for the panel's own host while it is being rebooted, else None. Never raises.
 
     For the panel-host routes that have no host row in hand (its self-update, its OS update): a
     lookup that fails refuses nothing, as the reboot route's own lookup does.
 
-    Also while a game server is being restored from a backup (routes/game_restore): a restart of the
-    panel ends that run part way, the server stopped and its files partly replaced.
+    Also while a game server is being restored from a backup (routes/game_restore), wiped, reset or updated
+    by the nightly window (services/stopped_servers): a restart ends that run part way, the server stopped.
     """
     from panel.routes import game_restore as _grs
-    if _grs.restore_running():
-        return _grs.RESTART_REFUSED
+    if _grs.restore_running() or _stopped.running():
+        return _grs.RESTART_REFUSED if _grs.restore_running() else _stopped.RESTART_REFUSED
     try:
         local = RemoteServer.query.filter_by(is_local=True).first()
     except Exception:  # noqa: BLE001 - a courtesy check never blocks on an unreadable row

@@ -353,7 +353,7 @@ def _cfg_save294(settings):
         _p9_arm(who="part294")
         _p9_patch(_core294, "shell_as_game_user", shell)
         _p9_patch(_files294, "_write_file_as_user",
-                  lambda server, user, path, content, selfname: (writes.append(content), (True, ""))[1])
+                  lambda server, user, path, content, selfname, before="": (writes.append(content), (True, ""))[1])
         _p9_patch(_sf294, "_write_refused", lambda gs, action: None)
         _p9_patch(_lgp294, "forget", lambda *a: None)
         got = _p9_json(_p9_client(P9_ADMIN).post("/api/server/%d/config" % P9_GS, json={"settings": settings}))

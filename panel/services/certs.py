@@ -27,7 +27,7 @@ OPERATOR_SOURCES = ("own", "letsencrypt")
 
 
 def _maybe_alert_cert_expiring(boot=None):
-    """Alert when the panel's own TLS certificate is within 14 days of expiry, at most once a week.
+    """Alert when the panel's own TLS certificate is close to its expiry (_warn_days), at most once a week.
 
     No-op if the cert file isn't present (e.g. Tailscale Serve / a reverse proxy terminates TLS).
     Best-effort — never raises.
@@ -47,13 +47,24 @@ def _maybe_alert_cert_expiring(boot=None):
         days = (cert.not_valid_after_utc - datetime.now(timezone.utc)).days
         source = _operator_source(cert)
         own = _operator_cert(cert) or bool(source)
-        # The operator's certificate is warned from 30 days (renewing it is their job, and with HSTS an
-        # expired one locks browsers out); the panel's own from 14, since a restart makes a new one.
-        if days <= (30 if own else 14) and (time.time() - _CERT_ALERTED["at"]) > 7 * 86400:
+        if days <= _warn_days(cert, own, source) and (time.time() - _CERT_ALERTED["at"]) > 7 * 86400:
             _CERT_ALERTED["at"] = time.time()
             notifications.notify("cert_expiring", "TLS certificate expiring", _expiry_text(days, own, source))
     except Exception:
         _log.debug("cert-expiry check failed", exc_info=True)
+
+
+def _warn_days(cert, own, source):
+    """How many days before its end `cert` is alerted about.
+
+    The operator's certificate from 30 days (renewing it is their job, and with HSTS an expired one
+    locks browsers out); the panel's own from 14, since a restart makes a new one. A Let's Encrypt one
+    the panel copies by itself only once certbot is late: it renews with a third of the lifetime left
+    and the panel copies daily, so from a quarter (22 days of 90, 11 of 45) something needs a look.
+    """
+    if source == "letsencrypt" and load_config().get("tls_le_autorenew", True) is not False:
+        return (cert.not_valid_after_utc - cert.not_valid_before_utc).days // 4
+    return 30 if own else 14
 
 
 def ssl_dir():
@@ -92,7 +103,7 @@ def _expiry_text(days, own, source=""):
             "new one." % days)
 
 
-# OWASP Transport Layer Security Cheat Sheet: ECDSA P-256 keys, SHA-256 signatures, and certificates
+# OWASP Transport Layer Security Cheat Sheet: ECDSA P-384 keys, SHA-256 signatures, and certificates
 # that do not live for years. 397 days is the longest validity browsers accept for any certificate;
 # a new one is made at start-up once fewer than 30 days remain (the expiry notice warns before that).
 _CERT_DAYS = 397

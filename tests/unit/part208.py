@@ -516,6 +516,24 @@ try:
     _R208["orphans_viewer"] = _V208.get("/api/remote/%d/databases" % P9_HOST).status_code
     _orph208 = (_R208["orphans"].get("databases") or [{"id": -1, "name": ""}])[0]
     _S208.reset()
+    # a website's database on the same host: neither listed there nor deletable
+    with _p9.app_context():
+        _live208 = _GD208(remote_id=P9_HOST, game_server_id=None, website_id=208208, name="web208_live", secret=_ANY208)
+        _db208.session.add(_live208)
+        _db208.session.commit()
+        _live208 = _live208.id
+    _listed208 = _p9_json(_M208.get("/api/remote/%d/databases" % P9_HOST)).get("databases") or []
+    _r208 = _M208.post("/api/remote/%d/databases/%d/delete" % (P9_HOST, _live208), json={"confirm": "web208_live"})
+    _R208["orphan_site"] = ([d["name"] for d in _listed208], _r208.status_code, [c for c in _S208.calls if c[0] == "drop"],
+                            [r.name for r in _rows208(id=_live208)])
+    with _p9.app_context():
+        _GD208.query.filter_by(id=_live208).delete()
+        _db208.session.commit()
+    # one being dumped (or restored) right now is not deleted under it
+    with _dbr.database_claim(_orph208["id"], "dump"):
+        _r208 = _M208.post("/api/remote/%d/databases/%d/delete" % (P9_HOST, _orph208["id"]),
+                           json={"confirm": _orph208["name"]})
+    _R208["orphan_busy"] = (_r208.status_code, _p9_json(_r208).get("message"), [c for c in _S208.calls if c[0] == "drop"])
     _r208 = _M208.post("/api/remote/%d/databases/%d/delete" % (P9_HOST, _orph208["id"]),
                        json={"confirm": _orph208["name"]})
     _R208["orphan_del"] = (_r208.status_code, [c for c in _S208.calls if c[0] == "drop"], _rows208(remote_id=P9_HOST))
@@ -719,6 +737,10 @@ check("removed from the panel only: the database stays, kept with no server, and
 check("host page: a database with no server is deleted through the host's route (account unknown: None)",
       _R208.get("orphan_del", (0, [], [1]))[0] == 200 and [c[1:] for c in _R208["orphan_del"][1]]
       == [(None, "gs%s_kept" % _OTHER208)] and _R208["orphan_del"][2] == [], repr(_R208.get("orphan_del")))
+eq("host page: a database a website uses is not listed as left over, and its delete is refused with nothing dropped",
+   _R208.get("orphan_site"), (["gs%s_kept" % _OTHER208], 404, [], ["web208_live"]))
+eq("host page: a left-over database that is being dumped is not deleted under the dump (409, nothing dropped)",
+   _R208.get("orphan_busy"), (409, _dbr._BUSY_SAID["dump"], []))
 check("remote delete: a deleted host's database rows go with it", _R208.get("forget_remote") == (0, 0),
       repr(_R208.get("forget_remote")))
 

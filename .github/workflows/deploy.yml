@@ -32,6 +32,8 @@ name: Deploy
 #        DEPLOY_ENABLED = true
 #        DEPLOY_HOST    = <the host's MagicDNS name or tailnet IP>
 #        DEPLOY_USER    = ubuntu           # optional, defaults to ubuntu
+#        DEPLOY_HOST_KEY = <the host's known_hosts lines>   # required: the deploy trusts no key on first sight.
+#                         `ssh-keyscan <DEPLOY_HOST>`, each compared with /etc/ssh/ssh_host_*_key.pub on the host
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Started by hand, after signing — not on CI's completion any more. The installer it ships moves a

@@ -4,7 +4,7 @@ Moved out of register_routes() verbatim — see panel/routes/__init__.py for why
 """
 from flask import (flash, jsonify, redirect, render_template, request, url_for)
 from flask_login import (current_user, login_required)
-from panel.core import (clock, terminal)
+from panel.core import (clock, pattern_match, terminal)
 from panel.core.panel_state import (_cron_restart_pending, _install_jobs, _install_lock, r36j_route_job,
                                      r36j_route_jobs)
 from panel.db.models import (_NO_BIRTH, CUSTOM_ARG_DEFAULT_PATTERN, CUSTOM_ARG_PLACEHOLDER,
@@ -28,7 +28,7 @@ from panel.security.auth import (MANAGE_SERVERS, MODERATE_SERVER, READONLY_ACTIO
 from panel.services.monitoring import (_PLAYER_POLL_WORKERS, _end_offline_window as _mon_end_offline_window,
                                        _mark_expected_offline, want_fresh_player_counts)
 from panel.services import console_secrets as _csec, game_updates as _gu, lgsm_players as _lgp
-from panel.services import port_check as _pck
+from panel.services import port_check as _pck, stopped_servers as _stopped
 from panel.routes import _lgsm_update as _lgu
 import concurrent.futures
 import contextlib
@@ -609,6 +609,8 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
     from panel.services import host_reboot as _hr
     if action in ("start", "stop", "restart") and gs.reboot_restore:
         _hr.exclude_row(gs, actor, action, origin=origin)
+    if action == "stop":
+        _stopped.person_acts(gs)    # before the no-op refusal: a server a job left stopped is to stay stopped
     # A power action that is already a no-op is refused — see _noop_power_refusal.
     refusal = _pck_power_refusal(gs, remote, action, actor, port_gate)
     if refusal:
@@ -617,6 +619,7 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
         # What the monitor's alerts need to know: a Stop stays down (never paged), a Restart comes
         # back (paged only if it does not), and a Start ends a Stop's window.
         _mark_expected_offline(gs.id, action)
+        _stopped.person_acts(gs)
     if action in LONG_ACTIONS:
         return _start_long_action(app, gs, remote, action, (actor, origin), on_done)
     if action in ("start", "stop", "restart"):
@@ -646,6 +649,23 @@ def _start_long_action(app, gs, remote, action, who, on_done):
                                action=action)
 
 
+def _bulk_run_one(app, gs, remote, action, actor):
+    """One server's turn of a bulk action, in the worker: run it, or audit and say why it was refused.
+
+    The request has already answered "started" for every server it queued, so a refusal decided here (the host
+    rebooting, a wipe, restore or update running, the server already in that state) was heard by no one. The
+    single-server button shows it; here it goes to the audit log and that server's console. A short action
+    that ran and failed has its own audit row (_run_sync_action) and is not written again.
+    """
+    why = _r40_action_blocked(gs, remote, action)
+    if not why:
+        ok, why = _run_action(app, gs, remote, action, actor)
+        if ok or not (action in LONG_ACTIONS or action in ("start", "stop", "restart")):
+            return
+    log_action(actor, f"{action}_server", target=gs.name, success=False, detail="refused: %s" % why, server=gs)
+    _console_push(app, gs.id, f"[panel] {action}: {why}")
+
+
 def _bg_bulk_action(app, server_id, remote_id, action, actor_id, born=_NO_BIRTH):
     """Run one server's action in the background for the bulk endpoint.
 
@@ -667,7 +687,7 @@ def _bg_bulk_action(app, server_id, remote_id, action, actor_id, born=_NO_BIRTH)
                 remote = db.session.get(RemoteServer, remote_id)
                 actor = db.session.get(User, actor_id)
                 if gs and remote:
-                    _run_action(app, gs, remote, action, actor)
+                    _bulk_run_one(app, gs, remote, action, actor)
         except Exception:
             app.logger.exception("bulk action %s failed for server %s", action, server_id)
 
@@ -1631,6 +1651,10 @@ def _register_moderation(app):
             return jsonify({"success": False, "message": _log_and_generic("moderation failed")}), 500
 
 
+_PATTERN_TOO_SLOW = ("That value took too long to check against this command's pattern, so nothing was run. "
+                     "Ask a superadmin to simplify the pattern.")
+
+
 def _r18a_custom_line(cmd):
     """(the console line custom command `cmd` runs, None), or (None, why) when it is refused.
 
@@ -1648,12 +1672,19 @@ def _r18a_custom_line(cmd):
         # shell-injection half of the guard still held (the default charset has no
         # metacharacters); the AUTHORIZATION half — "this mod may change the map, but only to
         # these three" — did nothing at all. Driven through the real route to confirm it.
+        pattern = cmd.effective_pattern()
         try:
-            pattern = re.compile(cmd.effective_pattern())
+            re.compile(pattern)
         except re.error:
             # A bad STORED pattern must not become a bypass — fall back to the safe default.
-            pattern = re.compile(CUSTOM_ARG_DEFAULT_PATTERN)
-        if not pattern.fullmatch(value):
+            pattern = CUSTOM_ARG_DEFAULT_PATTERN
+        # The default runs in linear time. A pattern somebody wrote may not, and the match never yields, so
+        # it runs where it can be stopped (panel/core/pattern_match.py).
+        matched = (re.fullmatch(pattern, value) is not None if pattern == CUSTOM_ARG_DEFAULT_PATTERN
+                   else pattern_match.fullmatch(pattern, value))
+        if matched is None:
+            return None, i18n.tr(_PATTERN_TOO_SLOW)
+        if not matched:
             return None, (i18n.tr("Invalid value for {label}.", label=cmd.argument_label)
                           if cmd.argument_label else i18n.tr("Invalid value for argument."))
         final = final.replace(CUSTOM_ARG_PLACEHOLDER, value)

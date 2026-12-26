@@ -1,6 +1,6 @@
 {
   "Another server: enter its address": "Otro servidor: introduzca su dirección",
-  "CREATE USER lets this login change or drop any account on the server, so keep it as safe as an administrator's. Its other rights reach only the panel's gs… databases and the user names in mysql.user.": "CREATE USER permite a este inicio de sesión cambiar o eliminar cualquier cuenta del servidor, así que guárdelo con el mismo cuidado que el de un administrador. Sus demás permisos solo alcanzan las bases de datos gs… del panel y los nombres de usuario de mysql.user.",
+  "CREATE USER lets this login change or drop any account on the server, so keep it as safe as an administrator's. Its other rights reach only the panel's gs… (game servers) and ws… (websites) databases and the user names in mysql.user.": "CREATE USER permite a este inicio de sesión cambiar o eliminar cualquier cuenta del servidor, así que guárdelo con el mismo cuidado que el de un administrador. Sus demás permisos solo alcanzan las bases de datos gs… (servidores de juego) y ws… (sitios web) del panel y los nombres de usuario de mysql.user.",
   "Change the database server": "Cambiar el servidor de bases de datos",
   "Checking the database server from this host…": "Comprobando el servidor de bases de datos desde este host…",
   "Choose a database server…": "Elija un servidor de bases de datos…",

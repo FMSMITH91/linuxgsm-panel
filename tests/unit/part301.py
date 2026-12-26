@@ -328,6 +328,7 @@ const ctx = {document: document, MOUNT: '/m', JSON: JSON, Promise: Promise, Numb
   history: {replaceState: function () {}}, setTimeout: function () { return 0; }, clearTimeout: function () {},
   FormData: function () { this.parts = []; this.append = function (k, v) { this.parts.push([k, String(v)]); }; },
   bootstrap: {Modal: {getOrCreateInstance: function () { return {show: function () {}}; }}},
+  stillOn: function (read) { const was = read(); return function () { return read() === was; }; },       // panel.js's
   confirmDialog: function (o) { dialogs.push(o); }, stepUpThen: function (go) { go(); }, toast: function () {},
   t: function (s) { return s; }, tf: function (s, v) { return s.replace(/\{(\w+)\}/g, function (m, k) { return v && k in v ? String(v[k]) : m; }); },
   fetch: function (url, init) { calls.push([init && init.method || 'GET', url, init && typeof init.body === 'string' ? JSON.parse(init.body) : null]);

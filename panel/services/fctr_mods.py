@@ -140,7 +140,7 @@ def mod_list(text):
     """mod-list.json's parsed answer when it is Factorio's shape ({"mods": [{"name", ...}]}), else None."""
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):     # a RecursionError: nested deeper than the parser goes
         return None
     mods = data.get("mods") if isinstance(data, dict) else None
     if not isinstance(mods, list) or not all(isinstance(m, dict) and isinstance(m.get("name"), str) for m in mods):

@@ -254,6 +254,31 @@ try:
     _r = _H290.post("/remotes/%d/edit" % _row290, headers=_XHR290,
                     data={"ssh_port": "2222", "auth_method": "password", "credential": "p290-new-password"})
     _ssrf290["edit_public_port"] = (_r.status_code, _p9_host_row(_row290).port)
+
+    def _row_name290(host, auth="password"):
+        with _p9.app_context():
+            row = _db290.session.get(_Remote290, _row290)
+            row.host, row.auth_method, row.port, row.host_key = host, auth, 22, ""
+            _db290.session.commit()
+        del _tested290[:]
+
+    def _retest290(host, client=None, auth="password"):
+        _row_name290(host, auth)
+        r = (client or _H290).post("/remotes/%d/test" % _row290, headers=_XHR290)
+        return _j290(r).get("message") == _rm290.INTERNAL_TARGET_REFUSAL, list(_tested290)
+
+    _ssrf290["retest"] = {
+        "a name that answers with a public address": _retest290("p290-pub.example"),
+        "a name that answers with a private one now": _retest290("p290-lan.example"),
+        "...asked by a superadmin": _retest290("p290-lan.example", _p9_client(P9_ADMIN)),
+        "...on a host that signs in with the panel's own key": _retest290("p290-lan.example", auth="key"),
+        "a private address a superadmin stored": _retest290("10.1.2.3")}
+    _fp290 = "SHA256:" + "A" * 43
+    _row_name290("p290-own.example")
+    _H290.post("/remotes/%d/edit" % _row290, headers=_XHR290,
+               data={"host": "p290-pub.example", "ssh_port": "22", "auth_method": "password",
+                     "credential": "p290-new-password", "host_key_fingerprint": _fp290})
+    _ssrf290["edit_dials"] = list(_tested290)
     _ssrf290["trips"] = len(_P9_TRIPPED) - _trips290
 finally:
     _p9_restore_all()
@@ -281,6 +306,16 @@ eq("edit remote: a delegated admin may not repoint their host at a private addre
    _ssrf290.get("edit_internal"), (403, _rm290.INTERNAL_TARGET_REFUSAL, "203.0.113.60"))
 check("edit remote (control): a delegated admin may still move their public host's SSH port with a new password",
       _ssrf290.get("edit_public_port", (0, 0))[1] == 2222, repr(_ssrf290.get("edit_public_port")))
+eq("test remote (POST /remotes/<id>/test): a delegated admin's test looks a stored name up again, dials the address it "
+   "checked, and is refused when that is private now; a superadmin's test, a host on the panel's own key and a stored "
+   "address dial what is stored", _ssrf290.get("retest"),
+   {"a name that answers with a public address": (False, ["203.0.113.10"]),
+    "a name that answers with a private one now": (True, []),
+    "...asked by a superadmin": (False, ["p290-lan.example"]),
+    "...on a host that signs in with the panel's own key": (False, ["p290-lan.example"]),
+    "a private address a superadmin stored": (False, ["10.1.2.3"])})
+eq("edit remote: the fingerprint check of a delegated admin's new name dials the address that was checked",
+   _ssrf290.get("edit_dials"), ["203.0.113.10"])
 eq("part290 add remote: nothing reached a real transport", _ssrf290.get("trips"), 0)
 
 

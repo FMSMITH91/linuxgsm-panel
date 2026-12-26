@@ -35,7 +35,7 @@ import threading
 import time
 
 from panel.core import i18n, runtime_stats
-from panel.services import updates as U
+from panel.services import stopped_servers as _stopped, updates as U, website_disk
 
 _log = logging.getLogger("panel.updates.auto")
 
@@ -55,6 +55,7 @@ def loop(app):
     time.sleep(FIRST_DELAY)
     while True:
         t0 = time.time()
+        website_disk.tick(app)      # each website's disk use against its limit, before anything that may take long
         try:
             tick(app)
         except Exception:
@@ -70,12 +71,16 @@ def tick(app, now=None):
         return                # the last pass (or Update everything safe now) is still running
     try:
         with app.app_context():
+            # Between two items too: a night of updates runs for longer than the disk check may wait.
             for site_id in _site_ids():
                 _site_pass(app, site_id, now)
+                website_disk.tick(app)
             for gs_id in _server_ids():
                 _server_pass(app, gs_id, now)
+                website_disk.tick(app)
             for gs_id in _server_ids():
                 _game_pass(app, gs_id, now)
+                website_disk.tick(app)
             from panel.services import game_updates as _gu
             _gu.check_pass(now)
     finally:
@@ -151,6 +156,7 @@ def update_site(app, site, who, user=None):
     A site another action holds now (a Delete, an install, a restore, an Update from its page) is not updated: the
     History says so and the next window tries again. A site removed meanwhile is left alone.
     """
+    from panel.db.models import db
     from panel.routes import websites as _w
     from panel.services import website_claims as _claims
     with _claims.site_claim(site.id, "update") as other:
@@ -158,7 +164,10 @@ def update_site(app, site, who, user=None):
             said = _claims.busy_sentence(other)
             _site_audit(site, "update_skipped", "%s: not updated, %s" % (who, i18n.tr(said)), True, who, user)
             return False, said
-        if _w.gone(site) or site.state == "removing":
+        if _w.gone(site):
+            return False, _w.S_GONE
+        db.session.refresh(site)       # someone may have stopped it since this pass read it: it must stay stopped
+        if site.state == "removing":
             return False, _w.S_GONE
         return _update_held(site, who, user)
 
@@ -360,4 +369,6 @@ def game_busy(gs):
         return "it has players on"
     if players is None and gs.status == "online":
         return "its player count is not known"
+    if _stopped.left(gs) is not None:
+        return "an earlier update or wipe had stopped it and it is not running again yet"
     return _gu.busy_reason(gs)

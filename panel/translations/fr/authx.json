@@ -26,7 +26,6 @@
   "Confirm your password to continue.": "Confirmez votre mot de passe pour continuer.",
   "That request came from another site and was refused.": "Cette requête venait d'un autre site et a été refusée.",
   "Password incorrect.": "Mot de passe incorrect.",
-  "That authenticator code didn't match.": "Ce code d'authentification ne correspond pas.",
   "Two-factor authentication disabled. Every session was signed out, including this one — please sign in again.": "Authentification à deux facteurs désactivée. Toutes les sessions ont été fermées, y compris celle-ci — reconnectez-vous.",
   "Two-factor authentication disabled. Any other sessions were signed out.": "Authentification à deux facteurs désactivée. Les autres sessions ont été fermées.",
   "Two-factor authentication is now enabled. Every session was signed out, including this one — please sign in again.": "L'authentification à deux facteurs est activée. Toutes les sessions ont été fermées, y compris celle-ci — reconnectez-vous.",

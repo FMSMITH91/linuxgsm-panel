@@ -9,8 +9,8 @@ public ports only a superadmin opens (auth.get_host_remote's rule). A superadmin
 
 A customer is a user in a customer group (Group.is_customer): nobody below a superadmin can give such
 a group a permission outside auth.CUSTOMER_PERMS, a host or a game server (auth._grantable_perms,
-routes/groups._apply_group_reach), nor join a group whose sites they cannot reach themselves
-(auth._group_within_reach reads held_pairs), so a customer reaches their own sites and nothing else.
+routes/groups._wanted_group_reach), nor join a group whose sites they cannot reach themselves
+(auth._group_within_reach reads held_grants), so a customer reaches their own sites and nothing else.
 
 site_for is the one access check every /websites route makes. No access and no such site both answer
 404, so a customer cannot learn which ids exist (OWASP Insecure Direct Object Reference Prevention
@@ -24,9 +24,7 @@ from sqlalchemy import or_
 
 from panel.core import i18n
 from panel.core.clock import utcnow
-from panel.core.validation import website_domain
-from panel.db.models import (AuditLog, Group, RemoteServer, Website, WebsiteDomain, db, group_websites,
-                             user_groups)
+from panel.db.models import (AuditLog, Group, RemoteServer, Website, db, group_websites, user_groups)
 from panel.security import auth as _auth
 from panel.security.auth import (CREATE_WEBSITES, CUSTOMER_PERMS, EDIT_WEBSITE_FILES, MANAGE_WEBSITE,
                                  MANAGE_WEBSITES, R17C_MAX_ROW_ID, VIEW_WEBSITES, WEBSITES_PAGE_PERMS)
@@ -34,6 +32,8 @@ from panel.security.auth import (CREATE_WEBSITES, CUSTOMER_PERMS, EDIT_WEBSITE_F
 # The permissions site_for and visible_sites answer for. CREATE_WEBSITES is not one: it is about
 # adding a site, not reaching one (can_create).
 SITE_PERMS = frozenset((VIEW_WEBSITES, EDIT_WEBSITE_FILES, MANAGE_WEBSITE, MANAGE_WEBSITES))
+# grants_of's mark for MANAGE_WEBSITES on a whole host.
+HOST_GRANT = "host:" + MANAGE_WEBSITES
 # Quotas: domains per site, and domain additions per site per hour (certificate authorities limit
 # issuance per registered domain; Let's Encrypt's own limits are well above these).
 MAX_DOMAINS_PER_SITE = 5
@@ -42,10 +42,6 @@ CUSTOMER_GROUP_PREFIX = "customer-"
 
 DOMAIN_CAP_REACHED = "This website already has {n} domains, the most one site may have."
 DOMAIN_RATE_REACHED = "{n} domains were added to this website in the last hour. Try again later."
-DOMAIN_INVALID = ("That is not a domain name a website can use: lowercase letters, digits and hyphens, at least "
-                  "one dot, no IP address, no wildcard and no local name.")
-DOMAIN_TAKEN = "That domain is already used by a website on this panel."
-DOMAIN_PANEL = "That is the panel's own address, which is never served as a website."
 
 
 def _signed_in(user):
@@ -156,10 +152,34 @@ def held_pairs(user):
     return out
 
 
-def group_pairs(group):
-    """The (permission, site id) pairs `group` grants through group_websites."""
-    perms = set(group.get_permissions()) & SITE_PERMS
-    return {(p, w.id) for p in perms for w in group.websites or []}
+def grants_of(perms, websites, hosts, customer):
+    """What a group holding `perms`, `websites` and `hosts` (rows) gives its members on websites.
+
+    (permission, site id) for each site in the group, and (HOST_GRANT, host id) for each host on which it
+    gives MANAGE_WEBSITES: every site there, those added later included, and adding one. Never the panel's
+    own host, where such a grant gives nothing (_off_panel_host), and never for a customer group (_scopes).
+    """
+    out = {(p, w.id) for p in set(perms) & SITE_PERMS for w in websites or []}
+    if MANAGE_WEBSITES in perms and not customer:
+        out.update((HOST_GRANT, r.id) for r in hosts or [] if not (r.is_local or r.auth_method == "local"))
+    return out
+
+
+def group_grants(group):
+    """What `group` gives its members on websites (grants_of)."""
+    return grants_of(group.get_permissions(), group.websites, group.servers, group.is_customer)
+
+
+def held_grants(user):
+    """What `user` holds on websites, in grants_of's terms; None for a superadmin (everything).
+
+    The one answer to "does this user hold that permission on THIS site": editing or adding a group, joining
+    or handing one out, adding a customer and redeeming an invite all compare against it. Two separate sets,
+    the permissions and the sites, answer a different question: a permission held for one site and access to
+    another would pass as that permission on both (OWASP Authorization Cheat Sheet, "Enforce Least Privileges").
+    """
+    pairs = held_pairs(user)
+    return None if pairs is None else pairs | {(HOST_GRANT, h) for h in admin_website_hosts(user)}
 
 
 def reachable_site_ids(user):
@@ -264,22 +284,3 @@ def domain_quota_refusal(site):
     if recent >= DOMAIN_ADDS_PER_HOUR:
         return i18n.tr(DOMAIN_RATE_REACHED, n=DOMAIN_ADDS_PER_HOUR)
     return None
-
-
-def domain_refusal(text, site, panel_names=()):
-    """(domain, None) when `text` may be added to `site`, else (None, the sentence refusing it).
-
-    The domain's shape (validation.website_domain), then the panel's own names (`panel_names`: its
-    configured domain and host name, compared lowercase), then whether any site already has it (the
-    unique constraint is the backstop), then the site's cap and hourly rate (domain_quota_refusal).
-    Whether its DNS points at the host is a separate check that never connects to it.
-    """
-    domain = website_domain(text)
-    if domain is None:
-        return None, i18n.tr(DOMAIN_INVALID)
-    if domain in {str(n).strip().lower().rstrip(".") for n in panel_names if n}:
-        return None, i18n.tr(DOMAIN_PANEL)
-    if WebsiteDomain.query.filter_by(domain=domain).first() is not None:
-        return None, i18n.tr(DOMAIN_TAKEN)
-    quota = domain_quota_refusal(site)
-    return (None, quota) if quota else (domain, None)

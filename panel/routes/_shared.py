@@ -480,6 +480,24 @@ def _start_queue_time(app, sid, gname):
         app.logger.warning("could not save when %s was queued for backup", gname, exc_info=True)
 
 
+def _daily_panel_backup(app, tick):
+    """The ticker's daily panel backup step: `tick` (bk.daily_backup_tick), alerting when it fails.
+
+    One "A backup fails" alert per streak of failures, however many hours it lasts; the next daily
+    backup that works re-arms it. The failure goes on to _backup_ticker_pass, which counts it.
+    """
+    try:
+        taken = tick()
+    except Exception as exc:
+        if bk.daily_failure_is_news():
+            why = str(exc) if isinstance(exc, bk.DailyBackupFailed) else "it stopped on an error; see the panel's log"
+            _alert_backup(app, None, "Panel backup failed", "The panel's own daily backup was not made: %s "
+                          "The panel tries again every hour." % (why.rstrip(".") + "."))
+        raise
+    bk.daily_worked()       # made, or none due (a recent one is there, or daily backups are off)
+    return taken
+
+
 def _backup_ticker_pass(app, steps):
     """One backup-ticker pass: each (label, fn, args) of `steps` run on its own. Returns failures.
 
@@ -1629,14 +1647,34 @@ def lg265_schedule_gained(gs, old, cmds):
     return added
 
 
+def _db_archive_prune_pass(still_in_db):
+    """Every host's kept database copies past their days go (database-archive-prune); one failing stops nothing.
+
+    Every new copy prunes them too; a host where none is made any more kept the last ones for good.
+    A host whose helper is older than the verb refuses it (rc 2) and prunes at its next copy, as before.
+    """
+    for r in RemoteServer.query.all():
+        if not still_in_db(r):
+            continue
+        try:
+            _out, _err, rc = _sm.run_privileged(r, "database-archive-prune", [], timeout=60)
+            if rc != 0:
+                _log.debug("database copies not pruned on %s (rc=%s)", row_label(r, "name"), rc)
+        except Exception:
+            _log.debug("database copies not pruned on %s", row_label(r, "name"), exc_info=True)
+
+
 def lg265_refresh_pass(app, still_in_db):
-    """The daily pass: lg265_refresh_commands for every installed server; one failing stops nothing.
+    """The daily pass's second half: the kept database copies, then every server's command list.
+
+    lg265_refresh_commands runs for every installed server; one failing stops nothing.
 
     The weekly update-lgsm cron moves an account to a release that can offer more commands
     (LinuxGSM v26.5.0 gave QuakeWorld `update`), and the stored list would hide them.
     `still_in_db`: app._still_in_db, which re-reads a row and says whether it is still there.
     """
     with app.app_context():
+        _db_archive_prune_pass(still_in_db)
         for gs in GameServer.query.all():
             if not still_in_db(gs) or gs.remote is None or not gs.installed:
                 continue
@@ -2302,6 +2340,8 @@ _REAUTH_FAILS = {}            # user id -> [time of each failed (or still in-fli
 _REAUTH_LOCK = threading.Lock()
 # A console line refused for a control character (ssh_manager.console_has_control). Both senders.
 CONSOLE_CONTROL_MSG = "A console command can't contain control characters or line breaks."
+# An account change whose session was signed out meanwhile (account_guard.hold_session).
+SESSION_ENDED = "This session was signed out while that was being checked, so nothing was changed. Please sign in again."
 REAUTH_BLOCKED_MSG = ("Too many wrong passwords or codes for this account. Wait a few minutes and "
                       "try again.")
 

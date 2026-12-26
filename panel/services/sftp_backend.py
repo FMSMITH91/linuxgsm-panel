@@ -16,6 +16,11 @@ So the operating system decides what the account may read or write, and a symlin
 home reaches only what the account could reach anyway. sftp-server is started with `-P
 symlink,hardlink`, so it makes no link even if asked.
 
+A website's account could reach more than its site may: the site's code is confined to its container, but the
+account owns the units and the proxy script the host runs. For a website sftp-server is therefore started held
+to the document root by the kernel (`hold`, panel/ops/folder_hold.py), so a folder the site swaps for a link
+between the service's check and sftp-server's open leads nowhere.
+
 Requests are pipelined: a write is sent without waiting for its answer (at most WRITE_WINDOW in
 flight, the first failure reported on the next write or the close), and a sequential read keeps
 READ_AHEAD requests in flight. Nothing holds a whole file: at most the read-ahead window per open
@@ -24,6 +29,7 @@ file. This module is plain threads and blocking I/O; it runs only in the service
 import logging
 import os
 import select
+import stat
 import struct
 import subprocess  # nosec B404 - argv lists only, built here from validated parts
 import threading
@@ -31,6 +37,8 @@ import time
 from collections import deque
 
 from paramiko.message import Message
+
+from panel.ops import folder_hold
 
 _log = logging.getLogger("panel.sftp")
 
@@ -64,6 +72,10 @@ class BackendError(Exception):
         """A failure with SFTP status `code` and sftp-server's own `message`."""
         super().__init__(message or "status %d" % code)
         self.code = code
+
+
+class NotHeld(Exception):
+    """The host's kernel cannot hold sftp-server to a website's folder (folder_hold.NOT_HELD), so it was not started."""
 
 
 class _Reply:
@@ -154,7 +166,10 @@ class Backend:
         return bytes(buf)
 
     def _read_packet(self, recv=None):
-        size = struct.unpack(">I", self._read_exact(4, recv))[0]
+        head = self._read_exact(4, recv)
+        if head == folder_hold.NOT_HELD.encode("ascii")[:4]:
+            raise NotHeld()
+        size = struct.unpack(">I", head)[0]
         if size < 1 or size > MAX_PACKET:
             raise EOFError("sftp-server sent a packet of %d bytes" % size)
         body = self._read_exact(size, recv)
@@ -340,6 +355,17 @@ class Backend:
         """Set `attrs` on an open handle."""
         self.call(FSETSTAT, lambda m: (m.add_string(handle), pack_attrs(m, attrs)))
 
+    def setstat_open(self, path, attrs):
+        """Set the attributes of a file or folder through an open handle: the open is held to `hold`, a chmod by path is not."""
+        mode = self.stat(path).get("mode", 0)
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            raise BackendError(PERMISSION_DENIED, "Only a file's or a folder's permissions and times can be changed.")
+        handle = self.open(path, P_READ | P_WRITE if "size" in attrs else P_READ)
+        try:
+            self.fsetstat(handle, attrs)
+        finally:
+            self.close_handle(handle)
+
     def fstat(self, handle):
         """The attributes of an open handle."""
         _k, msg = self.call(FSTAT, lambda m: m.add_string(handle))
@@ -489,27 +515,33 @@ def local_sftp_server():
     return None
 
 
-def local_argv(user, me):
-    """The argv that runs this host's sftp-server as `user` (sudo -u, unless `user` is `me`), or None."""
+def local_argv(user, me, hold=""):
+    """The argv that runs this host's sftp-server as `user` (sudo -u, unless `user` is `me`), or None.
+
+    `hold`: the folder it is held to (a website's document root), "" for a game account's whole home.
+    """
     from panel.ops.ssh_manager import _core, cron
     path = local_sftp_server()
     if path is None or not _core.game_idents_ok(user):
         return None
+    argv = [path, *SFTP_SERVER_ARGS]
+    if hold:
+        argv = folder_hold.held_argv(hold, argv)
     if user == me:
-        return [path, *SFTP_SERVER_ARGS]
+        return argv
     # The one `sudo -u` argv builder the file browser's downloads use too (cron._as_user_argv): the
     # panel's sudoers grant lets it become a game account, and only that.
-    return cron._as_user_argv(user, path, *SFTP_SERVER_ARGS)
+    return cron._as_user_argv(user, *argv)
 
 
-def remote_shell(user):
-    """The shell command a remote host runs to start its sftp-server as `user` (game_user_cmd's form)."""
+def remote_shell(user, hold=""):
+    """The shell command a remote host runs to start its sftp-server as `user` (game_user_cmd's form; `hold`: local_argv's)."""
     from panel.ops.ssh_manager import _core
     tries = " ".join(SFTP_SERVER_PATHS)
     args = " ".join(SFTP_SERVER_ARGS)
     inner = ('for p in %s; do if [ -x "$p" ]; then exec "$p" %s; fi; done; '
              'echo "no sftp-server on this host" >&2; exit 127' % (tries, args))
-    return _core.game_user_cmd(user, inner)
+    return _core.game_user_cmd(user, folder_hold.held_sh(hold, inner) if hold else inner)
 
 
 def from_process(argv, name):

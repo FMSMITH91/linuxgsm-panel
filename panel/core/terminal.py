@@ -68,10 +68,14 @@ def apply_carriage_returns(line):
     """
     if not line or "\r" not in line:
         return line
-    buf = ""
-    for seg in line.split("\r"):
-        buf = seg + buf[len(seg):]
-    return buf
+    # Read from the last segment back: each one adds only what the later ones did not cover, so a line of
+    # many `\r` takes time that grows with the line, not with its square.
+    out, covered = [], 0
+    for seg in reversed(line.split("\r")):
+        if len(seg) > covered:
+            out.append(seg[covered:])
+            covered = len(seg)
+    return "".join(out)
 
 
 def apply_backspaces(line):

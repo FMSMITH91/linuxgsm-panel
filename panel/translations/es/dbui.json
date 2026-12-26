@@ -7,12 +7,10 @@
   "Database name": "Nombre de la base de datos",
   "Databases": "Bases de datos",
   "Databases need a database server on this host.": "Las bases de datos necesitan un servidor de bases de datos en este host.",
-  "Databases with no game server": "Bases de datos sin servidor de juego",
   "Each backup of this server also saves its databases into its files (panel-db-dumps), so restoring the backup brings them back with Restore from dump. Changes made while the backup stops and archives the server are not in it.": "Cada copia de seguridad de este servidor también guarda sus bases de datos en sus archivos (panel-db-dumps), así que al restaurar la copia se recuperan con Restaurar desde el volcado. Los cambios hechos mientras la copia detiene y archiva el servidor no están en ella.",
   "Installs MariaDB from Ubuntu, listening on this machine only. It is kept up to date by OS updates.": "Instala MariaDB desde Ubuntu, escuchando solo en esta máquina. Se mantiene al día con las actualizaciones del sistema.",
   "Loading databases…": "Cargando bases de datos…",
   "Set up databases on this host": "Configurar bases de datos en este host",
-  "These databases belonged to game servers that were removed from the panel. Delete one you no longer need: a copy is kept on the host for 30 days.": "Estas bases de datos pertenecían a servidores de juego que se quitaron del panel. Elimina las que ya no necesites: se guarda una copia en el host durante 30 días.",
   "A database server is already running here, but the panel can't sign in to it yet. A super admin can add its admin login.": "Ya hay un servidor de bases de datos funcionando aquí, pero el panel aún no puede iniciar sesión en él. Un superadministrador puede añadir su inicio de sesión de administrador.",
   "Adding the database…": "Añadiendo la base de datos…",
   "Anything using the old password stops connecting until you update its config.": "Todo lo que use la contraseña anterior dejará de conectarse hasta que actualices su configuración.",
@@ -82,5 +80,7 @@
   "The database server refused the panel's stored admin login.": "El servidor de bases de datos rechazó el inicio de sesión de administrador guardado del panel.",
   "A super admin can replace or clear it on this tab.": "Un superadministrador puede reemplazarlo o borrarlo en esta pestaña.",
   "Change the admin login": "Cambiar el inicio de sesión de administrador",
-  "Not every database is in this backup: {why}": "No todas las bases de datos están en esta copia de seguridad: {why}"
+  "Not every database is in this backup: {why}": "No todas las bases de datos están en esta copia de seguridad: {why}",
+  "Databases with no game server or website": "Bases de datos sin servidor de juego ni sitio web",
+  "These databases belonged to game servers or websites that were removed from the panel. Delete one you no longer need: a copy is kept on the host for 30 days.": "Estas bases de datos pertenecían a servidores de juego o sitios web que se quitaron del panel. Elimina las que ya no necesites: se conserva una copia en el host durante 30 días."
 }
