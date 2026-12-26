@@ -67,6 +67,14 @@ bash ~/linuxgsm-panel/panel/install/uninstall.sh       # per-user install
 
 On a root install, run the root-owned copy above, not the one in the panel's checkout. The uninstaller removes the service, the panel's own firewall rule and Tailscale Serve routes, the panel files and `data/` (accounts, config and keys) and, on a root install, everything the installer put outside the panel directory (the sudoers entry, the helper directory with gamedig, its links and weekly cron, the recovery command, the sysctl tuning and the `lgsmpanel` user). It leaves NodeSource's apt repository and automatic security updates in place, and names them.
 
+**Websites the panel hosts on this machine are not deleted, but they stop working.** Their web server runs the panel's helper each time it starts, so without the panel every site goes down at the next restart or reboot. The uninstaller says so before it asks for the confirmation. Back up what you want to keep and delete the websites on the panel's **Websites** page first: that removes each site's account, files and containers. If you uninstall with websites still there, these stay, and the uninstaller lists the ones it finds:
+
+- **one account per website** (`ws1`, `ws2`, …): the site's files and containers are in its home. The Cloudflare tunnel, if you used it, is the account `lgsmtunnel`. The sites' databases stay in the host's database server.
+- **the web server**: `lgsm-web-proxy.service`, `lgsm-web-proxy-rebind.service` and its timer, `lgsm-web-egress-guard.service`, `/etc/systemd/journald@lgsm-web-proxy.conf`, and the folders `/etc/lgsm-web-proxy` (settings and certificates), `/usr/local/lib/lgsm-web-proxy`, `/var/lib/lgsm-web-proxy`, `/var/log/lgsm-web-proxy` and `/var/lib/linuxgsm-panel-websites`. Its own account is `lgsmweb`.
+- **the website bans** in fail2ban: `/etc/fail2ban/jail.d/lgsm-web.conf`, `/etc/fail2ban/action.d/lgsm-web-deny.conf` and the two `/etc/fail2ban/filter.d/lgsm-web-*.conf`.
+
+To remove them, stop the units (`sudo systemctl disable --now lgsm-web-proxy-rebind.timer lgsm-web-proxy.service`), then for each website account run `sudo loginctl disable-linger <account>`, `sudo loginctl terminate-user <account>` and `sudo userdel -r <account>`, which deletes the site. Last, `sudo systemctl disable --now lgsm-web-egress-guard.service` (it limits what the sites may reach, so it goes after them), delete the files above, and run `sudo systemctl daemon-reload` and `sudo systemctl reload fail2ban`.
+
 **Your game servers are left completely alone** — their users, files, LinuxGSM installs, autostart crontabs and game-port firewall rules are never touched.
 
 ### Removing a host

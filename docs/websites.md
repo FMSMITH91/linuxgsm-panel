@@ -12,6 +12,10 @@ application firewall. Without mail, an app's "forgot password" email cannot be s
 resets the password from the app's own admin page instead, and a WordPress administrator's password can be reset
 from the site's Overview (see [Forgot the admin password](#forgot-the-admin-password)).
 
+The sites need the panel. Uninstalling it leaves their accounts and files on the host, but the web proxy cannot
+start again without the panel's helper, so back up and delete the websites first
+([Uninstall](install.md#uninstall)).
+
 ## Adding a website
 
 Press **Add a website** (top right; it is always there for anyone who may add one). Pick a kind, give

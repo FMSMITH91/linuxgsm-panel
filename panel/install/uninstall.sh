@@ -27,6 +27,9 @@ export LC_ALL=C.UTF-8 LANG=C.UTF-8 LANGUAGE=
 # LinuxGSM installs, and @reboot autostart crontabs are never touched, so every game
 # server keeps running exactly as before once the panel is gone.
 #
+# WEBSITES the panel hosts here are not deleted either, but they do stop: their web server runs the
+# helper this removes each time it starts. The script says so before it asks, and names what stays.
+#
 #   Root / system install:   sudo bash /usr/local/lib/linuxgsm-panel/uninstall.sh   (the root-owned copy)
 #   Per-user install:              bash uninstall.sh
 #   Skip the confirmation:    ... uninstall.sh --yes
@@ -123,6 +126,46 @@ if [[ "${MODE}" = "system" ]]; then echo "    User    : ${PANEL_USER} (dedicated
 echo ""
 warn "This removes the panel, its service, and its data (accounts / config / keys)."
 warn "Your GAME SERVERS are NOT touched — their users, files, and autostart stay put."
+
+# ── Websites this panel hosts here ──
+# The helper makes one account per site (ws<number>, marked by a file of the account's name) and one web
+# server for them all. That unit's ExecStartPre= runs the helper in the directory removed below, as do its
+# address timer and fail2ban's website bans, so every site goes down at the web server's next start: a
+# reboot, a crash, a new address. WEB_ROOT is empty but in a test, which points it at a fixture.
+WEB_ROOT="${PANEL_UNINSTALL_WEB_ROOT:-}"
+_WEB_MARKS="${WEB_ROOT}/var/lib/linuxgsm-panel-websites"
+_web_sites() {   # the website accounts still on this host, one per line
+    local _w _n
+    for _w in "${_WEB_MARKS}"/ws[1-9]*; do
+        _n="${_w##*/}"
+        if [[ -e "${_w}" ]] && [[ "${_n}" =~ ^ws[1-9][0-9]{0,8}$ ]] && id "${_n}" >/dev/null 2>&1; then echo "${_n}"; fi
+    done
+    # The marks are root's to read. A per-user uninstall goes by the accounts' names instead.
+    if [[ -d "${_WEB_MARKS}" ]] && [[ ! -r "${_WEB_MARKS}" ]]; then
+        getent passwd 2>/dev/null | cut -d: -f1 | grep -xE 'ws[1-9][0-9]{0,8}' || true
+    fi
+    return 0
+}
+_web_parts() {   # what the panel put on this host for websites and this script leaves, one path per line
+    local _w
+    for _w in /etc/systemd/system/lgsm-web-proxy.service /etc/systemd/system/lgsm-web-proxy-rebind.service \
+              /etc/systemd/system/lgsm-web-proxy-rebind.timer /etc/systemd/system/lgsm-web-egress-guard.service \
+              /etc/systemd/journald@lgsm-web-proxy.conf /etc/fail2ban/jail.d/lgsm-web.conf \
+              /etc/fail2ban/action.d/lgsm-web-deny.conf /etc/fail2ban/filter.d/lgsm-web-login.conf \
+              /etc/fail2ban/filter.d/lgsm-web-scan.conf /etc/lgsm-web-proxy /usr/local/lib/lgsm-web-proxy \
+              /var/lib/lgsm-web-proxy /var/log/lgsm-web-proxy /var/lib/linuxgsm-panel-websites; do
+        if [[ -e "${WEB_ROOT}${_w}" ]]; then echo "${WEB_ROOT}${_w}"; fi
+    done
+}
+_WEB_SITES="$(_web_sites | tr '\n' ' ')"
+_WEB_SITES="${_WEB_SITES% }"
+if [[ -n "${_WEB_SITES}" ]] || [[ -e "${WEB_ROOT}/etc/systemd/system/lgsm-web-proxy.service" ]]; then
+    echo ""
+    warn "This host also serves WEBSITES the panel set up${_WEB_SITES:+ (accounts: ${_WEB_SITES})}."
+    warn "  They are not deleted, but they STOP WORKING without the panel: their web server needs the"
+    warn "  panel's helper each time it starts, so every site goes down at its next restart or a reboot."
+    warn "  Back up and delete them on the panel's Websites page first. What stays is listed at the end."
+fi
 echo ""
 
 # ── Confirm (this is destructive) ──
@@ -806,6 +849,24 @@ _note_left_in_place() {   # <nodesource.sources> <nodesource.gpg> <nodejs pin> <
 }
 _note_left_in_place /etc/apt/sources.list.d/nodesource.sources /usr/share/keyrings/nodesource.gpg \
     /etc/apt/preferences.d/nodejs /etc/apt/apt.conf.d/20auto-upgrades
+# The websites' accounts (each site's files and containers in its home) and their shared pieces: people's
+# sites, so never deleted here, and named so nobody has to find them.
+_note_websites_left() {
+    local _w _parts
+    _parts="$(_web_parts)"
+    [[ -n "${_WEB_SITES}${_parts}" ]] || return 0
+    warn "Left in place: the websites the panel hosted here, which no longer have a panel to run them."
+    for _w in ${_WEB_SITES}; do
+        warn "    account ${_w}: its home holds the site's files and containers"
+    done
+    while IFS= read -r _w; do
+        if [[ -n "${_w}" ]]; then warn "    ${_w}"; fi
+    done <<< "${_parts}"
+    warn "  Stop the web server for good with:"
+    warn "    sudo systemctl disable --now lgsm-web-proxy-rebind.timer lgsm-web-proxy.service"
+    warn "  How to remove the rest: docs/install.md of the panel's repository, Uninstall."
+}
+_note_websites_left
 
 echo ""
 ok "LinuxGSM Panel has been uninstalled."

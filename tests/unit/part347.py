@@ -6,6 +6,7 @@
    clones. Controls: a person's first install, an install over a kept data/, a failed one that can be retried.
 2. install.sh's rollback after a failed health check: the service stops before anything is removed, a -wal or -shm
    that is not the snapshot's goes, a failing chown or a stop half-way does not leave the panel down.
+3. uninstall.sh on a machine that hosts websites: it says they stop working before it asks, and names what it leaves.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -332,3 +333,70 @@ check("install.sh rollback: a chown that fails is a warning, and the service is 
 _r347 = _rollback347("rb-term", late="kill -TERM $$; kill -HUP $$")
 check("install.sh rollback: a stop or a dropped session half-way does not leave the panel down",
       _r347[2][-1:] == ["HEALTH"] and _text347(_r347[3], "app.py") == "OLD", repr(_r347))
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 3. uninstall.sh: the websites the panel hosts on this machine
+# ════════════════════════════════════════════════════════════════════════════════════════════
+_UNI347 = _read347("panel", "install", "uninstall.sh")
+_WEB_UNIT347 = "etc/systemd/system/lgsm-web-proxy.service"
+
+
+def _webroot347(tag, *files):
+    root = os.path.join(_dir347(tag), "root")
+    os.makedirs(root)
+    for f in files:
+        _put347(os.path.join(root, f), "")
+    return root
+
+
+def _ask_uninstall347(root):
+    """The whole uninstaller, as a per-user one, up to its confirmation (there is no terminal to answer it)."""
+    home = os.path.join(os.path.dirname(root), "home")
+    _put347(os.path.join(home, "linuxgsm-panel", "app.py"), "")
+    rc, out = _bash347('id() { case "$*" in -u) echo 4242;; -un) echo p347;; ws12) return 0;; *) return 1;; esac; }\n'
+                       'systemctl() { echo "SYSTEMCTL $*"; }\nsudo() { echo "SUDO $*"; }\nexport -f id systemctl sudo\n'
+                       "bash %s\n" % os.path.join(_root, "panel", "install", "uninstall.sh"), home,
+                       {"HOME": home, "PANEL_UNINSTALL_WEB_ROOT": root})
+    return rc, out, os.path.exists(os.path.join(home, "linuxgsm-panel", "app.py"))
+
+
+_u347 = _ask_uninstall347(_webroot347("w-sites", _WEB_UNIT347, "var/lib/linuxgsm-panel-websites/ws12",
+                                      "var/lib/linuxgsm-panel-websites/ws7", "var/lib/linuxgsm-panel-websites/lgsmtunnel"))
+_ask347 = _u347[1].find("Refusing to uninstall without confirmation")
+check("uninstall.sh: on a host with websites it says, before it asks, that they stop working, and names their accounts",
+      0 <= _u347[1].find("WEBSITES the panel set up (accounts: ws12)") < _u347[1].find("STOP WORKING") < _ask347
+      and _u347[0] == 1 and _u347[2], repr(_u347))
+_u347 = _ask_uninstall347(_webroot347("w-none"))
+check("uninstall.sh: ...and says nothing of websites on a host without any (control)",
+      "Refusing to uninstall without confirmation" in _u347[1] and "WEBSITE" not in _u347[1], repr(_u347))
+
+
+def _web_left347(root, sites=""):
+    """What the end of the uninstall says is left of the websites."""
+    return _bash347(_SAY347 + "WEB_ROOT=%s\n_WEB_SITES='%s'\n" % (root, sites) + _fn347(_UNI347, "_web_parts")
+                    + _cut347(_UNI347, "\n_note_websites_left() {", '\necho ""\nok "LinuxGSM Panel has been uninstalled."'),
+                    root)[1]
+
+
+_wr347 = _webroot347("w-left", _WEB_UNIT347, "etc/systemd/system/lgsm-web-proxy-rebind.timer",
+                     "etc/fail2ban/jail.d/lgsm-web.conf", "etc/lgsm-web-proxy/Caddyfile")
+_wl347 = _web_left347(_wr347, "ws7 ws12")
+check("uninstall.sh: the end names each website account and each piece of the web server it leaves on the host",
+      all(x in _wl347 for x in ("account ws7", "account ws12", "/etc/lgsm-web-proxy\n", "lgsm-web-proxy.service",
+                                "lgsm-web-proxy-rebind.timer", "jail.d/lgsm-web.conf"))
+      and "egress-guard" not in _wl347 and os.path.exists(os.path.join(_wr347, "etc/lgsm-web-proxy/Caddyfile")),
+      repr(_wl347))
+check("uninstall.sh: ...and nothing where no website was ever hosted (control)",
+      _web_left347(_webroot347("w-left-none")) == "", "")
+_HELPER347 = _read347("tools", "panel-helper")
+_WEB_PATHS347 = [ln.split(" = ", 1)[1].strip('"') for ln in _HELPER347.splitlines()
+                 if ln.startswith(("WEB_MARK_DIR = ", "WEB_PROXY_DIR = ", "WEB_PROXY_ETC = ", "WEB_PROXY_STATE = ",
+                                   "WEB_JOURNAL_CONF = ", "WEB_GUARD_JAIL_FILE = ", "WEB_GUARD_ACTION_FILE = ",
+                                   "WEB_LOG_DIR = "))]
+_WEB_UNITS347 = [ln.split(" = ", 1)[1].strip('"') for ln in _HELPER347.splitlines()
+                 if ln.startswith(("WEB_PROXY_UNIT = ", "WEB_GUARD_UNIT = ", "WEB_REBIND_UNIT = ", "WEB_REBIND_TIMER = "))]
+_MISSING347 = [p for p in _WEB_PATHS347 + _WEB_UNITS347
+               for doc in (_fn347(_UNI347, "_web_parts"), _read347("docs", "install.md")) if p not in doc]
+check("uninstall.sh and docs/install.md name every folder, file and unit the helper makes for the websites",
+      len(_WEB_PATHS347) == 8 and len(_WEB_UNITS347) == 4 and not _MISSING347, repr((_WEB_PATHS347, _MISSING347)))
