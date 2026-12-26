@@ -2132,12 +2132,17 @@ try:
 
     def _bs_wire(verbs=None, cmds=None):
         v = {"dpkg-lock-held": ("", "", 1), "apt-full-upgrade": ("l1\nl2\nUpgrade done", "", 0),
-             "sshd-effective-config": (_SSHD_T_OK, "", 0), "gamedig-install": ("gamedig ok", "", 0)}
+             # A stock host until the hardening is written: a value already in place is not written again.
+             "sshd-effective-config": lambda _a: (_SSHD_T_OK if w.verbs_called("sshd-set-directive")
+                                                  else "port 22\nport 2222\npermitrootlogin yes\n"
+                                                       "passwordauthentication yes\n", "", 0),
+             "gamedig-install": ("gamedig ok", "", 0)}
         v.update(verbs or {})
         c = list(cmds or []) + [("node -v", ("v22.1.0", "", 0)), ("command -v npm", ("/usr/bin/npm", "", 0)),
                                 ("swapon", ("0", "", 0)), ("echo 'EXISTS'", ("NOTEXISTS", "", 0)),
                                 ("reboot-required", ("NO", "", 0)), ("pgrep -x 'tmux: server", ("NO", "", 0))]
-        return _wire(verbs=v, cmds=c)
+        w = _wire(verbs=v, cmds=c)
+        return w
 
     def _bs_idx(w, verb, args=None):
         for i, c in enumerate(w.calls):
