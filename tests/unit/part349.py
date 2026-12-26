@@ -570,8 +570,17 @@ def _op349(name, race):
 
 
 def _files349():
-    """{operation: result} undisturbed, with the folder swapped, and swapped with no hold (the folder check alone)."""
+    """{operation: result} undisturbed, with the folder swapped, and swapped with one or both protections out.
+
+    Third: no hold (the folder check alone). Fourth: no folder check (the kernel's hold alone). Last: neither.
+    """
     out = [{name: _op349(name, race) for name in _OPS349} for race in (False, True)]
+    _p9_patch(_fi349, "_held", lambda _user, sh: sh)
+    out.append({name: _op349(name, True) for name in _OPS349})
+    _p9_restore_all()
+    _p9_patch(_fi349, "_inside_sh", lambda _user: ": ; ")
+    _p9_patch(_fi349, "_confine_guard", lambda _user, _var: "")
+    out.append({name: _op349(name, True) for name in _OPS349})
     _p9_patch(_fi349, "_held", lambda _user, sh: sh)
     out.append({name: _op349(name, True) for name in _OPS349})
     return out
@@ -617,7 +626,7 @@ def _sftp349():
 
 
 try:
-    _plain349, _raced349, _unheld349 = _files349()
+    _plain349, _raced349, _unheld349, _unchecked349, _bare349 = _files349()
     _p9_restore_all()
     eq("website files: upload, save, new folder, rename, delete and unpack work in the website's folder, and a read there "
        "gives the website's file", {k: v[0] for k, v in _plain349.items()}, {k: k != "read" for k in _OPS349})
@@ -625,6 +634,12 @@ try:
        "operation reaches the account's own folder)", _raced349, {k: (False, True) for k in _OPS349})
     eq("website files: ...and the check of the folder a command has entered refuses that swap without the kernel's hold",
        _unheld349, {k: (False, True) for k in _OPS349})
+    eq("website files: ...and with that check out, the kernel's hold alone keeps every operation in the folder",
+       _unchecked349, {k: (False, True) for k in _OPS349})
+    # A new folder and a rename still refuse there: each has a check of its own for a path through a linked folder.
+    eq("website files: with neither, the operations reach the account's own folder (control)",
+       {k: v[0] if k == "read" else not v[1] for k, v in _bare349.items()},
+       {k: k not in ("new folder", "rename") for k in _OPS349})
     eq("website files: the kernel's hold alone keeps a command that checks nothing from writing through a link, and lets "
        "it write in the folder; without it the write lands outside (control)",
        [_through349(True), _through349(False)], [(True, False), (True, True)])
