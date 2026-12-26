@@ -35,11 +35,12 @@ function _hch_drawHost(h){
 
 window.loadHostHistory = function(){
   if (!document.getElementById('hh-card')) return;
+  var still = window.stillOn(function(){ return _hch_range; });   // another range picked meanwhile
   fetch(MOUNT + '/api/remote/' + REMOTE_ID + '/history?range=' + encodeURIComponent(_hch_range))
     .then(function(r){ return r.json(); })
     .then(function(d){
       // An error reply is not "No history yet": what is on screen stays, as after a failed request.
-      if (!d || d.error) return;
+      if (!still() || !d || d.error) return;
       var h = d.host || [];
       _hch_showEmpty(!h.length);
       if (!h.length) _histOlder('hh', d.older);
