@@ -38,10 +38,12 @@ from panel.core import config as _cfg348
 from panel.db.models import AuditLog as _Audit348, Group as _Group348, RemoteServer as _Remote348, User as _User348
 from panel.db.models import Website as _Site348, db as _db348
 from panel.ops.ssh_manager import _core as _core348
+from panel.ops.ssh_manager import firewall as _fw348
 from panel.ops.ssh_manager import websites as _sw348
 from panel.routes import _shared as _shared348
 from panel.routes import websites as _w348
 from panel.routes import websites_backups as _wbk348
+from panel.security import account_guard as _guard348
 from panel.services import notifications as _notif348
 from panel.services import sftp_backend as _bk348, sftp_broker as _br348
 from panel.services import sftp_files as _sf348, sftp_server as _ss348
@@ -149,13 +151,19 @@ def _fill348(path, kib):
         fh.write(os.urandom(kib * 1024))
 
 
-def _post348(uid, path, data=None):
+def _asked348():
+    """Forget who asked last and what they may reach, which a new request looks up."""
     _g348.pop("_login_user", None)
+    _g348.pop("_websites_access_cache", None)
+
+
+def _post348(uid, path, data=None):
+    _asked348()
     return _p9_client(uid).post(path, json=data or {})
 
 
 def _get348(uid, path):
-    _g348.pop("_login_user", None)
+    _asked348()
     return _p9_client(uid).get(path).get_json() or {}
 
 
@@ -711,9 +719,11 @@ def _customer348(host, name, max_sites):
 
 def _s7_quota(host, _su):
     from panel.routes import websites_apps as wa
+    _p9_patch(_guard348, "twofa_required", lambda user: False)      # that gate has its own tests
     group, user = _customer348(host, "p348-quota", 2)
     gid, started = group.id, []
     _p9_patch(_w348, "start_install", lambda site: started.append(site.id))
+    worker = wa._worker
     _p9_patch(wa, "_worker", lambda app, site_id, uid, vals: started.append(site_id))
     recipe = {"kind": "php", "version": "1"}
     _p9_patch(wa, "_start_refusal", lambda form: (
@@ -750,6 +760,7 @@ def _s7_quota(host, _su):
     r = _post348(user.id, "/websites/add", {"name": "p348-quota-third", "kind": "static"})
     _ROWS348["sites"].append((r.get_json() or {}).get("id") or 0)
     eq("quota: with room for it the same add is made (control)", (r.status_code, len(started)), (200, 1))
+    wa._worker = worker                     # section 9 runs it
 
 
 # ── 8. the customers' names ─────────────────────────────────────────────────────────────────────
@@ -764,6 +775,9 @@ def _s8_names(host, su):
     _db348.session.commit()
     _ROWS348["groups"].append(g.id)
     _ROWS348["users"].append(admin.id)
+    g.websites.append(_site348(host, "p348-theirs", kind="static"))
+    _db348.session.commit()
+    _p9_patch(_fw348, "remote_ufw_status", lambda *a, **k: {})      # the superadmin's list says each proxy's ports
     seen, whole = _get348(admin.id, "/api/websites"), _get348(su.id, "/api/websites")
     eq("customers (GET /api/websites): an administrator of one group is not told the customers' names and still adds as an "
        "administrator; a superadmin is told them (control)",
