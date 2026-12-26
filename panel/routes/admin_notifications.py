@@ -288,6 +288,9 @@ def _register_user_edits(app):
     @permission_required(MANAGE_USERS)
     @step_up_required
     def edit_user(user_id):
+        # Hashed before anything is read or written: the hash yields the hub, and the flush below takes
+        # SQLite's write lock, under which every other writer in the panel waited (_apply_resets).
+        fresh = _fresh_password() if _reset_asked() else None
         user = User.query.get_or_404(user_id)
         form = _edit_form(user)
         want_superadmin = form["is_superadmin"] == "on"
@@ -335,7 +338,7 @@ def _register_user_edits(app):
             return _form_err("That change would leave no active superadmin — aborted.", "manage_users")
 
         _pending_audit = []      # (action, target, detail) — written after the commit below
-        new_password = _apply_resets(user, _pending_audit)
+        new_password = _apply_resets(user, _pending_audit, fresh)
 
         # Update groups. Through grantable_groups, not straight from the form: a delegated
         # MANAGE_USERS admin could otherwise edit their OWN account and tick a privileged group,
@@ -769,8 +772,24 @@ def _apply_profile_fields(user, active=None):
         drop_user(user.id)
 
 
-def _apply_resets(user, _pending_audit):
+def _reset_asked():
+    """Whether the edit form asks for a password or a 2FA reset."""
+    return request.form.get("reset_password") == "on" or request.form.get("reset_2fa") == "on"
+
+
+def _fresh_password():
+    """(a generated password, its hash) for an account reset; the hash yields the hub (run_off_hub)."""
+    password = generate_password()
+    return password, hash_password(password)
+
+
+def _apply_resets(user, _pending_audit, fresh=None):
     """The edit form's password and 2FA resets on ANOTHER account; returns the new password or None.
+
+    `fresh` is _fresh_password's pair, made by the caller before it wrote anything: by now the edit's flush
+    holds SQLite's write lock, and hashing here kept every other writer in the busy handler, which blocks the
+    hub, so the whole panel stalled for the busy timeout (OWASP Denial of Service Cheat Sheet, "Software
+    Design Concepts").
 
     Never the signed-in admin's own account — _self_reset_refusal turned that away before this
     runs — so the user whose password this generates is always someone who must then change it.
@@ -784,12 +803,12 @@ def _apply_resets(user, _pending_audit):
     # Authentication Cheat Sheet, "Implement Proper Password Strength Controls").
     _reset_2fa = request.form.get("reset_2fa") == "on" and user.totp_enabled
     if request.form.get("reset_password") == "on" or _reset_2fa:
-        new_password = generate_password()
+        new_password, new_hash = fresh or _fresh_password()
         # set_password, not a bare assignment: the outgoing password joins the history, so a
         # user handed a reset cannot answer the forced change by typing back the password the
         # reset just took away from them.
         # nosemgrep: python.django.security.audit.unvalidated-password.unvalidated-password -- a generated password, not a typed one
-        user.set_password(hash_password(new_password))
+        user.set_password(new_hash)
         user.auth_epoch = (user.auth_epoch or 0) + 1   # revoke existing sessions
         # ...and clear their registry rows, as the deactivate branch above does: the bump stops
         # them working, but they went on LISTING as live sessions on the account's page until
