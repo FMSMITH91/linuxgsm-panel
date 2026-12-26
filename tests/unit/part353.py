@@ -436,6 +436,18 @@ def _s353_https_doc():
         "/usr/local/lib/linuxgsm-panel/install.sh" in text), ([], True))
 
 
+def _s353_stale():
+    dep = _wf29("deploy.yml")
+    setup = dep.split("One-time setup to enable", 1)[-1].split("\non:", 1)[0]
+    used = sorted(set(_re353.findall(r"vars\.([A-Z_]+)", dep)))
+    eq("deploy.yml: its setup steps name every repository variable it reads, DEPLOY_HOST_KEY among them",
+       ([v for v in used if v not in setup], "DEPLOY_HOST_KEY" in used), ([], True))
+    curve = _re353.findall(r"generate_private_key\(ec\.SECP([0-9]+)R1\(\)\)", _doc353("panel", "services", "certs.py"))
+    eq("THREAT-MODEL.md: the curve of the panel's own certificate is the one certs.py makes",
+       (len(curve), _re353.findall(r"the panel's own TLS \(ECDSA P-([0-9]+)", _doc353("docs", "THREAT-MODEL.md"))),
+       (1, curve))
+
+
 def _s353_app_updates():
     apps = _doc353("docs", "websites.md")
     eq("docs: no line says the panel updates an installed web app (its Update renews the container, never the app's "
@@ -474,5 +486,5 @@ else:
 _s353_sources()
 _s353_review_lines()
 _run_app353()
-for _step353 in (_s353_https_doc, _s353_app_updates, _s353_nightly, _s353_delete_host,):
+for _step353 in (_s353_https_doc, _s353_stale, _s353_app_updates, _s353_nightly, _s353_delete_host):
     _step353()
