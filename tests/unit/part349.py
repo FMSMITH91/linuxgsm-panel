@@ -11,6 +11,7 @@
 4. SFTP connections that have not signed in are counted by IPv6 /64.
 5. The Advanced php.ini: a value that leaves a quote or bracket open is refused, and the panel's own lines stand
    before the site's as well as after them.
+6. A backup of a site whose files change while they are read is kept; one tar could not finish is not.
 
 HOW IT RUNS. Routes on part12's app with part289's link, host read and scripted tunnel. Nothing reaches a host,
 the network or data/.
@@ -38,7 +39,7 @@ from panel.ops import folder_hold as _hold349
 from panel.ops.ssh_manager import _core as _core349, files as _fi349
 from panel.services import addon_web_http as _ht349, addons as _ad349, addons_catalog as _cat349
 from panel.services import b3_control as _b3c349, b3_events as _b3e349
-from panel.services import sftp_server as _srv349, website_files as _wf349, websites as _web349
+from panel.services import sftp_server as _srv349, website_backup as _wb349, website_files as _wf349, websites as _web349
 from panel.services import upstream_sources as _src349, upstream_versions as _upv349, websites_catalog as _wc349
 
 
@@ -674,3 +675,26 @@ _at349 = _lines349.index("max_file_uploads = 5")
 eq("php.ini: the panel's hardening stands before the site's Advanced lines and after them, so a line PHP cannot read "
    "removes none of it", ([ln for ln in _lines349[:_at349] if ln in _forced349], _lines349[-len(_forced349):]),
    (_forced349, _forced349))
+
+
+# ── 6. a backup of a busy site ──────────────────────────────────────────────────────────────────
+def _backup349(status):
+    """(made, its files in ~/site/backups) of a backup whose tar writes its archive and ends with `status`."""
+    top = _tf349.mkdtemp(prefix="p349-backup-")
+    try:
+        _os349.makedirs(top + "/site/html")
+        with open(top + "/site/html/index.php", "w", encoding="ascii") as fh:
+            fh.write("page")
+        _p9_patch(_core349, "shell_as_game_user", _host349(top, False, {
+            "BASH_FUNC_tar%%": '() { command tar "$@" && return %d; }' % status}))
+        made, _said, name = _wb349.create(None, _USER349, 3)
+        files = _os349.listdir(top + "/site/backups")
+        return made, files == [name] if made else files
+    finally:
+        _p9_restore_all()
+        _shutil349.rmtree(top, ignore_errors=True)
+
+
+eq("website backup: one during which a file changed (tar's status 1) is kept; one tar could not finish (2) is removed "
+   "and said to have failed; a quiet one is made (control)",
+   [_backup349(status) for status in (1, 2, 0)], [(True, True), (False, []), (True, True)])

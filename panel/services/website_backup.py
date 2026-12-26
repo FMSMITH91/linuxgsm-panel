@@ -46,6 +46,7 @@ def create(remote, account, keep, stem=None):
 
     Two backups in one second (a restore's safety backup right after Back up now) never share a name:
     the host takes the first of backup-<time>.tar.gz, backup-<time>-1.tar.gz, ... that is free.
+    tar's status 1 is a whole archive in which a file changed (a busy site's log) while it was read: it is kept.
     """
     q = _core._quote
     stem = stem or new_stem()
@@ -55,7 +56,7 @@ def create(remote, account, keep, stem=None):
           'while [ -e "site/backups/$n" ] || [ -L "site/backups/$n" ]; do n="$b-$i.tar.gz"; i=$((i+1)); '
           '[ "$i" -gt 999 ] && exit 5; done; '
           'set -- site/html; [ -d panel-db-dumps ] && set -- "$@" panel-db-dumps; '
-          'tar -czf "site/backups/$n.part" --no-acls --no-xattrs -- "$@" '
+          '{ tar -czf "site/backups/$n.part" --no-acls --no-xattrs -- "$@"; [ "$?" -le 1 ]; } '
           '&& mv -fT -- "site/backups/$n.part" "site/backups/$n" || { rm -f -- "site/backups/$n.part"; exit 4; }; '
           f'ls -1t site/backups | grep -E {pattern} | tail -n +{int(keep) + 1} '
           '| while IFS= read -r old; do rm -f -- "site/backups/$old"; done; echo "__OK__ $n"')
