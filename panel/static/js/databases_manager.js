@@ -175,9 +175,13 @@ function dbmEditorField(c, cell, isNew) {
   }
   function password() {
     if (st.pw) return Promise.resolve(st.pw);
-    return postJson(api('/reveal'), {}).then(function (res) {
-      if (!res.ok || !res.d.password) throw new Error(res.d.message || T('Failed'));
-      return res.d.password;
+    return new Promise(function (resolve, reject) {
+      stepUp(function () {
+        postJson(api('/reveal'), {}).then(function (res) {
+          if (!res.ok || !res.d.password) throw new Error(res.d.message || T('Failed'));
+          return res.d.password;
+        }).then(resolve, reject);
+      }, function () { reject(new Error(T('Cancelled'))); });
     });
   }
   // A shown password is masked again by itself after 30 seconds and when the tab is hidden (secret_field.js).
@@ -523,7 +527,7 @@ function dbmEditorField(c, cell, isNew) {
   // Starting a dump upload, and the password reset, restore and delete below, are routes that ask a sign-in
   // past the confirmation window for the password again: asked here in a dialog over the manager (step_up_form.js's
   // window.stepUpThen), so the chosen file and the typed name stay; a bare request would leave for the confirm page.
-  function stepUp(go) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true); else go(); }
+  function stepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
 
   // ── dumps ───────────────────────────────────────────────────────────────────────────────────────
   window.dbmDump = function () {
