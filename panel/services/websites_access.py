@@ -24,9 +24,7 @@ from sqlalchemy import or_
 
 from panel.core import i18n
 from panel.core.clock import utcnow
-from panel.core.validation import website_domain
-from panel.db.models import (AuditLog, Group, RemoteServer, Website, WebsiteDomain, db, group_websites,
-                             user_groups)
+from panel.db.models import (AuditLog, Group, RemoteServer, Website, db, group_websites, user_groups)
 from panel.security import auth as _auth
 from panel.security.auth import (CREATE_WEBSITES, CUSTOMER_PERMS, EDIT_WEBSITE_FILES, MANAGE_WEBSITE,
                                  MANAGE_WEBSITES, R17C_MAX_ROW_ID, VIEW_WEBSITES, WEBSITES_PAGE_PERMS)
@@ -42,10 +40,6 @@ CUSTOMER_GROUP_PREFIX = "customer-"
 
 DOMAIN_CAP_REACHED = "This website already has {n} domains, the most one site may have."
 DOMAIN_RATE_REACHED = "{n} domains were added to this website in the last hour. Try again later."
-DOMAIN_INVALID = ("That is not a domain name a website can use: lowercase letters, digits and hyphens, at least "
-                  "one dot, no IP address, no wildcard and no local name.")
-DOMAIN_TAKEN = "That domain is already used by a website on this panel."
-DOMAIN_PANEL = "That is the panel's own address, which is never served as a website."
 
 
 def _signed_in(user):
@@ -264,22 +258,3 @@ def domain_quota_refusal(site):
     if recent >= DOMAIN_ADDS_PER_HOUR:
         return i18n.tr(DOMAIN_RATE_REACHED, n=DOMAIN_ADDS_PER_HOUR)
     return None
-
-
-def domain_refusal(text, site, panel_names=()):
-    """(domain, None) when `text` may be added to `site`, else (None, the sentence refusing it).
-
-    The domain's shape (validation.website_domain), then the panel's own names (`panel_names`: its
-    configured domain and host name, compared lowercase), then whether any site already has it (the
-    unique constraint is the backstop), then the site's cap and hourly rate (domain_quota_refusal).
-    Whether its DNS points at the host is a separate check that never connects to it.
-    """
-    domain = website_domain(text)
-    if domain is None:
-        return None, i18n.tr(DOMAIN_INVALID)
-    if domain in {str(n).strip().lower().rstrip(".") for n in panel_names if n}:
-        return None, i18n.tr(DOMAIN_PANEL)
-    if WebsiteDomain.query.filter_by(domain=domain).first() is not None:
-        return None, i18n.tr(DOMAIN_TAKEN)
-    quota = domain_quota_refusal(site)
-    return (None, quota) if quota else (domain, None)
