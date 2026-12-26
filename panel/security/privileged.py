@@ -1372,6 +1372,8 @@ _ARGV = {
     # ── host hardening ──
     "sshd-set-directive": ([_sshd_key, _directive_value], lambda a: [], None),
     "create-swapfile": ([], lambda a: [], None),
+    # The kept copies of databases, those past their DB_ARCHIVE_DAYS (the daily pass, on every host).
+    "database-archive-prune": ([], lambda a: [], None),
     # gamedig from the committed lockfile: the three files of tools/gamedig written to GAMEDIG_DIR,
     # then install-gamedig.sh run there. Zero arguments: the content is this checkout's, read at
     # call time, never a caller's. REMOTE hosts only (the add-host bootstrap and the daily pass);
@@ -1653,6 +1655,12 @@ LOCAL_ONLY_VERBS = frozenset({
 STEAM_DUMP_SLOTS = ("/tmp/dumps",) + tuple("/tmp/dumps%02d" % i  # nosec B108  # NOSONAR - Steam's names, only removed
                                             for i in range(1, 10))
 _STEAM_DUMP_SLOTS_SH = " ".join(shlex.quote(p) for p in STEAM_DUMP_SLOTS)
+
+
+# Sets a shell variable to the number of sshd_config's first line that starts with a pattern, or to "": the
+# directive's own line, commented out or not (m), and the one that opens the first Match block (n; sshd's keywords
+# have no case). [ \t] in awk: what every awk a host may have reads alike.
+_SSHD_LINE_SH = "%s=$(LC_ALL=C awk '%s ~ /^[ \\t]*%s/ {print NR; exit}' " + shlex.quote(SSHD_CONFIG) + "); "
 
 
 def _sshd_hardening_dropin_remote(key, value):
@@ -2217,18 +2225,17 @@ _REMOTE_ACTIONS = {
     # form this table replaced. Key and value are still the closed SSHD_DIRECTIVES pair checked in
     # check_args, so nothing user-shaped reaches the sed script.
     "sshd-set-directive": lambda a: (
-        "if grep -qE '^[[:space:]]*#?[[:space:]]*%s\\b' %s; then "
-        "sed -i -E 's/^[[:space:]]*#?[[:space:]]*%s\\b.*/%s %s/' %s; "
+        _SSHD_LINE_SH % ("m", "$0", "#?[ \\t]*%s([^A-Za-z0-9_]|$)" % a[0]) + _SSHD_LINE_SH % ("n", "tolower($0)", "match([^a-z0-9_]|$)")
+        # Up to the first Match block only, as the helper: a line inside one is the operator's exception for
+        # some users or addresses (sed changed those too), and one added after it would belong to that block.
+        + "if [ -n \"$m\" ] && [ \"$m\" -lt \"${n:-$((m + 1))}\" ]; then sed -i \"${m}s/.*/%s %s/\" %s; "
+        "elif [ -n \"$n\" ]; then sed -i \"${n}i %s %s\" %s; "
         # A file whose last line has no newline would otherwise get the directive glued onto it,
         # producing an sshd_config that does not parse. `$(…)` strips trailing newlines, so this
         # is empty exactly when the file already ends in one. do_sshd_set_directive guards the
         # same case with `if out and not out[-1].endswith("\n")`.
-        "else { [ -n \"$(tail -c1 %s)\" ] && printf '\\n' >> %s; }; "
-        "printf '%%s %%s\\n' %s %s >> %s; fi"
-        % (a[0], shlex.quote(SSHD_CONFIG),
-           a[0], a[0], a[1], shlex.quote(SSHD_CONFIG),
-           shlex.quote(SSHD_CONFIG), shlex.quote(SSHD_CONFIG),
-           shlex.quote(a[0]), shlex.quote(a[1]), shlex.quote(SSHD_CONFIG))
+        "else { [ -n \"$(tail -c1 %s)\" ] && printf '\\n' >> %s; }; printf '%%s %%s\\n' %s %s >> %s; fi"
+        % ((a[0], a[1], SSHD_CONFIG) * 2 + (SSHD_CONFIG, SSHD_CONFIG, shlex.quote(a[0]), shlex.quote(a[1]), SSHD_CONFIG))
         + _sshd_hardening_dropin_remote(a[0], a[1])),
     # As the helper's: an existing swap file is done only while it is in use, and a step that fails
     # removes the file it made (a failed swapon left 2 GB behind and the next try "succeeded"). In a
@@ -2944,6 +2951,10 @@ def _db_dd_sh(flavor):
     return 'dump1() { "$D" "${CONN[@]}" %s "$1"; }; ' % _db_dump_opts(flavor)
 
 
+# Removes the archive's dumps past their days: a game server's (gs…) and a website's (ws…).
+_DB_PRUNE_SH = "find \"$A\" -maxdepth 1 -type f -name '[gw]s*_*-*.sql.gz' -mtime +%d -delete" % DB_ARCHIVE_DAYS
+
+
 def _db_archive_sh(names):
     """Shell that dumps each of `names` into the root-only archive; rc 1 if any dump failed."""
     return ("A=%s; mkdir -p -m 700 %s \"$A\" && chmod 700 \"$A\" && [ ! -L \"$A\" ] || exit 1; "
@@ -2951,8 +2962,7 @@ def _db_archive_sh(names):
             "for n in %s; do o=\"$A/$n-$t.sql.gz\"; "
             "if dump1 \"$n\" | gzip > \"$o.tmp\" && mv -f \"$o.tmp\" \"$o\"; then echo \"dumped=$n\"; "
             "else rm -f \"$o.tmp\"; echo \"failed=$n\"; rc=1; fi; done; "
-            "find \"$A\" -maxdepth 1 -type f -name 'gs*_*-*.sql.gz' -mtime +%d -delete; "
-            % (shlex.quote(DB_ARCHIVE_DIR), shlex.quote(DB_ARCHIVE_ROOT), " ".join(names), DB_ARCHIVE_DAYS))
+            % (shlex.quote(DB_ARCHIVE_DIR), shlex.quote(DB_ARCHIVE_ROOT), " ".join(names)) + _DB_PRUNE_SH + "; ")
 
 
 # Run AS THE GAME ACCOUNT: makes ~/panel-db-dumps and writes one dump's .tmp from stdin. A link
@@ -3181,6 +3191,8 @@ _REMOTE_ACTIONS.update({
     "db-admin-check": _db_admin_check_remote,
     "db-rehost": _db_rehost_remote,
     "db-query": _db_query_remote,
+    # The helper's do_database_archive_prune in shell: it never makes the archive.
+    "database-archive-prune": lambda a: ("A=%s; [ -d \"$A\" ] && [ ! -L \"$A\" ] || exit 0; %s" % (shlex.quote(DB_ARCHIVE_DIR), _DB_PRUNE_SH)),
 })
 DB_VERBS = frozenset(v for v in _ARGV if v.startswith("db-"))
 # The website verbs (privileged_websites): the helper's own. No shell form renders them, so they are local-only for

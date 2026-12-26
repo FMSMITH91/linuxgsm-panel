@@ -280,3 +280,28 @@
     return out;
   };
 })();
+
+// ── answers about one of several things, and what putting a site online does ──
+(function () {
+  'use strict';
+  var WS = window.WS;
+  // For an answer to a request about one thing on a page that can switch to another (`read`: which one is on
+  // screen, `name`: this one's). still(): it is on screen yet. done(): WS.done while it is, else said beside the
+  // page with its name.
+  WS.asked = function (read, name) {
+    var still = window.stillOn(read);
+    return {still: still, done: function (d, msgId) {
+      if (still()) return WS.done(d, msgId);
+      var ok = !!(d && d.success);
+      WS.toast(name + ': ' + ((d && d.message) || WS.T(ok ? 'Saved.' : 'That did not work. Nothing was changed.')), ok ? 'success' : 'danger');
+      return ok;
+    }};
+  };
+  // What putting a site online does, by how visitors reach its host (WebsiteProxy.exposure_mode).
+  var ONLINE_NOTE = {
+    public: 'Putting it online opens ports 80 and 443 to the internet and gets a certificate for its domains. Each domain must point at this host first.',
+    restricted: 'Putting it online opens ports 80 and 443 to the networks this host lists, not to everyone, and gets a certificate for its domains.',
+    tunnel: "Putting it online opens no port: visitors come in through this host's tunnel, which serves HTTPS for its domains."
+  };
+  WS.onlineNote = function (mode) { return WS.T(WS.pick(ONLINE_NOTE, mode, ONLINE_NOTE.public)); };
+})();

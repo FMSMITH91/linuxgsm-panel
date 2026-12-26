@@ -6,7 +6,7 @@ import threading
 import time
 from panel.core.clock import utcnow
 from panel.core.http import _r23c_error_json
-from panel.core.validation import canonical_ip, ip_network_or_none, unzoned_ip_address_or_none
+from panel.core.validation import canonical_ip, ip_network_or_none, throttle_key, unzoned_ip_address_or_none
 from contextlib import suppress
 from functools import wraps
 from urllib.parse import quote
@@ -546,23 +546,20 @@ def totp_provisioning_uri(secret, username, issuer="LinuxGSM Panel"):
 
 
 def verify_totp(secret, code):
-    """True if `code` is valid for `secret` now (±1 step for clock skew)."""
-    import pyotp
-    if not secret or not code:
-        return False
-    try:
-        return pyotp.TOTP(secret).verify(str(code).strip().replace(" ", ""), valid_window=1)
-    except Exception:
-        return False
+    """True if `code` is valid for `secret` now (verify_totp_step's window)."""
+    return verify_totp_step(secret, code) is not None
 
 
 def verify_totp_step(secret, code):
     """The TOTP timestep `code` matches for `secret`, or None if it matches none of them.
 
-    The steps tried are this one, and one either side for clock skew.
+    The steps tried are this one and the one before it, for the time a code takes to be typed and sent (OWASP
+    Multifactor Authentication Cheat Sheet, "TOTP Seeds and Validation Window": the current step and at most
+    one previous). Not the next one: a phone whose clock runs ahead is told to check it, rather than every
+    account accepting a third code.
 
     verify_totp() answers only yes/no, which is not enough to stop a replay: the same code stays
-    valid for ~90 seconds, so a code observed once (a phishing proxy, a shoulder-surf, a leaked
+    valid for ~60 seconds, so a code observed once (a phishing proxy, a shoulder-surf, a leaked
     log) works again for the rest of its window. Returning WHICH step matched gives the caller
     something to record, so it can refuse a step it has already accepted.
 
@@ -576,7 +573,7 @@ def verify_totp_step(secret, code):
     try:
         totp = pyotp.TOTP(secret)
         now = int(time.time())
-        for delta in (0, -1, 1):
+        for delta in (0, -1):
             t = now + delta * totp.interval
             if hmac.compare_digest(str(totp.at(t)), entered):
                 return t // totp.interval
@@ -1344,29 +1341,6 @@ _TOKEN_FAILS = {}
 _TOKEN_FAILS_LOCK = threading.Lock()
 TOKEN_MAX_FAILS = 20
 TOKEN_WINDOW = 300      # seconds
-
-
-def throttle_key(ip):
-    """The bucket a failed-auth throttle counts `ip` in.
-
-    An IPv4 address is its own bucket. An IPv6 address is bucketed by its /64: that is the
-    smallest block a site or a phone is normally handed, so one attacker holds 2^64 addresses
-    and a per-ADDRESS limit gave them that many fresh buckets. An IPv4-mapped IPv6 address is the
-    IPv4 address it maps. Anything that is not an address is returned unchanged.
-
-    An IPv6 zone id is dropped: it is text after the address, not part of it. Kept, it survived the
-    /64 whenever the host bits were zero ('2001:db8::%x/64'), so every new zone text was a new
-    bucket — unlimited guessing for anyone who can choose the forwarded address.
-    """
-    import ipaddress
-    addr = unzoned_ip_address_or_none(ip)
-    if addr is None:
-        return ip
-    if addr.version == 6:
-        if addr.ipv4_mapped is not None:
-            return str(addr.ipv4_mapped)
-        return str(ipaddress.ip_network("%s/64" % addr, strict=False))
-    return str(addr)
 
 
 def _token_auth_blocked(ip):
@@ -2309,10 +2283,10 @@ def files_access(user, perms=None):
 
     `perms`: their get_user_permissions(), when the caller already holds it (no second read).
 
-    view/edit: the files; manage: the server settings tabs; dl/rm/rs: a game backup's download,
-    delete and restore; su: the superadmin-only backup controls (take one now, the schedule); bk: the Backups
-    tab at all; page: the page itself. Server access is the caller's question
-    (server_access_required), as it is for every permission.
+    view/edit: the files; manage: the server settings tabs; mods: installing and removing mods; alert: a
+    test alert; dl/rm/rs: a game backup's download, delete and restore; su: the superadmin-only backup
+    controls (take one now, the schedule); bk: the Backups tab at all; page: the page itself. Server
+    access is the caller's question (server_access_required), as it is for every permission.
     """
     su = bool(getattr(user, "is_superadmin", False))
     if perms is None:
@@ -2321,7 +2295,8 @@ def files_access(user, perms=None):
     def _has(p):
         return su or p in perms
     out = {"view": _has(VIEW_FILES), "edit": _has(EDIT_FILES), "manage": _has(MANAGE_SERVERS),
-           "dl": _has(DOWNLOAD_BACKUP), "rm": _has(DELETE_BACKUP), "rs": _has(RESTORE_BACKUP), "su": su}
+           "dl": _has(DOWNLOAD_BACKUP), "rm": _has(DELETE_BACKUP), "rs": _has(RESTORE_BACKUP), "su": su,
+           "mods": _has(UPDATE_SERVER), "alert": _has(_perm_for_action("test-alert"))}
     out["bk"] = out["su"] or out["dl"] or out["rm"] or out["rs"]
     out["page"] = any(_has(p) for p in FILES_PAGE_PERMS)
     return out
@@ -2387,10 +2362,10 @@ def _my_group_reach(user):
     mine_servers = {gs.id for gs in get_user_servers(user)}
     # ...and the custom commands, the fourth thing membership hands over (see custom_command_ids).
     mine_commands = custom_command_ids(user)
-    # ...and the websites, paired with the permission held on each (websites_access.held_pairs): a group
+    # ...and the websites, paired with the permission held on each (websites_access.held_grants): a group
     # is reached per (permission, site), the way site_for decides.
-    from panel.services.websites_access import held_pairs
-    return mine, mine_remotes, mine_commands, mine_servers, held_pairs(user)
+    from panel.services.websites_access import held_grants
+    return mine, mine_remotes, mine_commands, mine_servers, held_grants(user)
 
 
 def _group_within_reach(g, reach):
@@ -2409,9 +2384,9 @@ def _row_ids(rows):
 
 
 def _group_site_pairs(g):
-    """The (website permission, site id) pairs group `g` grants."""
-    from panel.services.websites_access import group_pairs
-    return group_pairs(g)
+    """The (website permission, site id) pairs, and whole-host website grants, group `g` gives."""
+    from panel.services.websites_access import group_grants
+    return group_grants(g)
 
 
 def _pairs_within(pairs, held):
@@ -2485,8 +2460,8 @@ def _reach_within_actors(actor, target, mine):
         return False
     # ...and the websites: a peer who can run a customer's site is someone to become, whatever
     # permissions the two share.
-    from panel.services.websites_access import held_pairs
-    if not _pairs_within(held_pairs(target) or set(), mine("sites", lambda: held_pairs(actor))):
+    from panel.services.websites_access import held_grants
+    if not _pairs_within(held_grants(target) or set(), mine("sites", lambda: held_grants(actor))):
         return False
     return ({g.id for g in get_user_servers(target)}
             <= mine("servers", lambda: {g.id for g in get_user_servers(actor)}))

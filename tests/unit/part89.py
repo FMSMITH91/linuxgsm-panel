@@ -16,7 +16,7 @@
 * The file editor's save and an upload over the live console's log are refused (the replace gave
   the log a new inode, and tmux kept writing to the old one: the console went silent until a
   restart), by name and through a link; a chunked save whose finish fails leaves no
-  `<name>.paneltmp` behind.
+  staged copy behind.
 
 HOW IT RUNS. Stand-in ufw tables behind run_privileged (both families, ufw's own delete-by-spec
 matching and its real rc 0 for an absent rule); the file writers run `bash` for real over this
@@ -325,13 +325,13 @@ def _tree89():
 
 
 def _staged89():
-    """Every `.paneltmp` left anywhere in the home, by its path under it.
+    """Every staged copy (`.paneltmp-…`) left anywhere in the home, by its path under it.
 
     A write stages beside its RESOLVED target, which for the console's log is log/console/ (review 1022c:
     only the home's top level was listed, where none lands).
     """
     return sorted(os.path.relpath(os.path.join(_dp, _n), _HOME89) for _dp, _ds, _fs in os.walk(_HOME89)
-                  for _n in _fs if _n.endswith(".paneltmp"))
+                  for _n in _fs if ".paneltmp" in _n)
 
 
 def _console_writes89():
@@ -388,8 +388,8 @@ def _chunk_leftover89():
     big = b"C" * (70 * 1024)
     ok, _msg = _files89._write_file_as_user(NS(), "p89u", "/home/p89u/big.cfg", big)
     check("files: a chunked save whose finish fails (the target's folder cannot be made) is a "
-          "failure and leaves no `<name>.paneltmp` with the whole payload in the user's folder",
-          not ok and not os.path.exists(os.path.join(_HOME89, "big.cfg.paneltmp")),
+          "failure and leaves no staged copy with the whole payload in the user's folder",
+          not ok and not _staged89(),
           repr((ok, sorted(os.listdir(_HOME89)))))
 
 

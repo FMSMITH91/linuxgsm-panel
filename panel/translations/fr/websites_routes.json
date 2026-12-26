@@ -62,6 +62,7 @@
   "This is not a zip or .tar.gz archive the panel can read. Nothing was unpacked.": "Ce n'est pas une archive zip ou .tar.gz que le panneau peut lire. Rien n'a été décompressé.",
   "This website has used all of its {mb} MB of disk. Delete something first.": "Ce site web a utilisé tous ses {mb} Mo de disque. Supprimez d'abord quelque chose.",
   "Couldn't measure how much disk this website uses, so nothing was written. Try again.": "Impossible de mesurer l'espace disque utilisé par ce site web, donc rien n'a été écrit. Réessayez.",
+  "This host's kernel cannot keep changes inside this website's folder (it has no Landlock), so its files are not opened here. Use the host's standard Ubuntu kernel.": "Le noyau de cet hôte ne peut pas garder les modifications dans le dossier de ce site web (il n'a pas Landlock), ses fichiers ne sont donc pas ouverts ici. Utilisez le noyau Ubuntu standard de l'hôte.",
   "{key} must be On or Off.": "{key} doit être On ou Off.",
   "The Advanced php.ini may hold at most {lines} lines and {kb} KB.": "Le php.ini avancé peut contenir au plus {lines} lignes et {kb} Ko.",
   "{key} must be a size like 64M, from {low}M to {high}M.": "{key} doit être une taille comme 64M, de {low}M à {high}M.",

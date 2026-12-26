@@ -85,6 +85,8 @@ def _applied_detail(done):
     parts = []
     if done["deleted"]:
         parts.append("deleted (confirmed, not made by the panel): " + _dc.said_records(done["deleted"]))
+    if done.get("unsure"):
+        parts.append("no answer whether deleted (confirmed): " + _dc.said_records(done["unsure"]))
     parts.append(("created: " + _dc.said_records(done["created"])) if done["created"] else "nothing created")
     return "; ".join(parts)
 
@@ -101,8 +103,10 @@ def _apply(site, row, form):
     except _dc.InTheWay as e:
         return _w.say(409, e.sentence, plan=e.plan)
     except DnsError as e:
-        _w.audit(site, "website_dns_create", "%s (%s): %s" % (row.domain, kind, e.sentence), False)
-        return _failed(e)
+        detail, before = "%s (%s): %s" % (row.domain, kind, e.sentence), _dc.said_done(e.done)
+        _w.audit(site, "website_dns_create", detail + ("; before that: " + _applied_detail(e.done) if before else ""),
+                 False)
+        return _w.say(502, i18n.Sentences(e.sentence, before)) if before else _failed(e)
     _w.audit(site, "website_dns_create", "%s in %s: %s" % (row.domain, plan["zone"], _applied_detail(done)))
     out = {"success": True, "message": i18n.tr(said), "plan": plan}
     if kind == "ownership":

@@ -84,6 +84,7 @@ class Website(db.Model):
     cpu_milli = db.Column(db.Integer, default=1000, nullable=False)
     pids = db.Column(db.Integer, default=256, nullable=False)
     disk_mb = db.Column(db.Integer, default=2048, nullable=False)
+    disk_state = db.Column(db.String(8), default="")           # its last reading (services/website_disk)
     max_body_mb = db.Column(db.Integer, default=64, nullable=False)
     access_log = db.Column(db.Boolean, default=False, nullable=False)   # off by default: privacy
     # Outbound network for the container: off for every kind; WordPress reaches only its update

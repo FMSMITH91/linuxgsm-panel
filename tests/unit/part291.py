@@ -86,7 +86,7 @@ finally:
         db.session.get(RemoteServer, P9_HOST).auth_method = "key"
         db.session.commit()
 
-_writes291 = [(k, c, i) for k, c, i in _seen291 if ".paneltmp" in c]
+_writes291 = [(k, c, i) for k, c, i in _seen291 if ".paneltmp-" in c]
 _b64_291s = _b64_291.b64encode(_BODY291.encode()).decode()
 check("file write: the file editor's save went out once on each transport (local, Tailscale SSH, direct SSH)",
       all(r.get("success") is True for r in _replies291.values())

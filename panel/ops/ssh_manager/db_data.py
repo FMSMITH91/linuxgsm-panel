@@ -266,15 +266,27 @@ def _nul_marked(expr):
     return "REPLACE(CONVERT(%s USING utf8mb4), _utf8mb4 X'00', _utf8mb4 X'E29080')" % expr
 
 
+# A CR in a key: the transports turn CRLF into LF, so the key read back addressed no row, or another one
+# whose key differs in its line ends alone. Shown as "␍", and such a row is offered no edit or delete.
+CR_MARK = chr(0x240D)
+
+
+def _key_marked(q):
+    """The text key column `q`, whole, with every NUL and CR shown as its mark."""
+    return "REPLACE(%s, _utf8mb4 X'0D', _utf8mb4 X'E2908D')" % _nul_marked(q)
+
+
 def _select_expr(c, is_key):
     q = quote_ident(c["name"])
     if c["binary"]:
         return "LENGTH(%s)" % q
-    return q if is_key else _nul_marked("LEFT(%s, %d)" % (q, PREVIEW_CHARS + 1))
+    if is_key:
+        return _key_marked(q) if c["charset"] else q
+    return _nul_marked("LEFT(%s, %d)" % (q, PREVIEW_CHARS + 1))
 
 
 def rows_statement(table, page):
-    """The statement for one page of `table`'s rows: its key columns whole, binary ones as their length."""
+    """The statement for one page of `table`'s rows: its key columns whole (_key_marked), binary ones as their length."""
     page = max(0, min(int(page), PAGE_MAX))
     keys = set(table["pk"]) if not editable(table) else set()
     exprs = ", ".join(_select_expr(c, c["name"] in keys) for c in table["columns"])
@@ -311,9 +323,13 @@ def rows(ans, table):
 
 
 def _page_row(cols, r, keys):
-    """One row of a page: its cells, and its key values when the table has a key the editor uses."""
-    return {"cells": [_cell(c, v, c["name"] in keys) for c, v in zip(cols, r)],
-            "key": {c["name"]: v for c, v in zip(cols, r) if c["name"] in keys} if keys else None}
+    """One row of a page: its cells, and its key values when the table has a key the editor uses.
+
+    No key either for a row whose key holds a NUL or a CR: what was read is not what the row holds.
+    """
+    key = {c["name"]: v for c, v in zip(cols, r) if c["name"] in keys}
+    whole = not any(mark in (v or "") for v in key.values() for mark in (NUL_MARK, CR_MARK))
+    return {"cells": [_cell(c, v, c["name"] in keys) for c, v in zip(cols, r)], "key": key if key and whole else None}
 
 
 def _key_match(table, key):

@@ -24,8 +24,7 @@ from panel.core.config import decrypt_secret
 from panel.core.stdin_chunks import stdin_bytes as _stdin_bytes, stdin_pieces as _stdin_pieces, write_channel_stdin
 from panel.core.validation import HOST_RE as _HOST_RE, canonical_host, checked_key_path, global_ipv4, oserror_text
 from panel.security import privileged as _priv
-from panel.ops import live_read as _live
-from panel.ops import netdev as _netdev
+from panel.ops import conn_changes as _conn_changes, live_read as _live, netdev as _netdev
 # ── Per-remote caches, and forgetting a host that no longer exists ────────────────────────────
 # Several modules in this package memoise an answer PER HOST, keyed by RemoteServer.id. A
 # remote_server table without AUTOINCREMENT (one panel/db/id_sequence.py could not rebuild) hands
@@ -36,11 +35,10 @@ from panel.ops import netdev as _netdev
 # game.py already closes this for its version cache, with an after_delete listener and the
 # argument for why it belongs there rather than in the delete route ("the invariant belongs where
 # the row goes away, not at each of the places that remove one"). Three caches were left out of
-# that, and the longest-lived one has no expiry at all (hosts._OS_SLUG_CACHE, found later, has
-# none either):
+# that:
 #
-#   firewall._specs_cache      the host's CPU/RAM/disk/kernel/OS — cached for the PROCESS's life,
-#                              so a recycled id shows the deleted machine's hardware until restart
+#   firewall._specs_cache      the host's CPU/RAM/disk/kernel/OS (hosts.HOST_FACTS_SECONDS), so a recycled
+#                              id shows the deleted machine's hardware
 #   hosts._pro_status_cache    Ubuntu Pro attachment + services, 24h
 #   _gamedig_host_cache        the address player queries are sent to, 1h — so a new host's
 #                              player counts would come from the OLD host's IP, and those counts
@@ -55,7 +53,7 @@ from panel.ops import netdev as _netdev
 # entry is not addressable by a bare row id anyway" — the second half of which was true and is the
 # real reason to fix forget_remote_caches rather than to keep a list of exceptions. It drops tuple
 # keys containing the id now, so registration costs nothing and the exception list is gone. What
-# that list actually hid was hosts._OS_SLUG_CACHE: no expiry at all, keyed ("srv", id), and NOT in
+# that list actually hid was hosts._OS_SLUG_CACHE: no expiry then, keyed ("srv", id), and NOT in
 # it — a deleted host's distro slug chose the package list for whatever host took its rowid next.
 _remote_caches = []
 
@@ -245,6 +243,7 @@ def _register_remote_invalidation():
             if not any(state.attrs[a].history.has_changes()
                        for a in _CONN_IDENTITY_ATTRS + _CONN_AUTH_ATTRS):
                 return      # a rename or a stats-cache write must not churn the pool
+            _conn_changes.note(target)      # before the closes, which yield
             # The key this ROW opened (correct even when host/user/port have just been rewritten),
             # and the key it spells NOW (the case where only the credential moved).
             _close_key(_remote_conn_keys.get(target.id))
@@ -267,6 +266,7 @@ def _register_remote_cache_invalidation():
     @event.listens_for(RemoteServer, "after_delete")
     def _forget_remote(_mapper, _connection, target):
         try:
+            _conn_changes.note(target)      # a client still connecting to it is not pooled for no one
             forget_remote_caches(target.id)
         except Exception:
             _log.debug("per-remote cache prune failed for a deleted remote", exc_info=True)
@@ -1171,6 +1171,7 @@ def get_connection(server, force_new=False, pooled=True):
         return None
 
     key = _conn_key(server.username, server.host, server.port)
+    read_at = _conn_changes.read_at(server)
     cached = _live_pooled_client(key, force_new)
     if cached is not None:
         return cached
@@ -1180,6 +1181,7 @@ def get_connection(server, force_new=False, pooled=True):
 
     if not pooled:
         return client      # caller owns it — see the docstring
+    _conn_changes.refuse_replaced(server, read_at, client)
     return _pool_client(server, key, client, force_new)
 
 
@@ -1436,10 +1438,7 @@ def _pool_client(server, key, client, force_new):
             # Another green thread finished connecting to the same host while we were busy
             # doing our own (yielding) network I/O. Keep theirs and close ours so the extra
             # client doesn't leak a socket/transport thread.
-            try:
-                client.close()
-            except Exception:  # nosec B110
-                _log.debug("closing redundant duplicate connection", exc_info=True)
+            _close_quietly(client)
             if getattr(server, "id", None) is not None:
                 _remote_conn_keys[server.id] = key   # this row is holding THEIR client now
             return existing
@@ -3466,7 +3465,7 @@ def _share(used, total):
 # old one — two schedules. And every line equal to `raw` went, so deleting one of two identical
 # tasks removed both.
 _CRON_DROP_AWK = (
-    'awk \'BEGIN{w=ENVIRON["CRON_DROP"]} '
+    'LC_ALL=C awk \'BEGIN{w=ENVIRON["CRON_DROP"]} '
     '{t=$0; gsub(/^[ \\t]+|[ \\t]+$/,"",t); if (t==w && !d) d=1; else print} '
     'END{exit (d ? 0 : 3)}\' '
 )
@@ -3516,7 +3515,10 @@ def _rewrite_crontab(server, user, grep_args, add_lines, extra_pre="", drop_line
         # The line it names is not there (_CRON_DROP_AWK's exit 3): install nothing, and say so.
         gone = '[ $R -eq 3 ] && exit 3; '
     elif grep_args:
-        filt, filt_ok = f"grep {grep_args} ", 1
+        # -a and the C locale: every byte is text. In a UTF-8 locale grep takes a crontab with one byte
+        # that is not UTF-8 (a Latin-1 comment) for a binary file: it left that line out, said so on
+        # stderr only and exited 0, and the crontab was installed without the operator's line.
+        filt, filt_ok = f"LC_ALL=C grep -a {grep_args} ", 1
     else:
         filt, filt_ok = "cat ", 0
     appends = "".join(f'printf \'%s\\n\' {_quote(ln)} >> "$T" || exit 1; '

@@ -642,13 +642,13 @@ class _SourceCap:
         return self._pool.waitall()
 
 
-def serve(app, host, port, ssl_args=None, idle_seconds=IDLE_SECONDS, io_timeout=None, limits=None):
+def serve(app, host, port, ssl_args=None, idle_seconds=IDLE_SECONDS, io_timeout=None, limits=None, on_listen=None):
     """Serve `app` on host:port until the process ends; `ssl_args` holds certfile/keyfile for TLS.
 
     `idle_seconds` and `io_timeout` (default io_seconds()) are the two connection timeouts above;
     `limits` may replace any of the request deadlines and the per-source cap: {"header":
     HEADER_SECONDS, "body_grace": BODY_GRACE_SECONDS, "body_rate": BODY_MIN_RATE, "per_source":
-    PER_SOURCE_CONNECTIONS}.
+    PER_SOURCE_CONNECTIONS}. `on_listen`, if given, is called with the port once the socket is bound.
     """
     import eventlet
     import eventlet.green.socket
@@ -663,6 +663,8 @@ def serve(app, host, port, ssl_args=None, idle_seconds=IDLE_SECONDS, io_timeout=
     # start fails at once with "address in use". Nothing here needs it: one process serves the port, and
     # SO_REUSEADDR (still set) is what lets a restart bind past connections left in TIME_WAIT.
     sock = eventlet.listen(addresses[0][4], addresses[0][0], reuse_port=False)
+    if on_listen is not None:
+        on_listen(sock.getsockname()[1])
     if ssl_args:
         ctx = tls_context(ssl_args["certfile"], ssl_args["keyfile"], eventlet.green.ssl)
         sock = ctx.wrap_socket(sock, server_side=True)

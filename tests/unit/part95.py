@@ -332,7 +332,7 @@ _out95 = _js95(_name95, (
     "function _histChart(){ drawn++; } function _histLbl(){ return ''; } function _ds(){ return {}; }\n"
     "function _histXScale(){ return {}; } var _histTimes = {}, _histX = {};\n"
     "global.applyPlayersVisibility = () => { wanted = 'applied'; };\n"
-    "var _CAN_MODERATE = true;\n"),
+    "var _CAN_MODERATE = true; global.stillOn = read => { const was = read(); return () => read() === was; };\n"),
     ("function _r25c_histUnread(", "window.loadHistory = function(", "function renderPlayers("), (
     "  const empty = document.getElementById('hist-empty'), out = {};\n"
     "  document.getElementById('players-card').style.display = '';\n"

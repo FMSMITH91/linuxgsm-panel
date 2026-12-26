@@ -229,7 +229,7 @@ def _code212(uid, code, n):
     """Answer the 2FA prompt with `code`; True if that signed the account in."""
     c = _client212("198.51.100.%d" % n)
     with c.session_transaction() as s:
-        s["_2fa_pending"] = uid
+        s["_2fa_pending"], s["_2fa_epoch"] = uid, 0
         s["_2fa_at"] = _time212.time()
     c.post("/login", data={"totp_code": code})
     return _signed_in212(c, uid)

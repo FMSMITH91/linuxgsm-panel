@@ -218,7 +218,7 @@ check("config route: the reply goes through the secrets mask (a viewer it keeps 
 _writes_cmpc_ = []
 
 
-def _capture_cmpc_(server, user, path, content, selfname):
+def _capture_cmpc_(server, user, path, content, selfname, before=""):
     _writes_cmpc_.append((path, content.decode() if isinstance(content, bytes) else content))
     return True, ""
 

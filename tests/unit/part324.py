@@ -49,8 +49,8 @@ from panel.db.models import (AuditLog as _Audit324, GameServer as _GS324, Remote
 from panel.ops.ssh_manager import _core as _core324, portscan as _ps324, websites as _sw324
 from panel.routes import _shared as _sh324, server_detail as _sd324
 from panel.security.auth import log_action as _log324
-from panel.services import (game_updates as _gu324, monitoring as _mon324, notifications as _nt324, updates as _u324,
-                            updates_auto as _ua324)
+from panel.services import (game_updates as _gu324, monitoring as _mon324, notifications as _nt324, stopped_servers as _ss324,
+                            updates as _u324, updates_auto as _ua324)
 
 _ROWS324 = {"sites": [], "remotes": [], "users": [], "servers": []}
 _V324, _O324 = "198.51.100.7", "198.51.100.23"
@@ -346,6 +346,7 @@ def _window_run324(gs, answers):
     _gu324.note_output(gs.id, _STEAM324)
     start = _db324.session.query(_db324.func.max(_Audit324.id)).scalar() or 0
     _ua324._DONE.clear()
+    _ss324.clear(gs.id)         # a server the run before left stopped is waited for (stopped_servers)
     _ua324.tick(_p9, now=_IN324)
     rows = [(a.action, a.detail, bool(a.success)) for a in _Audit324.query.filter(
         _Audit324.id > start, _Audit324.game_server_id == gs.id, _Audit324.action == "update_left_stopped")]
@@ -739,11 +740,14 @@ def _apply324(d, old_text, new_text, admin):
         with open(conf, "w", encoding="utf-8") as fh:
             fh.write(text)
         return True
+    journal = os.path.join(d, "journald.conf")
+    with open(journal, "w", encoding="utf-8") as fh:     # as installed: nothing to restart
+        fh.write(_H322.WEB_JOURNAL_TEXT % _H322.WEB_LOG_DAYS)
     sock = "\0lgsm-unit-p324-%s" % os.urandom(8).hex()
     server = _admin_server324(sock, got) if admin else None
     me = _NS324(pw_uid=os.getuid(), pw_gid=os.getgid(), pw_name="lgsmweb")
     seams = _Seams322(WEB_PROXY_BIN=_shutil324.which("true") or "/bin/true", pwd=_NS324(getpwnam=lambda n: me),
-                      WEB_PROXY_CONF=conf, WEB_PROXY_CERTS=os.path.join(d, "certs"), WEB_PROXY_ADMIN=_ADMIN_PATH324,
+                      WEB_JOURNAL_CONF=journal, WEB_PROXY_CONF=conf, WEB_PROXY_CERTS=os.path.join(d, "certs"), WEB_PROXY_ADMIN=_ADMIN_PATH324,
                       socket=_SocketShim324(sock),
                       WEB_START_POLL=0, resolve=lambda name: name, _run_quiet=_quiet, _web_validated=_validated,
                       _web_listen_ok=lambda text, pw: (text, ["127.0.0.1"]), _web_write=lambda path, data, mode, *a:

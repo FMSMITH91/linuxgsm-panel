@@ -150,7 +150,7 @@ def parse_status(kv, unb64):
 def _health_doc(text):
     try:
         doc = json.loads(text) if text else None
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return doc if isinstance(doc, dict) and doc.get("schema") == 1 else None
 
@@ -356,7 +356,7 @@ def _reload_answer(text):
     line = (text or "").strip().splitlines()[-1:] or [""]
     try:
         doc = json.loads(line[0])
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if isinstance(doc, dict) and isinstance(doc.get("result"), dict):
         doc = doc["result"] if doc.get("ok") is True else None
@@ -438,7 +438,7 @@ def _last_json(out):
     line = (out or "").strip().splitlines()[-1:] or [""]
     try:
         return json.loads(line[0])
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 

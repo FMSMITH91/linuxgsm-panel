@@ -79,6 +79,7 @@ def _wipe_stubs162(got, wipe=None):
     _p9_patch(_sh162, "_alert_backup", lambda *a, **k: got["alerts"].append(a[2]))
     _p9_patch(_sh162, "_reboot_holds", lambda gs: False)
     _p9_patch(_lgp162, "timeout_for", lambda *a, **k: 900)
+    _p9_patch(_hr162, "probe_server", lambda *a, **k: {"session": 1})
     _p9_patch_sm("run_as_game_user", _run)
 
 

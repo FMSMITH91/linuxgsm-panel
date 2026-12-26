@@ -349,11 +349,15 @@ def _check(site, row):
     site's (website_ownership.prove). In tunnel mode a domain shown to be the site's is served as soon as it is
     (its DNS points at the tunnel's provider), so it is applied then too.
     """
-    state, addrs, hosts = _dns.check(row.domain, site.remote)
+    # no_autoflush: the proof below may look a record up, and a query before it would write what the
+    # DNS check changed first, holding the database's one write lock until that lookup answers.
+    with db.session.no_autoflush:
+        state, addrs, hosts = _dns.check(row.domain, site.remote)
+        was, before = _own.proven(row), row.owner_proof
+        proof = _own.prove(site, row, state, current_user)
     row.dns_state, row.last_check_at = state, utcnow()
     row.dns_cdn = _dns.provider(addrs) if state == "cdn" else ""
-    was, before = _own.proven(row), row.owner_proof
-    row.owner_proof = _own.prove(site, row, state, current_user)
+    row.owner_proof = proof
     _note_inherited(site, row, before)
     newly = _verify_now(row, state)
     dropped = _unshown(row, was)

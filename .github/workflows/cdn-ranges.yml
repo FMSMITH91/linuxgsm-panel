@@ -6,8 +6,10 @@ name: CDN ranges
 # accepts a CDN's list only when every entry is a canonical public network and both families are there,
 # and when the catalog changed this pushes one branch with the new ranges (the commit is made through
 # GitHub's API, so GitHub signs it) and opens one issue that names it. A CDN whose list is refused keeps
-# its networks and turns the run red; the others are still proposed. Panels get the ranges in the next
-# signed catalog, never by fetching them. It opens no pull request: the repository does not let GitHub
+# its networks and is a warning on the run; the others are still proposed. It is not a failed check: the check
+# lands on main's newest commit, where the panels' update gate and deploy.yml read a failure as a broken release,
+# and a CDN's page says nothing about that commit. Panels get the ranges in the next signed catalog, never by
+# fetching them. It opens no pull request: the repository does not let GitHub
 # Actions create or approve pull requests (kept off: OWASP Top 10 CI/CD Security Risks, CICD-SEC-1), so a
 # person opens it from the branch, its checks run as theirs, and they review and merge it. While this
 # workflow's issue is open, no second branch or issue is made.
@@ -35,7 +37,7 @@ jobs:
       issues: write          # the issue that names the branch
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -50,9 +52,14 @@ jobs:
           persist-credentials: false
       - name: Fetch and check the published ranges
         id: check
+        timeout-minutes: 4   # these two steps stay under the job's: a job that times out is a failed check
+        continue-on-error: true
         shell: bash   # pipefail: a refused list fails this step through the tee
         run: python3 -I .github/scripts/cdn_ranges.py check | tee -a "$GITHUB_OUTPUT"
       - name: Push a branch and open an issue with the new ranges
+        id: propose
+        timeout-minutes: 4
+        continue-on-error: true
         if: ${{ !cancelled() && steps.check.outputs.changed == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,3 +82,7 @@ jobs:
             -f message="${TITLE}" \
             -f content="$(base64 -w0 "${path}")" >/dev/null
           gh issue create --repo "${REPO}" --title "${TITLE}" --body "A CDN's published ranges (Cloudflare: www.cloudflare.com/ips-v4 and ips-v6; Fastly: api.fastly.com/public-ip-list) differ from the catalog's sites.presets. Every entry was checked as a canonical public network by .github/scripts/cdn_ranges.py. Branch: \`${branch}\`. Open the pull request from it (https://github.com/${REPO}/compare/catalog...${branch}); its required checks then run, and panels receive the ranges with the next signed catalog."
+      - name: Say that a list was refused or a branch not made (a warning)
+        if: steps.check.outcome == 'failure' || steps.propose.outcome == 'failure'
+        run: |
+          echo "::warning title=CDN ranges::A CDN's list was refused, or the branch or issue could not be made: the failed step's log says which. It holds no update back."

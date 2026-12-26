@@ -26,6 +26,7 @@ import os
 import subprocess  # nosec B404 - curl, with a fixed argument list (upstream_sources.fetch)
 import sys
 import tarfile
+import urllib.parse
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -39,7 +40,21 @@ Refused = SRC.Refused
 
 def fetch(url, limit=SRC.META_MAX, headers=None, method="GET"):
     """upstream_sources.fetch with the standard subprocess runner (the panel passes its own)."""
-    return SRC.fetch(url, limit, headers, method, run=subprocess.run)
+    return SRC.fetch(url, limit, _api_headers(url, headers), method, run=subprocess.run)
+
+
+def _api_headers(url, headers):
+    """`headers`, with the job's read-only token when `url` is on api.github.com and GITHUB_TOKEN is set.
+
+    GitHub allows 60 unsigned API requests an hour per address, and hosted runners share addresses, so unsigned
+    checks were refused (403) on some days. No other host is sent the token: it is added for this host alone,
+    curl reads it from a file, and SRC.fetch drops it when a redirect leaves the host (OWASP CI/CD Security
+    Cheat Sheet, "Secrets Management" and "Least Privilege").
+    """
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token or urllib.parse.urlsplit(url).hostname != "api.github.com":
+        return headers
+    return {**(headers or {}), "Authorization": "Bearer " + token}
 
 
 ARCHIVE_MAX = 96 * 1024 * 1024

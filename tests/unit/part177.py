@@ -384,6 +384,7 @@ _sd_cut177 = sd_js[sd_js.find("function _r25c_histUnread("):_sd_end177]
 
 js_stage = r"""
 global.window = global;
+global.stillOn = read => { const was = read(); return () => read() === was; };     // panel.js
 const els = {}, built = {}, urls = [];
 let replyWith, clickFn = null;
 const canvas = id => ({id, getContext: () => ({id})});

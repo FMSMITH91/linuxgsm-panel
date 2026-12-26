@@ -10,7 +10,7 @@ from panel.services.bots.commands import (BUSY_REPLY, CommandWorker, _bot_origin
     _hosts_text, _reply_header, _players_text, _say_text,
     _servers_text, _status_text, action_ack, update_outcome_text, working_ack,
     UPDATE_RUNNING_REPLY, audit_bot_action, bot_update_status, command_refusal,
-    panel_update_requested, queue_panel_update, sender_id, spend_update_check,
+    panel_update_requested, queue_panel_update, spend_update_check,
     update_rate_reply, while_typing, _r23a_update_busy_reply, poke_typing, start_typing, stop_typing)
 from panel.db.models import (LOCAL_HOST_LABEL)
 import functools
@@ -142,8 +142,8 @@ def _dc_on_message(app, _tok, msg_channel, author_is_bot, content, author=None):
     refusal = command_refusal("discord", _parse_dc_command(text), _command_arg(text),
                               author, notifications.command_users(_dc))
     if refusal:
-        _log.info("discord: refused a command from user %s, who is not on the allowed "
-                  "list", sender_id(author) or "?")
+        # The refusal tells the sender their own id; the journal does not keep it.
+        _log.info("discord: refused a command from a user who is not on the allowed list")
         _dc_reply(_tok, _chan, refusal)
         return
     _dc_dispatch(app, _tok, _chan, text, author)

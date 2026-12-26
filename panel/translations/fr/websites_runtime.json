@@ -58,5 +58,6 @@
   "The app's variables were written.": "Les variables de l'application ont été écrites.",
   "The website's files and units were written.": "Les fichiers et les unités du site web ont été écrits.",
   "The web proxy with the page cache was built, but the new program failed its check, so the plain one was kept. The panel's log has the reason.": "Le proxy web avec le cache des pages a été construit, mais le nouveau programme a échoué à sa vérification ; le proxy simple a donc été conservé. Le journal du panneau en donne la raison.",
-  "The web proxy with the page cache could not be installed, so the plain one was kept. The panel's log has the reason.": "Le proxy web avec le cache des pages n'a pas pu être installé ; le proxy simple a donc été conservé. Le journal du panneau en donne la raison."
+  "The web proxy with the page cache could not be installed, so the plain one was kept. The panel's log has the reason.": "Le proxy web avec le cache des pages n'a pas pu être installé ; le proxy simple a donc été conservé. Le journal du panneau en donne la raison.",
+  "The old tunnel connector could not be stopped and removed on the host, so it may still be connected to Cloudflare. Check that the host answers, then apply again.": "L'ancien connecteur de tunnel n'a pas pu être arrêté et supprimé sur l'hôte : il est peut-être encore connecté à Cloudflare. Vérifiez que l'hôte répond, puis appliquez à nouveau."
 }

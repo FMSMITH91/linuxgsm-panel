@@ -239,7 +239,7 @@ def _jar_id(text):
     """The "id" of a server jar's version.json text, or None."""
     try:
         data = json.loads(text or "")
-    except ValueError:
+    except (ValueError, RecursionError):
         data = None
     return data.get("id") if isinstance(data, dict) else None
 
@@ -308,7 +308,7 @@ def manifest_header(text):
     """(uuid, version list, name) from a manifest.json's text, or None when it does not read as one."""
     try:
         data = json.loads(text or "")
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     header = data.get("header") if isinstance(data, dict) else None
     if not isinstance(header, dict) or not _valid_header(header.get("uuid"), header.get("version")):
@@ -329,7 +329,7 @@ def world_list(text):
         return []
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):     # a RecursionError: nested deeper than the parser goes
         return None
     return data if isinstance(data, list) else None
 

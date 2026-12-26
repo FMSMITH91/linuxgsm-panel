@@ -1011,7 +1011,11 @@
         <details class="uid-about mb-1">
           <summary class="small text-secondary"><span>Public SSH from the internet</span> (<span>port</span> <span data-ssh-public-ports>…</span>) <span class="ms-1">Currently: <strong id="ssh-mode">…</strong></span>
             <i class="bi bi-info-circle uid-about-i" aria-hidden="true"></i></summary>
+          {% if status and status.tailscale_ssh.enabled %}
           <p class="small text-secondary mb-1">Tailscale SSH keeps working regardless — rate-limit or disable public SSH once you're on the tailnet.</p>
+          {% else %}
+          <p class="small text-secondary mb-1">With the tailscale0 interface allowed, SSH to this host's tailnet address keeps working regardless — rate-limit or disable public SSH once you're on the tailnet.</p>
+          {% endif %}
         </details>
         <div class="d-flex gap-2 flex-wrap">
           <button class="btn btn-sm btn-outline-secondary" data-ssh-btn="allow" data-action="sshMode" data-args='["allow"]' title="Open the SSH port to the internet">Allow</button>
@@ -1117,8 +1121,8 @@
             {# connect_address brackets an IPv6 host, as the dashboard and the Join link do:
                `2001:db8::5:27015` gives no way to tell where the address ends. #}
             {% set shown = gs.connect_address(addr) %}
-            <code class="text-info copy-addr cursor-pointer fs-r80" title="{{ t('Click to copy') }}" data-i18n-title="Click to copy"
-                  data-copy="{{ shown }}">{{ shown }}</code>
+            <button type="button" class="copy-btn copy-addr font-monospace text-info fs-r80" title="{{ t('Click to copy') }}" data-i18n-title="Click to copy"
+                    data-copy="{{ shown }}" data-no-i18n>{{ shown }}</button>
             {% set join_url = gs.connect_uri(addr) %}
             {% if join_url %}
             <a class="btn btn-success btn-sm py-0 px-1 ms-1 join-link fs-r70" rel="noopener"
@@ -1158,13 +1162,13 @@
 </div>
 {% endif %}
 
-{# Databases kept on this host after their game server was removed from the panel (routes/databases.py).
+{# Databases kept on this host after their game server or website was removed from the panel (routes/databases.py).
    Hidden (d-none, which the tab switch leaves alone) until host_databases.js finds one. #}
 {% if db_tab().manage %}
 <div class="card mt-3 d-none" data-mtab="overview" id="host-db-card">
-  <div class="card-header"><i class="bi bi-database"></i> Databases with no game server</div>
+  <div class="card-header"><i class="bi bi-database"></i> Databases with no game server or website</div>
   <div class="card-body">
-    <p class="small text-secondary mb-2">These databases belonged to game servers that were removed from the panel. Delete one you no longer need: a copy is kept on the host for 30 days.</p>
+    <p class="small text-secondary mb-2">These databases belonged to game servers or websites that were removed from the panel. Delete one you no longer need: a copy is kept on the host for 30 days.</p>
     <ul class="list-unstyled mb-0 d-flex flex-column gap-1" id="host-db-list"></ul>
   </div>
 </div>

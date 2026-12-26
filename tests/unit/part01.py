@@ -2349,7 +2349,7 @@ try:
     _one = _wcalls[0] if _wcalls else ""
     check("upload: ...and that single command still carries the home-dir guard",
           "realpath -m" in _one and "__OUTSIDE_HOME__" in _one, _one[:110])
-    check("upload: ...still creates the parent directory", "mkdir -p" in _one, _one[:110])
+    check("upload: ...still creates the parent directory", 'mkdir -- "./$seg"' in _one, _one[:110])
     # The old form decoded straight over the destination, so a failure part-way left the real file
     # truncated. A rename inside the same directory is atomic: old file, or whole new file.
     check("upload: ...and lands the file with an atomic rename, never a partial overwrite",

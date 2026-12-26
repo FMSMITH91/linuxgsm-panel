@@ -50,7 +50,7 @@ jobs:
         target: [ game_status, firewall, config, fail2ban, console, cron, db_data, push, upload_scan ]
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -84,6 +84,8 @@ jobs:
               'panel/core/terminal.py'
               # The host read's interface rule (ssh_manager/_core imports it).
               'panel/ops/netdev.py'
+              # files.py holds a website's commands to its folder with this
+              'panel/ops/folder_hold.py'
               # The live reads' /proc text and parsers (ssh_manager/_core imports it).
               'panel/ops/live_read.py'
               # ...and the panel modules those targets import, which Atheris instruments and the
@@ -114,6 +116,11 @@ jobs:
               'panel/core/stdin_chunks.py'
               # The outside-services switches (ssh_manager/_core imports them).
               'panel/core/outside_services.py'
+              # The measured hub's lag, the logins an SSH client was opened with and the alerts' second try, which
+              # the modules above import.
+              'panel/core/runtime_stats.py'
+              'panel/ops/conn_changes.py'
+              'panel/services/alert_retry.py'
               # The push alerts' parsers (fuzz_push).
               'panel/services/__init__.py'
               'panel/services/webpush.py'

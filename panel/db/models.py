@@ -234,8 +234,8 @@ class User(UserMixin, db.Model):
     # putting back the one you just left, which is what a person does when they are asked to
     # change a password they did not want to change.
     password_history = db.Column(db.Text, default="")
-    # Highest TOTP timestep already accepted for this user. A code stays valid for ~90s (the step
-    # plus one either side for clock skew), so "is this code valid" alone lets an observed code be
+    # Highest TOTP timestep already accepted for this user. A code stays valid for ~60s (its step
+    # and the next one), so "is this code valid" alone lets an observed code be
     # replayed for the rest of that window. Recording the step makes each one single-use.
     last_totp_step = db.Column(db.Integer, default=0, nullable=False)
     language = db.Column(db.String(5), default="en")  # UI language: en / es / fr
@@ -2023,6 +2023,8 @@ _LIGHT_MIGRATIONS = {
     ("website_domain", "owner_note"): "ALTER TABLE website_domain ADD COLUMN owner_note VARCHAR(200) DEFAULT ''",
     # Empty on upgrade: migration 6 gives each site its value.
     ("website", "domain_proof"): "ALTER TABLE website ADD COLUMN domain_proof VARCHAR(64) DEFAULT ''",
+    # Empty on upgrade: no site's disk use was measured before (services/website_disk measures each within minutes).
+    ("website", "disk_state"): "ALTER TABLE website ADD COLUMN disk_state VARCHAR(8) DEFAULT ''",
 }
 
 

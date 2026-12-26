@@ -41,6 +41,8 @@ CONSOLE_REFUSED = ("The live console uses this path, so it is not changed over S
                    "and use the panel's file manager if it really must change.")
 TOO_BIG = "This upload is larger than the panel's SFTP size limit."
 NO_SPACE = "There is not enough free space on the server's host for this upload."
+SITE_FULL = ("This website has no room left for this upload under its disk limit. Delete something first (its backups count "
+             "too), or ask an administrator to raise the limit.")
 NOT_A_FILE = "Only files can be opened."
 TOP_REFUSED = "The top folder lists your servers; files go inside a server's folder."
 CROSS_SERVER = "Files can only be moved within one server's folder."
@@ -207,6 +209,7 @@ class Files:
         cfg = _rawlts_cfg_path(posixpath.join("/home", target.user, _home_rel(target, rel)))
         info = {"rel": rel, "real": real, "existed": a is not None, "old": a or {},
                 "limit": self._limit(backend, real, _room_of(a, cfg, flags)),
+                "site_limit": self._site_limit(vfs, path, target, _room_of(a, cfg, flags)),
                 "readable": (flags & 3) == _os.O_RDWR, "mode": _mode_attrs(attr) if a is None else {},
                 "exclusive": bool(flags & _os.O_EXCL)}
         if cfg:
@@ -237,6 +240,15 @@ class Files:
             return self.cap
         have = (existing or {}).get("size", 0)
         return min(self.cap, max(0, free - sc.FREE_SPACE_SLACK) + have)
+
+    @staticmethod
+    def _site_limit(vfs, path, target, existing):
+        """The largest end offset a website's disk limit leaves an upload, or None (a game server, or unknown).
+
+        OWASP File Upload Cheat Sheet, "Upload and Download Limits": the web file manager counts it too.
+        """
+        room = vfs.room(path) if getattr(target, "prefix", "") else None
+        return None if room is None else room + (existing or {}).get("size", 0)
 
     # ── changes ──
     def change(self, vfs, op, path, new=None, attr=None):
@@ -305,7 +317,7 @@ class Files:
         if "size" in attrs and attrs["size"] > self.cap:
             raise _refused(SFTP_FAILURE, TOO_BIG)
         if attrs:
-            backend.setstat(real, attrs)
+            (backend.setstat_open if getattr(target, "hold", "") else backend.setstat)(real, attrs)
         if "mode" in attrs or "size" in attrs:
             vfs.audit(target, "edit_file", "%s (%s)" % (rel, _attr_words(attrs)))
         return SFTP_OK
@@ -539,11 +551,14 @@ class WriteHandle(_Handle):
         return SFTP_OK
 
     def _size_problem(self, end):
-        """Why a write reaching offset `end` is refused (the cap, the free space, a staged config's size)."""
+        """Why a write reaching offset `end` is refused (the cap, the free space, a site's limit, a staged config's size)."""
         if end > self.vfs.service.files.cap:
             return TOO_BIG
         if end > self.info["limit"]:
             return NO_SPACE
+        site_limit = self.info.get("site_limit")
+        if site_limit is not None and end > site_limit:
+            return SITE_FULL
         if self.stage is not None and end > STAGE_MAX:
             return STAGE_TOO_BIG
         return None
@@ -644,17 +659,32 @@ class WriteHandle(_Handle):
         return self._into_place(self._close_on_host(why))
 
     def _close_on_host(self, why):
-        """Close the host's handle, if one is open; `why`, or the close's own failure."""
+        """Close the host's handle, if one is open, a whole staged copy with the old file's mode; `why`, or what failed."""
         if self.handle is None:
             return why
+        why = why or self._keep_mode()
         try:
             self.backend.close_handle(self.handle)
         except bk.BackendError as exc:
             return why or str(exc) or WRITE_FAILED
         return why
 
+    def _keep_mode(self):
+        """Give a staged copy the mode of the file it replaces; None, or why that failed.
+
+        On the open handle: by path, a folder swapped for a link meanwhile would send the change elsewhere.
+        """
+        old = self.info.get("old") or {}
+        if not (self.info.get("staged_to") and self.info["existed"] and "mode" in old):
+            return None
+        try:
+            self.backend.fsetstat(self.handle, {"mode": old["mode"] & 0o7777})
+        except bk.BackendError as exc:
+            return str(exc) or WRITE_FAILED
+        return None
+
     def _into_place(self, why):
-        """Rename the staged copy over the file (with the file's mode), or remove it when the upload failed."""
+        """Rename the staged copy over the file, or remove it when the upload failed."""
         staged = self.info.get("staged_to")
         if staged is None or (self.stage is not None and self.handle is None):
             return why
@@ -673,12 +703,10 @@ class WriteHandle(_Handle):
         return why
 
     def _place(self, staged):
-        """Give the staged copy the old file's mode and rename it to the file's name. Raises BackendError.
+        """Rename the staged copy to the file's name. Raises BackendError.
 
         An exclusive create never replaces: RENAME fails when the name exists by now.
         """
-        if self.info["existed"] and "mode" in self.info.get("old", {}):
-            self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
         (self.backend.rename if self.info.get("exclusive") else self.backend.replace)(staged, self.info["real"])
 
     def _write_stage(self):

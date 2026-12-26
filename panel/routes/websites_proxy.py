@@ -423,6 +423,10 @@ def _apply(remote, row):
     ok, said = _w.host_call(_sw.tunnel_apply, remote, row)
     if ok:
         ok, said = _w.reconcile_proxy(remote)
+    elif not tunnel:
+        # The connector of the mode before would not go: said, but the mode chosen now is still applied.
+        applied, why = _w.reconcile_proxy(remote)
+        said = said if applied else why
     row.last_error = "" if ok else i18n.tr(said)[:200]
     db.session.commit()
     if tunnel and not ok:

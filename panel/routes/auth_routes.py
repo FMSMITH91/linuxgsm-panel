@@ -6,6 +6,8 @@ import collections
 import re
 from datetime import timedelta
 from contextlib import (suppress)
+from sqlalchemy import inspect
+from sqlalchemy.exc import InvalidRequestError
 from flask import (after_this_request, flash, g, jsonify, redirect, render_template, request, session, url_for)
 from flask_login import (current_user, login_required, login_user, logout_user)
 from panel.core import (i18n)
@@ -25,7 +27,7 @@ import time
 from app import (LOGIN_MAX_FAILS, LOGIN_WINDOW, _LOGIN_BLOCK_LOGGED, _LOGIN_FAILS,
     _LOGIN_FAILS_LOCK, _authlog, _log, _log_ip, _maybe_alert_admin_bruteforce,
     _has_remember_cookie, _prune_login_fails, _qr_svg, _register_session, _session_label)
-from panel.routes._shared import (REAUTH_BLOCKED_MSG, reauth_password, reauth_release,
+from panel.routes._shared import (REAUTH_BLOCKED_MSG, SESSION_ENDED, reauth_password, reauth_release,
     reauth_reserve, spend_totp_step)
 
 
@@ -254,13 +256,16 @@ def _register_account(app):
             return _auth_token_refused(u, "wrong password")
         # Checked LAST, and in this order, for the reasons account_2fa_disable spells out: a
         # one-time backup code must never be spent on an otherwise-invalid request, and a TOTP
-        # code stays valid for ~90s, so verify_totp_STEP plus the last_totp_step comparison is
+        # code stays valid for ~60s, so verify_totp_STEP plus the last_totp_step comparison is
         # what makes an observed code single-use rather than replayable for the rest of its window.
         code = (request.form.get("totp_code") or "").strip()
         if u.totp_enabled:
             _why = _auth_token_totp_refusal(u, code)
             if _why is not None:
                 return _auth_token_refused(u, _why)
+        if not account_guard.hold_session(u):       # signed out while the proof was checked: see hold_session
+            flash(SESSION_ENDED, "danger")
+            return _auth_token_refused(u, "the session was signed out while the password was being checked")
         token = u.generate_api_token()
         _days = _token_days(request.form.get("expires_days"))
         u.api_token_expires = (utcnow() + timedelta(days=_days)) if _days else None
@@ -405,6 +410,21 @@ def _register_language(app):
         return resp
 
 
+def _enrol_refusal(u, step):
+    """Spend the code that turns 2FA on; None, or the answer when it is spent or the session has ended."""
+    if not spend_totp_step(u, step):
+        db.session.rollback()
+        flash("That code has already been used — wait for your authenticator to show the next one.", "danger")
+        return redirect(url_for("account_2fa_enable"))
+    if account_guard.hold_session(u):
+        return None
+    # Signed out while the backup codes were hashed.
+    log_action(u, "2fa_enabled", target=u.username, success=False,
+               detail="refused: the session was signed out while the password was being checked")
+    flash(SESSION_ENDED, "danger")
+    return redirect(url_for("login"))
+
+
 def _flash_2fa_enabled(user):
     """Rotate `user`'s sessions after turning 2FA on, and say so (account_guard.rotate_sessions)."""
     if account_guard.rotate_sessions(user):
@@ -452,7 +472,7 @@ def _register_2fa_and_profile(app):
             # authenticator code, and the one the earlier audit missed. Login refuses a step that
             # has already been spent (see the comment there), and last_totp_step defaults to 0, so
             # enrolling without recording the step left the very code that turned 2FA on still
-            # good at /login for the rest of its ~90s window: step S vs 0 passes the guard. The
+            # good at /login for the rest of its ~60s window: step S vs 0 passes the guard. The
             # other two live-code routes — login step 2 and account_change_password — both switched
             # to the step form for exactly this reason.
             _enrol_step = (verify_totp_step(secret, request.form.get("totp_code", ""))
@@ -471,11 +491,9 @@ def _register_2fa_and_profile(app):
                 # handler until the busy timeout. Wasted on a refused spend, which is rare.
                 codes = generate_backup_codes()
                 current_user.set_backup_codes(codes)
-                if not spend_totp_step(_u, _enrol_step):
-                    db.session.rollback()
-                    flash("That code has already been used — wait for your authenticator to show "
-                          "the next one.", "danger")
-                    return redirect(url_for("account_2fa_enable"))
+                refused = _enrol_refusal(_u, _enrol_step)
+                if refused is not None:
+                    return refused
                 current_user.totp_secret = encrypt_secret(secret)
                 current_user.totp_enabled = True
                 db.session.commit()
@@ -815,6 +833,50 @@ def _note_lockout(who, ip, now):
                          "(last from %s)." % (who, minutes, ip))
 
 
+def _sign_in_stands(user):
+    """Whether what this sign-in proved is still what the account asks for, now that its row is written.
+
+    The password check yields the hub (and a second factor is another request), so the password may have been
+    changed or reset, every session signed out, 2FA switched on or the account deactivated since the proof
+    was given: g._login_proof, (the account's auth_epoch when the check began, whether a second factor was
+    given), which each way in sets before it checks anything. Every one of those bumps the epoch or shows on
+    the row. Without this the session was registered after the reset had cleared the rows, and its cookie
+    carried the NEW epoch: a full session proved with the old password (OWASP Forgot Password Cheat Sheet,
+    "Account Recovery After Suspected Compromise").
+
+    Asked after the row is inserted and from a fresh read, whose epoch is the one login_user then puts in the
+    cookie: a reset that lands later still, from the recovery CLI too, leaves a cookie of the old epoch, which
+    the loader refuses.
+    """
+    epoch, second = g.get("_login_proof") or (None, False)
+    try:
+        db.session.refresh(user)
+    except InvalidRequestError:       # the account was deleted meanwhile
+        return False
+    return bool(user.is_active and epoch == (user.auth_epoch or 0) and (second or not user.totp_enabled))
+
+
+def _sign_in_superseded(user):
+    """Refuse, audited, a sign-in the account moved on from while it was being checked; its new row goes."""
+    from panel.db.models import UserSession
+    sid = getattr(user, "_sid", None)
+    UserSession.query.filter_by(sid=sid).delete(synchronize_session=False)
+    db.session.commit()
+    who = User.query.filter_by(id=inspect(user).identity[0]).first()
+    log_action(None, "login_failed", actor=who.username if who else "(deleted)", success=False,
+               detail="refused: the account's password, sessions or 2FA changed while signing in")
+    flash("Signing in could not be completed just now — please try again in a moment.", "danger")
+    return render_template("login.html")
+
+
+def _row_refusal(user, remember):
+    """Record this sign-in's session row; None, or the page that refuses the sign-in."""
+    if not _register_session(user, remember):
+        flash("Signing in could not be completed just now — please try again in a moment.", "danger")
+        return render_template("login.html")
+    return None if _sign_in_stands(user) else _sign_in_superseded(user)
+
+
 def _login_succeed(attempt, user, remember):
     """Establish the authenticated session for `user` and redirect to a same-site ?next= path."""
     ip = attempt.ip
@@ -840,10 +902,9 @@ def _login_succeed(attempt, user, remember):
     # fell out of it never expired server-side, never appeared on the account page, and was bound
     # to no client (see _register_session). Not a failed login either — the password was right —
     # so nothing is counted against the throttle; the person is simply asked to try again.
-    if not _register_session(user, remember):
-        flash("Signing in could not be completed just now — please try again in a moment.",
-              "danger")
-        return render_template("login.html")
+    refused = _row_refusal(user, remember)
+    if refused is not None:
+        return refused
     login_user(user, remember=remember)
     # A fresh device cookie for this browser (a new nonce each sign-in): from now on the name's
     # sign-in pause does not hold it (device_cookie, account_guard).
@@ -896,13 +957,29 @@ def _login_succeed(attempt, user, remember):
     return redirect(next_page)
 
 
+# A code from a phone whose clock runs ahead is one the panel has not reached yet (verify_totp_step).
+WRONG_2FA = ("Invalid authentication code or backup code. If it was the code your app shows now, check that your "
+             "phone sets its clock automatically.")
+
+
+def _prompt_over(attempt, u):
+    """Whether the two-factor prompt for `u` has run out: five minutes, or the account moved on.
+
+    The password step's proof is of the account as it was then: after a password change, a reset or "sign out
+    everywhere" (each bumps the epoch) the prompt is as dead as the sessions those ended.
+    """
+    epoch = session.get("_2fa_epoch")
+    g._login_proof = (epoch, True)
+    return attempt.now - session.get("_2fa_at", 0) > 300 or bool(u and epoch != (u.auth_epoch or 0))
+
+
 def _login_second_factor(attempt, pending_id):
     """Step 2: the 2FA code (or a backup code) for a login that passed the password step."""
-    if attempt.now - session.get("_2fa_at", 0) > 300:   # prompt expires after 5 min
+    u = db.session.get(User, pending_id)
+    if _prompt_over(attempt, u):
         session.pop("_2fa_pending", None)
         flash("The two-factor prompt expired — please log in again.", "danger")
         return render_template("login.html")
-    u = db.session.get(User, pending_id)
     entered = request.form.get("totp_code", "")
     if u and u.is_active and u.totp_enabled:
         # A per-ACCOUNT budget, the one every other live-code check spends (reauth_reserve). The
@@ -929,7 +1006,7 @@ def _login_second_factor(attempt, pending_id):
                        detail=f"{u.backup_codes_remaining} codes left")
             reauth_release(u, stamp)
             return _login_succeed(attempt, u, bool(session.get("_2fa_remember")))
-    return _login_fail(attempt, "Invalid authentication code or backup code.",
+    return _login_fail(attempt, WRONG_2FA,
                        attempted=(u.username if u else None), reason="wrong 2FA code", two_factor=True)
 
 
@@ -941,8 +1018,8 @@ def _login_totp_code(attempt, u, entered, stamp=None):
     _step = verify_totp_step(u.totp_secret_plain, entered)
     if _step is None:
         return None
-    # Single-use: a TOTP code is valid for ~90s (its step plus one either side
-    # for skew), so accepting it on "is it valid" alone lets a code that was
+    # Single-use: a TOTP code is valid for ~60s (its step and the
+    # next one), so accepting it on "is it valid" alone lets a code that was
     # observed once be replayed for the rest of that window. Refuse any step
     # already spent — committed BEFORE the session is granted so a crash
     # between the two can't leave the step unspent.
@@ -1005,9 +1082,13 @@ def _login_password(attempt):
     # The same hashing work whether the name has an active account or not, and whatever format its
     # hash is in (login_password_check), so the response time does not say which.
     active = bool(user and user.is_active)
-    if login_password_check(password, user.password_hash if active else None) and active:
+    checked = user.password_hash if active else None
+    if active:
+        g._login_proof = (user.auth_epoch or 0, False)       # before the hash yields: _sign_in_stands
+    if login_password_check(password, checked) and active:
         account_guard.account_release(slot)
-        return _login_password_ok(attempt, user, password, remember)
+        _upgrade_hash(user, checked, password)
+        return _login_password_ok(attempt, user, remember)
     # Reason for the audit log only — the flash message below stays generic so a real
     # attacker still can't tell existing usernames from wrong passwords (no enumeration).
     _reason = ("no such user" if not user
@@ -1016,15 +1097,25 @@ def _login_password(attempt):
     return _login_fail(attempt, "Invalid username or password.", reason=_reason)
 
 
-def _login_password_ok(attempt, user, password, remember):
+def _upgrade_hash(user, checked, password):
+    """Re-encode a legacy hash, now that `password` is known to match it (`checked`, the hash just verified).
+
+    NOT set_password(): the password did not change, so this must not push a hash into the reuse history or
+    touch auth_epoch; nobody should be signed out, or told they cannot reuse their own password, because of a
+    format upgrade. Written only over the hash that was verified: both hashes yield, and a password reset that
+    lands meanwhile would be replaced by a hash of the OLD password (OWASP Password Storage Cheat Sheet,
+    "Upgrading Legacy Hashes").
+    """
+    if not needs_rehash(checked):
+        return
+    new_hash = hash_password(password)
+    (User.query.filter(User.id == user.id, User.password_hash == checked)
+     .update({"password_hash": new_hash}, synchronize_session=False))
+    db.session.commit()
+
+
+def _login_password_ok(attempt, user, remember):
     """The password was right: prompt for the second factor, or sign in when there is none."""
-    # Re-encode a legacy hash now that we have the plaintext in hand and know it is
-    # right. NOT set_password(): the password did not change, so this must not push a
-    # hash into the reuse history or touch auth_epoch — nobody should be signed out,
-    # or told they cannot reuse their own password, because of a format upgrade.
-    if needs_rehash(user.password_hash):
-        user.password_hash = hash_password(password)
-        db.session.commit()
     # `totp_enabled` alone, NOT "enabled and the secret decrypts". totp_secret_plain
     # returns "" whenever decryption fails (a cred_key that was not carried across a
     # hand-rolled migration, a truncated key file), and the old condition then fell
@@ -1036,6 +1127,7 @@ def _login_password_ok(attempt, user, password, remember):
     if user.totp_enabled:
         session["_2fa_pending"] = user.id
         session["_2fa_at"] = attempt.now
+        session["_2fa_epoch"] = g._login_proof[0]
         session["_2fa_remember"] = remember
         return render_template("login.html", two_factor=True)
     return _login_succeed(attempt, user, remember)

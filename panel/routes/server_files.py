@@ -1824,7 +1824,9 @@ def _register_alerts(app):
         updates = _alert_updates(_json_body().get("values"))
         try:
             with _r20b_audit_on_raise("server_alerts_save", target=gs.name, server=gs):
-                ok, msg = lgsm_write_config(gs.remote, gs.short_name, gs.lgsm_name, updates)
+                # literal: this card needs no file permission, so a value in it is never a reference to
+                # another setting (a Steam login or an RCON password LinuxGSM would then send with the alert).
+                ok, msg = lgsm_write_config(gs.remote, gs.short_name, gs.lgsm_name, updates, literal=True)
             # A refusal says why, as edit_config's does: it calls the same writer.
             log_action(current_user, "server_alerts_save", target=gs.name,
                        detail=_failed_detail("", ok, _sm.write_failure_reason(msg)), success=ok,

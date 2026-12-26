@@ -78,6 +78,7 @@
   "This database's server is not set up in the panel any more.": "Le serveur de cette base de données n'est plus configuré dans le panneau.",
   "This host has no database client (mariadb or mysql), so the panel can't open the database.": "Cet hôte n'a pas de client de bases de données (mariadb ou mysql), le panneau ne peut donc pas ouvrir la base de données.",
   "This is a view: its rows are changed in the tables it reads.": "Ceci est une vue : ses lignes se modifient dans les tables qu'elle lit.",
+  "The key of this row holds a line-ending or NUL character the editor cannot send back (shown as ␍ or ␀): use the SQL box.": "La clé de cette ligne contient un caractère de fin de ligne ou NUL que l'éditeur ne peut pas renvoyer (affiché ␍ ou ␀) : utilisez la zone SQL.",
   "This statement can change {name}. Check it, then confirm.": "Cette instruction peut modifier {name}. Vérifiez-la, puis confirmez.",
   "This table has no primary key, so the panel can't tell one row from another: it is read-only here. Use the SQL box to change it.": "Cette table n'a pas de clé primaire, le panneau ne peut donc pas distinguer une ligne d'une autre : elle est en lecture seule ici. Utilisez la zone SQL pour la modifier.",
   "Too long to edit here: use the SQL box.": "Trop long pour être modifié ici : utilisez la zone SQL.",

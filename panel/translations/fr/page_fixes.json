@@ -1,0 +1,9 @@
+{
+  "Not copied: this browser refused. Select the text and copy it yourself.": "Non copié : ce navigateur a refusé. Sélectionnez le texte et copiez-le vous-même.",
+  "Putting it online opens ports 80 and 443 to the networks this host lists, not to everyone, and gets a certificate for its domains.": "Le mettre en ligne ouvre les ports 80 et 443 aux seuls réseaux de la liste de cet hôte, pas à tout le monde, et obtient un certificat pour ses domaines.",
+  "Putting it online opens no port: visitors come in through this host's tunnel, which serves HTTPS for its domains.": "Le mettre en ligne n'ouvre aucun port : les visiteurs arrivent par le tunnel de cet hôte, qui sert HTTPS pour ses domaines.",
+  "If it will need your password, it is asked now.": "S'il faut votre mot de passe, il est demandé maintenant.",
+  "Installing or removing a mod also needs the \"Update game servers\" permission.": "Installer ou retirer un mod demande aussi la permission « Mettre à jour les serveurs de jeu ».",
+  "Only a superadmin can give a customer more than website permissions.": "Seul un superadministrateur peut donner à un client plus que des permissions de sites web.",
+  "A customer reaches their own websites only. Only a superadmin can give this group a host or a game server.": "Un client n'accède qu'à ses propres sites web. Seul un superadministrateur peut donner à ce groupe un hôte ou un serveur de jeu."
+}

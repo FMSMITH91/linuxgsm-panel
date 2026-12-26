@@ -532,8 +532,8 @@ check("integration: the password change hashes the new password before spending 
 _ir_en = _ir_inspect.getsource(_ar18)
 _ir_en = _ir_en[_ir_en.index("_enrol_step = ("):]
 check("integration: 2FA enrolment hashes its backup codes before spending the step",
-      _ir_en.index("set_backup_codes(codes)") < _ir_en.index("spend_totp_step(_u, _enrol_step)"),
-      _ir_en[:300])
+      _ir_en.index("set_backup_codes(codes)") < _ir_en.index("_enrol_refusal(_u, _enrol_step)")
+      and "spend_totp_step(u, step)" in _ir_inspect.getsource(_ar18._enrol_refusal), _ir_en[:300])
 
 # (2) The Discord bot's hold after a fatal close is lifted by ANY save of the settings, not only by
 # the watcher happening to read an "off" config: an untick-save-tick-save inside one 15 s poll left

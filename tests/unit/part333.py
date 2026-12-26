@@ -287,7 +287,7 @@ def _s3_held_update(st, calls):
        [(x.status_code, "being updated" in (_p9_json(x).get("message") or "")) for x in (d, u, rs)], [(409, True)] * 3)
     eq("one action per website (an Update holds the site): a Settings save that reinstalls it is not installed, and "
        "says why",
-       (s.status_code, "being updated" in (_p9_json(s).get("message") or "")), (502, True))
+       (s.status_code, "being updated" in (_p9_json(s).get("message") or "")), (409, True))
     eq("one action per website (refused): the site is still there, no host call ran, no removal was audited",
        (_db333.session.get(_Site333, site.id) is not None, calls, _audits333(site, "website_delete")), (True, [], []))
     return site
@@ -383,7 +383,7 @@ def _s4_backup(st, site, row, calls):
     _p9_patch(_d333, "_host_row", lambda rid: None)
     _p9_patch(_dbs333, "restore", lambda *a: loaded.append(a[3]) or (True, ""))
     _p9_patch(_wf333, "room_bytes", lambda remote, s: (10 ** 9, ""))
-    _p9_patch(_wb333, "create", lambda *a: (True, "Backed up.", _BACKUP333))
+    _p9_patch(_wb333, "create", lambda *a, **k: (True, "Backed up.", _BACKUP333))
     _p9_patch(_wb333, "check_archive", lambda *a: "")
     h = _db_holder(row.id, "password")
     try:

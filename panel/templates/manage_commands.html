@@ -148,7 +148,7 @@
             data-confirm="{{ t('Delete command “%s”? Groups using it lose access.')|format(cmd.name) }}"
             data-confirm-title="Delete Command" data-confirm-class="btn-danger"
             data-confirm-label="Delete" data-confirm-icon="trash"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+        <button type="submit" class="btn btn-outline-danger btn-sm" title="Delete Command" aria-label="Delete Command"><i class="bi bi-trash" aria-hidden="true"></i></button>
       </form>
     </div>
   </div>

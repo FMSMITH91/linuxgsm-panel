@@ -430,13 +430,13 @@ _pips193 = [ln for ln in _log if ln.startswith("PIP ")]
 check("install.sh install_deps: a lockfile leaving dnspython out installs --no-deps, uninstalls dnspython "
       "from the venv, and passes pip check reporting only eventlet's dnspython requirement",
       _rc == 0 and _pips193 == ["PIP install --quiet --no-deps -r PD/requirements.txt",
-                                "PIP uninstall --quiet --yes dnspython", "PIP check"],
+                                "PIP uninstall --quiet --yes dnspython", "PIP check --no-cache-dir"],
       "rc=%r log=%r err=%r" % (_rc, _log, _err[-300:]))
 check("install.sh install_deps: ...each pip run as the panel user on a root run (the venv is theirs)",
       _rc == 0 and [ln for ln in _log if ln.startswith("AS ")] == ["AS lgsmpanel"] * 4, repr(_log))
 _rc, _log, _err = _deps193("clean", _NEW193, P193_CHECK="No broken requirements found.")
 check("install.sh install_deps: ...and passes a pip check with nothing to report",
-      _rc == 0 and "PIP check" in _log, "rc=%r log=%r" % (_rc, _log))
+      _rc == 0 and "PIP check --no-cache-dir" in _log, "rc=%r log=%r" % (_rc, _log))
 _rc, _log, _err = _deps193("broken", _NEW193, P193_CHECK=_TOLERATED193 + "\nflask 3.1.3 requires werkzeug, "
                            "which is not installed.", P193_CHECK_RC="1")
 check("install.sh install_deps: ...any other pip check report fails it, named on stderr",
@@ -449,7 +449,7 @@ check("install.sh install_deps: ...including dnspython wanted by anything but ev
 _rc, _log, _err = _deps193("unin", _NEW193, P193_UNINSTALL_RC="1")
 check("install.sh install_deps: ...a failed uninstall is a warning, not a failed install",
       _rc == 0 and any(ln.startswith("WARN Could not remove dnspython") for ln in _log)
-      and "PIP check" in _log, "rc=%r log=%r" % (_rc, _log))
+      and "PIP check --no-cache-dir" in _log, "rc=%r log=%r" % (_rc, _log))
 _rc, _log, _err = _deps193("old", _OLD193)
 check("install.sh install_deps: an older lockfile (a pinned update, the rollback) installs as before: "
       "with its dependencies, no uninstall and no check, since its app.py still needs greendns",

@@ -520,6 +520,7 @@ try:
           "other actions", _rfcalls141 == [("action", P9_GS)], repr(_rfcalls141))
     _rfcalls141.clear()
     import app as _app141  # noqa: E402
+    _p9_patch(_sh141, "_db_archive_prune_pass", lambda still_in_db: None)     # asks every host: part344's
     _sh141.lg265_refresh_pass(_p9, _app141._still_in_db)
     check("the daily refresh pass reads every installed server's command list again",
           ("pass", P9_GS) in _rfcalls141, repr(_rfcalls141))

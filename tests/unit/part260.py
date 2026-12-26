@@ -166,11 +166,13 @@ check("_gitc r31: judged root's, a folder that is not root's when opened (no-fol
 # Root's own tree, as root: git runs there, with SUDO_UID/SUDO_GID/SUDO_USER removed (so git trusts
 # a root-owned repository only, git-config(1) safe.directory). As root directly; otherwise inside a
 # user namespace where this account is uid 0 (unshare -r), skipped by name where there is none.
+# The panel's account is one that exists and owns nothing above the tree: root's tree counts as
+# root's only where that account cannot put another in its place.
 _ROOTS260 = os.path.join(_TMP260, "roots")
 _repo260(_ROOTS260)
 _ROOT_GATE260 = "_gitc r31: root's own tree runs git as root, without SUDO_UID"
 _root_env260 = dict(_GIT_ENV260, SUDO_UID="4242", SUDO_GID="4242", SUDO_USER="p260panel")
-_root_script260 = ("set -uo pipefail\nPANEL_DIR=%s\nPANEL_USER=p260nobody\n" % _shlex260.quote(_ROOTS260)
+_root_script260 = ("set -uo pipefail\nPANEL_DIR=%s\nPANEL_USER=daemon\n" % _shlex260.quote(_ROOTS260)
                    + _GITC260 + "_gitc rev-parse --show-toplevel\n_gitc -c 'alias.penv=!env' penv\n")
 _argv260 = (["bash", "-c", _root_script260] if os.geteuid() == 0 else
             ["unshare", "-r", "bash", "-c", _root_script260] if _shutil260.which("unshare") else None)

@@ -47,6 +47,7 @@ S_NOT_IN_THE_WAY = "Only a record listed as in the way of this one can be delete
 S_CREATED = "Created in Cloudflare: {records}."
 S_NOTHING = "Cloudflare already has these records, so nothing was created."
 S_DELETED = "Deleted from Cloudflare: {records}."
+S_UNSURE = "Cloudflare did not say whether these were deleted: {records}."
 S_KEPT = "Kept in Cloudflare (another website still uses {domain}): {records}."
 S_NOT_HERE = "Cloudflare's records for {name} do not point at this host ({want})."
 S_NO_RECORD = "Cloudflare has no A, AAAA or CNAME record for {name}."
@@ -231,19 +232,27 @@ def apply_plan(site, row, kind, proxied, delete_ids, username):
     """Make the plan: delete the ticked records in the way, create the missing ones. -> (sentence, plan, done).
 
     `done` lists what changed, for the audit row. Records in the way that were not ticked stop it before anything
-    is changed (DnsError naming them); an id that is not in the way is refused the same way.
+    is changed (DnsError naming them); an id that is not in the way is refused the same way. A call that fails part
+    way raises its DnsError with `done` holding what had been deleted and created by then, and in `unsure` a record
+    whose delete got no answer: nothing else remembers a deleted record that the panel had not made.
     """
     got = plan(site, row, kind)
     in_the_way = {r["id"]: r for r in got["in_the_way"]}
     ticked = _ticked(got, in_the_way, delete_ids)
     cli = _need()
     zone = zone_for(cli, row.domain)
-    deleted = []
-    for ref in ticked:
-        cli.delete(zone, ref)
-        deleted.append(in_the_way[ref])
+    deleted, made, unsure = [], [], []
     ctx = {"site": site, "domain": row.domain, "kind": kind, "name": got["name"], "proxied": proxied, "by": username}
-    made = [_create(cli, zone, want, ctx) for want in got["create"]]
+    try:
+        for ref in ticked:
+            unsure = [in_the_way[ref]]
+            cli.delete(zone, ref)
+            deleted, unsure = deleted + unsure, []
+        for want in got["create"]:
+            made.append(_create(cli, zone, want, ctx))
+    except DnsError as e:
+        e.done = {"created": made, "deleted": deleted, "unsure": unsure if e.unanswered else []}
+        raise
     said = i18n.Sentences(i18n.Sentence(S_DELETED, records=said_records(deleted)) if deleted else "",
                           i18n.Sentence(S_CREATED, records=said_records(made)) if made else S_NOTHING)
     return said, got, {"created": made, "deleted": deleted}
@@ -259,14 +268,40 @@ def _ticked(got, in_the_way, delete_ids):
     return ticked
 
 
+def said_done(done):
+    """What a plan that stopped part way had done, for the page: sentences, or "" when nothing was."""
+    parts = [i18n.Sentence(s, records=said_records(done[k])) for k, s in (
+        ("deleted", S_DELETED), ("unsure", S_UNSURE), ("created", S_CREATED)) if done and done[k]]
+    return i18n.Sentences(*parts) if parts else ""
+
+
+def _created_after_all(cli, zone, want, name):
+    """The record `want` at `name` when a create that got no answer had made it (the name read again), else None."""
+    from panel.services.dns_providers.cloudflare import txt_text
+    try:
+        there = cli.records(zone, name)
+    except DnsError:
+        return None
+    return next((r for r in there if r.rtype == want["type"]
+                 and (txt_text(r.content) if r.rtype == "TXT" else r.content) == want["content"]), None)
+
+
 def _create(cli, zone, want, ctx):
     """Create one record of the plan and keep its id (committed at once): the record as said back.
+
+    A create is never sent twice. One that got no answer is looked for at the name, where the plan had just found
+    no such record: there, it was made, and it is kept as the panel's own.
 
     `ctx`: the site, its domain, the plan's kind and record name, proxied or not, and who asked.
     """
     name, site = ctx["name"], ctx["site"]
-    rec = cli.create(zone, want["type"], name, want["content"], ctx["proxied"] and want["type"] != "TXT",
-                     S_NOTE % site.name)
+    try:
+        rec = cli.create(zone, want["type"], name, want["content"], ctx["proxied"] and want["type"] != "TXT",
+                         S_NOTE % site.name)
+    except DnsError as e:
+        rec = _created_after_all(cli, zone, want, name) if e.unanswered else None
+        if rec is None:
+            raise
     db.session.add(WebsiteDnsRecord(website_id=site.id, domain=ctx["domain"], provider=cli.kind, zone_ref=zone.ref,
                                     zone_name=zone.name, record_ref=rec.ref, name=name, rtype=want["type"],
                                     content=want["content"][:300], proxied=rec.proxied, purpose=ctx["kind"],

@@ -263,6 +263,28 @@ def unzoned_ip_address_or_none(value):
     return addr
 
 
+def throttle_key(ip):
+    """The bucket a failed-auth throttle counts `ip` in.
+
+    An IPv4 address is its own bucket. An IPv6 address is bucketed by its /64: that is the
+    smallest block a site or a phone is normally handed, so one attacker holds 2^64 addresses
+    and a per-ADDRESS limit gave them that many fresh buckets. An IPv4-mapped IPv6 address is the
+    IPv4 address it maps. Anything that is not an address is returned unchanged.
+
+    An IPv6 zone id is dropped: it is text after the address, not part of it. Kept, it survived the
+    /64 whenever the host bits were zero ('2001:db8::%x/64'), so every new zone text was a new
+    bucket — unlimited guessing for anyone who can choose the forwarded address.
+    """
+    addr = unzoned_ip_address_or_none(ip)
+    if addr is None:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network("%s/64" % addr, strict=False))
+    return str(addr)
+
+
 def unzoned_ip_or_network(value):
     """A STORED whitelist entry as canonical text, an IPv6 zone id dropped; None if it is neither.
 
@@ -731,7 +753,7 @@ def website_domain(value):
     an IP literal, a wildcard, a port, a path, a trailing dot and a single label are all refused, as
     are the reserved suffixes above. A Unicode name is converted to punycode first and the result is
     held to the same rules. Whether the name is the panel's own or already taken is the caller's
-    question (websites_access.domain_refusal), as is whether its DNS points at the host.
+    question (websites_domains.domain_refusal), as is whether its DNS points at the host.
     """
     text = _domain_ascii(value)
     if text is None or not _domain_shape_ok(text):

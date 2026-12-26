@@ -22,6 +22,7 @@ import threading
 import time
 
 from panel.core import i18n
+from panel.services import stopped_servers as _stopped
 
 _log = logging.getLogger("panel.updates.games")
 
@@ -204,7 +205,9 @@ def _steps(backup, online):
 def update_game(app, gs, who, backup):
     """The nightly window's update of `gs`'s game, backed up first when `backup`. -> whether it updated.
 
-    A step that fails stops the run; a server it stopped is started again. The history has each step's rows
+    A step that fails stops the run; a server it stopped is started again: here, or by services/stopped_servers when
+    that start does not get through or the panel restarts meanwhile (its mark is stored before the stop, and nothing
+    is stopped when it cannot be; the panel does not restart itself while the run holds the server). The history has each step's rows
     (_run_action's own); a failure also sends the auto_update_failed alert. A server the run stopped and could not
     start again has a History row of its own saying it was left stopped, and why (_left_stopped): the steps' rows
     alone read as a backup and an update that went well.
@@ -219,11 +222,21 @@ def update_game(app, gs, who, backup):
         _skipped(gs, i18n.tr(why), who)
         return False
     online = bool(backup) and get_server_status(gs.remote, gs) == "online"
-    for action in _steps(backup, online):
-        ok, said = _run_wait(app, gs, action, who)
-        if not ok:
-            _step_failed(app, gs, who, (action, ok, said), online)
-            return False
+    with _stopped.job(gs.id):
+        if online:
+            try:
+                _stopped.mark(gs, _stopped.UPDATE, who)
+            except Exception:  # noqa: BLE001 - config.json refused the write: nothing was stopped yet
+                _log.warning("update of server %s not run: its mark could not be stored", gs.id, exc_info=True)
+                _skipped(gs, "the panel's config.json could not be written", who)
+                return False
+        for action in _steps(backup, online):
+            ok, said = _run_wait(app, gs, action, who)
+            if not ok:
+                _step_failed(app, gs, who, (action, ok, said), online)
+                return False
+        if online:
+            _stopped.clear(gs.id)       # its last step started it
     return True
 
 
@@ -247,15 +260,21 @@ def _step_failed(app, gs, who, step, online):
 def _start_again(app, gs, who):
     """Start `gs` again after a failed step of a run that stopped it. -> "" once it started, else why it did not."""
     ok, said = _run_wait(app, gs, "start", who)
+    if ok:
+        _stopped.clear(gs.id)
     return "" if ok else _left_stopped(gs, who, said)
 
 
 def _left_stopped(gs, who, said):
-    """The History row of a server the window stopped and could not start again. -> its reason."""
+    """The History row of a server the window stopped and could not start again. -> its reason.
+
+    Its mark stays, so services/stopped_servers tries the start again; its alert has gone out by then.
+    """
     from panel.security.auth import log_action
     why = (str(said or "").strip() or "its start did not answer")[:250]
     log_action(None, "update_left_stopped", target=gs.name, actor=who, server=gs, success=False,
                detail="%s: left stopped: %s" % (who, why))
+    _stopped.told(gs.id)
     return why
 
 

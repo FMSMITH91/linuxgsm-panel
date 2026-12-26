@@ -119,7 +119,7 @@ def _mdr_api(path, params=None):
         return None
     try:
         return json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None
 
 
@@ -157,7 +157,7 @@ def paper_mc_version(text):
     """
     try:
         data = json.loads(text or "")
-    except ValueError:
+    except (ValueError, RecursionError):     # a RecursionError: nested deeper than the parser goes
         return None
     current = data.get("currentVersion") if isinstance(data, dict) else None
     m = _MDR_PAPER_MC.search(current) if isinstance(current, str) else None

@@ -23,8 +23,9 @@ from sqlalchemy.exc import IntegrityError
 from panel.core import i18n
 from panel.core.config import load_config, update_config
 from panel.db.models import SftpKey, db
-from panel.routes._shared import REAUTH_BLOCKED_MSG, reauth_password
+from panel.routes._shared import REAUTH_BLOCKED_MSG, SESSION_ENDED, reauth_password
 from panel.security import account_notices
+from panel.security import account_guard
 from panel.security.account_guard import step_up_required
 from panel.security.auth import log_action, superadmin_required
 from panel.services import sftp_broker, sftp_common as sc
@@ -141,6 +142,8 @@ def _store_key(u, parsed):
         why = _key_refusal(u, parsed)
         if why is not None:
             return why
+        if not account_guard.hold_session(u):       # signed out while the proof was checked
+            return SESSION_ENDED
         db.session.add(SftpKey(user_id=u.id, label=parsed.label, key_type=parsed.key_type,
                                key_blob=parsed.blob_b64, fingerprint=parsed.fingerprint))
         try:

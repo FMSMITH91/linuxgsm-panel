@@ -388,22 +388,17 @@ with _p9.test_request_context("/"):
         _hq = _host298("p298-quota")
         _sq = _site298(_hq, "p298-q", 20986)
         _so = _site298(_hq, "p298-q-other", 20987)
-        _db298.session.add(_Dom298(website_id=_so.id, domain="taken.p298.example.org"))
-        _db298.session.flush()
-        _q298["bad"] = _wa298.domain_refusal("10.0.0.1", _sq)[0]
-        _q298["panel"] = _wa298.domain_refusal("Panel.P298.example.org", _sq, ("panel.p298.example.org",))[0]
-        _q298["taken"] = _wa298.domain_refusal("taken.p298.example.org", _sq)[0]
-        _q298["ok"] = _wa298.domain_refusal("new.p298.example.org", _sq)[0]
+        _q298["ok"] = _wa298.domain_quota_refusal(_sq)
         for _i in range(_wa298.DOMAIN_ADDS_PER_HOUR):
             _db298.session.add(_Audit298(action="website_domain_add", target="p298-q", website_id=_sq.id, success=True))
         _db298.session.flush()
-        _q298["rate"] = _wa298.domain_refusal("rate.p298.example.org", _sq)
+        _q298["rate"] = _wa298.domain_quota_refusal(_sq)
         _db298.session.query(_Audit298).filter(_Audit298.website_id == _sq.id).delete()
         for _i in range(_wa298.MAX_DOMAINS_PER_SITE):
             _db298.session.add(_Dom298(website_id=_sq.id, domain="d%d.p298.example.org" % _i))
         _db298.session.flush()
         _db298.session.refresh(_sq)
-        _q298["cap"] = _wa298.domain_refusal("six.p298.example.org", _sq)
+        _q298["cap"] = _wa298.domain_quota_refusal(_sq)
         _cgq = _wa298.make_customer_group("p298-q", [_sq], [_auth298.VIEW_WEBSITES, _auth298.CREATE_WEBSITES,
                                                            _auth298.MANAGE_USERS], max_sites=2)
         _uq = _user298("p298-q-cust", [], ())
@@ -421,12 +416,10 @@ with _p9.test_request_context("/"):
         _q298["page_nobody"] = _wa298.can_open_page(_nob)
     finally:
         _db298.session.rollback()
-eq("websites: a domain is refused for its shape, for being the panel's own name, and for being taken; a new "
-   "one is accepted, lowercased", [_q298.get(k) for k in ("bad", "panel", "taken", "ok")],
-   [None, None, None, "new.p298.example.org"])
-check("websites: ...and refused past the hourly rate and past the per-site cap, each with its sentence",
-      _q298["rate"][0] is None and "last hour" in str(_q298["rate"][1])
-      and _q298["cap"][0] is None and "the most one site may have" in str(_q298["cap"][1]), repr(_q298))
+check("websites: a domain is refused past the hourly rate and past the per-site cap, each with its sentence, and not "
+      "before (its shape, the panel's own name and a taken one are the add route's: part300)",
+      _q298["ok"] is None and "last hour" in str(_q298["rate"])
+      and "the most one site may have" in str(_q298["cap"]), repr(_q298))
 eq("websites: a customer group is customer-<name>, marked a customer group, and holds only the customer "
    "permissions asked for (MANAGE_USERS dropped)", _q298["group"],
    ("customer-p298-q", True, sorted([_auth298.CREATE_WEBSITES, _auth298.VIEW_WEBSITES])))

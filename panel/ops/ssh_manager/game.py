@@ -748,7 +748,7 @@ def _gamedig_players_from_output(out):
     try:
         import json as _json
         data = _json.loads(line)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None

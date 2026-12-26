@@ -21,7 +21,6 @@ sudo or the checkout's data/.
 import contextlib as _ctx116
 import io as _io116
 import os
-import runpy as _runpy116
 import shutil as _shutil116
 import socket as _sock116
 import subprocess as _sp116  # nosec B404 - bash over this checkout's own scripts, fixed argv
@@ -312,53 +311,17 @@ def _judge_tar116(got):
 
 
 # ── 7. manage.py's setup link names the port the running panel listens on ──────────────────────────
-def _manage116():
-    """(manage.py's _r32a_ functions, the setup link's port expressions that ask the running panel first).
-
-    From manage.py's text: importing manage builds a second app.
-    """
+def _setup_link116():
+    # From manage.py's text: importing manage builds a second app. running_port() itself: part347.
     import ast as _ast116
     with open(os.path.join(_root, "panel", "install", "manage.py"), encoding="utf-8") as fh:
         tree = _ast116.parse(fh.read())
-    fns = {n.name: n for n in tree.body if isinstance(n, _ast116.FunctionDef)}
-    keep = [n for name, n in fns.items() if name.startswith("_r32a_")]
-    # The call site: the link's port is the running panel's first, config.json's only without one.
-    link = [n for n in _ast116.walk(fns["cmd_setup_token"]) if isinstance(n, _ast116.BoolOp)
+    fn = next(n for n in tree.body if isinstance(n, _ast116.FunctionDef) and n.name == "cmd_setup_token")
+    link = [n for n in _ast116.walk(fn) if isinstance(n, _ast116.BoolOp)
             and isinstance(n.op, _ast116.Or) and isinstance(n.values[0], _ast116.Call)
-            and getattr(n.values[0].func, "id", "") == "_r32a_running_port"]
-    # Only those functions, written out and run as a file of their own (runpy), with manage.py's `os`.
-    only = os.path.join(_TMP116, "manage_r32a.py")
-    with open(only, "w", encoding="utf-8") as fh:
-        fh.write(_ast116.unparse(_ast116.Module(body=keep, type_ignores=[])))
-    return NS(**_runpy116.run_path(only, init_globals={"os": os})), link
-
-
-def _setup_link116():
-    _mg116, link = _manage116()
-    proc = os.path.join(_TMP116, "proc")
-    pid = os.path.join(proc, "4242")
-    for d in ("fd", "net"):
-        os.makedirs(os.path.join(pid, d))
-    app_py = os.path.join(_TMP116, "panel", "app.py")
-    os.makedirs(os.path.dirname(app_py))
-    open(app_py, "w").close()
-    with open(os.path.join(pid, "cmdline"), "wb") as fh:
-        fh.write(b"/venv/bin/python3\0app.py\0")
-    os.symlink(os.path.dirname(app_py), os.path.join(pid, "cwd"))
-    os.symlink("socket:[777]", os.path.join(pid, "fd", "5"))
-    os.symlink("socket:[888]", os.path.join(pid, "fd", "6"))
-    hdr = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-    with open(os.path.join(pid, "net", "tcp"), "w", encoding="ascii") as fh:
-        fh.write(hdr + "   0: 00000000:1388 00000000:0000 0A 00000000:00000000 00:00000000 00000000  %d        0 777\n"
-                 % os.getuid()
-                 + "   1: 0100007F:1770 0100007F:9999 01 00000000:00000000 00:00000000 00000000  %d        0 888\n"
-                 % os.getuid())
-    got = (_mg116._r32a_running_port(proc, app_py), _mg116._r32a_running_port(proc, app_py + "x"))
-    check("manage.py setup-token: the link names the port the running panel listens on (5000 here), found by "
-          "its own sockets, not config.json's next start; another checkout's process is not it",
-          got == (5000, None), repr(got))
-    check("manage.py setup-token: ...and the printed link asks it first, config.json's port only when no running "
-          "panel answers", len(link) == 1, repr(len(link)))
+            and getattr(n.values[0].func, "id", "") == "running_port"]
+    check("manage.py setup-token: the printed link asks the running panel's port first, config.json's port only "
+          "when no running panel answers", len(link) == 1, repr(len(link)))
 
 
 # ── 8. install.sh and uninstall.sh, which run outside the process ────────────────────────────────

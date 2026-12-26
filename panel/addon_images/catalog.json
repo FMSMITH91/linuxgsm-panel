@@ -31,7 +31,7 @@
     },
     "caddy_cache": {
       "base": "docker.io/library/caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
-      "builder": "docker.io/library/caddy@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707",
+      "builder": "docker.io/library/caddy@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb",
       "caddy": "2.11.9",
       "module": "github.com/caddyserver/cache-handler",
       "version": "v0.17.0"
@@ -658,8 +658,8 @@
     "tunnel": {
       "cloudflare": {
         "certs": "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
-        "image": "docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254",
-        "version": "2026.12.0"
+        "image": "docker.io/cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+        "version": "2026.12.2"
       }
     },
     "wordpress": {

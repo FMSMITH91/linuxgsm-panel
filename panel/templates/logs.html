@@ -103,11 +103,12 @@
             {% set detail = entry.detail or "" %}
             <td class="small text-secondary audit-detail" data-no-i18n>{% if detail|length > 100 %}<details><summary>{{ detail[:100] }}…</summary><span class="pre-wrap-word">{{ detail[100:] }}</span></details>{% else %}{{ detail }}{% endif %}</td>
             <td class="small text-secondary">{% if show_all_ips or entry.user_id == current_user.id %}{{ entry.ip_address }}{% endif %}</td>
-            <td>
+            {# The word beside the dot: a colour alone tells nothing to a screen reader or a colour-blind reader. #}
+            <td class="small text-nowrap">
               {% if entry.success %}
-                <span class="status-dot status-online"></span>
+                <span class="status-dot status-online" aria-hidden="true"></span><span>Success</span>
               {% else %}
-                <span class="status-dot status-offline"></span>
+                <span class="status-dot status-offline" aria-hidden="true"></span><span>Failed</span>
               {% endif %}
             </td>
           </tr>

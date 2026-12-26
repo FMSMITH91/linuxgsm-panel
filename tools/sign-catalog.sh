@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Sign the add-on catalog: tools/sign-catalog.sh [--yes] [--refresh-catalog] <full commit id on catalog>
+# Sign the add-on catalog:
+#   tools/sign-catalog.sh [--yes] [--refresh-catalog] [--allow-source <name>]... <full commit id on catalog>
+#   tools/sign-catalog.sh --review [--allow-source <name>]... <full commit id on catalog>
 #
 # Panels take the images and versions their add-ons run from a catalog signed with the release key,
 # fetched from the release-signatures branch, so a new add-on image needs no panel update. The catalog
@@ -10,8 +12,10 @@
 # recipes, the CDN ranges); tools/addon_catalog.py refuses a catalog without a valid one, checked
 # by the panels' own panel/services/websites_catalog.py. The source
 # is panel/addon_images/catalog.json at the commit given. tools/sign-release.sh runs this on the
-# `catalog` branch's tip after it signs a main commit (with --yes, its own confirmation already typed);
-# run it by hand after merging a catalog pull request.
+# commit it showed with --review before its own confirmation (the `catalog` branch's tip then), after it signs a
+# main commit; run it by hand after merging a catalog pull request.
+#
+# --review does steps 1 to 4 and prints what step 6 would, and signs nothing.
 #
 # What it does, in order, and it stops at the first thing that is not right:
 #   1. fetches the branch by its full name and refuses unless <sha> is a full commit id on its FIRST-PARENT
@@ -23,6 +27,10 @@
 #   4. decides: the commit's catalog differs from the published one, or the published one expires
 #      within tools/addon_catalog.py's REFRESH_DAYS, or --refresh-catalog was given. Otherwise there
 #      is nothing to publish and it stops here, with success;
+#   4b. prints every value that differs from the published catalog, and refuses a catalog that takes an image, a
+#      download or a followed release from somewhere the published one does not (another registry or repository,
+#      tools/addon_catalog.py's `sources`), unless each is named with --allow-source <name>. --yes does not
+#      cover it: a changed digest is what a catalog commit is for, a changed publisher is not;
 #   5. refuses unless every check the commit must pass has passed (tools/addon_catalog.py's
 #      CATALOG_REQUIRED on `catalog`; on main, the set deploy.yml waits for);
 #   6. shows what changes and asks you to type the first 12 characters of the commit id. --yes skips
@@ -48,17 +56,23 @@ SRC_PATH="panel/addon_images/catalog.json"
 die() { echo "sign-catalog: $*" >&2; exit 1; }
 
 YES=0
+REVIEW=0
 MODE="auto"
 ARGS=()
-for a in "$@"; do
-    case "${a}" in
+ALLOWED=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         --yes) YES=1 ;;
+        --review) REVIEW=1 ;;
         --refresh-catalog) MODE="refresh" ;;
-        *) ARGS+=("${a}") ;;
+        --allow-source) [[ $# -ge 2 ]] || die "--allow-source needs the source's full name."; ALLOWED+=("$2"); shift ;;
+        *) ARGS+=("$1") ;;
     esac
+    shift
 done
 [[ -z "${die_early:-}" ]] || die "SIGN_CATALOG_BRANCH must be catalog or main."
-[[ ${#ARGS[@]} -eq 1 ]] || die "usage: tools/sign-catalog.sh [--yes] [--refresh-catalog] <full commit id on ${BRANCH}>"
+[[ ${#ARGS[@]} -eq 1 ]] \
+    || die "usage: tools/sign-catalog.sh [--yes|--review] [--refresh-catalog] [--allow-source <name>]... <full commit id on ${BRANCH}>"
 SHA="${ARGS[0]}"
 if [[ "${YES}" -eq 1 ]] && [[ -t 0 ]]; then
     die "--yes is refused at a terminal: run without it and type the commit id when asked."
@@ -143,6 +157,29 @@ if [[ -n "${PARENT}" ]] && git cat-file -e "${PARENT}:catalog/${SEQ}.json" 2>/de
     die "catalog/${SEQ}.json is already on ${SIG_BRANCH}; nothing was signed."
 fi
 
+# 4b. What is being signed, before anything can refuse or sign it, and whether it takes something from a new place.
+echo "================================================================================"
+if [[ "${REVIEW}" -eq 1 ]]; then
+    echo "The add-on catalog of ${BRANCH} ${SHA} has changes to sign:"
+else
+    echo "Signing the add-on catalog of ${BRANCH} ${SHA}"
+fi
+cat "${TMP}/review"
+{ cat "${TMP}/source.json"; printf '\0'; cat "${TMP}/latest.json"; } \
+    | catalog_py sources > "${TMP}/sources" || die "the catalog's sources could not be compared; nothing was signed."
+REFUSED=()
+while IFS=$'\t' read -r name field was; do
+    [[ -n "${name}" ]] || continue
+    ok=0
+    for a in ${ALLOWED[@]+"${ALLOWED[@]}"}; do [[ "${a}" != "${name}" ]] || ok=1; done
+    echo "!!! NEW SOURCE: ${field} is now taken from ${name} (published: ${was})"
+    [[ "${ok}" -eq 1 ]] || REFUSED+=("${name}")
+done < "${TMP}/sources"
+echo "================================================================================"
+[[ ${#REFUSED[@]} -eq 0 ]] \
+    || die "it takes something from a source the published catalog does not. Read the change; if it is meant, name each: $(printf -- '--allow-source %s ' "${REFUSED[@]}")(nothing was signed)."
+[[ "${REVIEW}" -eq 0 ]] || exit 0
+
 # 5. Every check the commit must pass has passed.
 command -v "${GH[0]}" >/dev/null 2>&1 || die "${GH[0]} is not installed: the commit's checks cannot be read."
 "${GH[@]}" api --paginate "repos/{owner}/{repo}/commits/${SHA}/check-runs?per_page=100" \
@@ -153,11 +190,7 @@ CHECKSET=()
 catalog_py checks "${CHECKSET[@]}" < "${TMP}/checks" 2> "${TMP}/why" \
     || die "${SHA:0:12}: $(cat "${TMP}/why"). Re-run once its checks have passed; nothing was signed."
 
-# 6. What is being signed.
-echo "================================================================================"
-echo "Signing the add-on catalog of ${BRANCH} ${SHA}"
-cat "${TMP}/review"
-echo "================================================================================"
+# 6. The confirmation (what is being signed was printed at 4b).
 if [[ "${YES}" -eq 1 ]]; then
     echo "--yes given (stdin is not a terminal): signing without the typed confirmation."
 else

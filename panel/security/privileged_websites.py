@@ -2,7 +2,7 @@
 
 The same shapes tools/panel-helper holds for its website-* verbs: a site account is ws<digits> or
 the tunnel connector's own account; the web proxy's release is x.y.z with its sha256; the page cache build's images are pinned by
-digest and its module by an exact version; a quota is MB, a CPU share thousandths.
+digest in Caddy's official repository and its module by an exact version; a quota is MB, a CPU share thousandths.
 Every one is performed by the helper itself (an empty argv) and is local-only: they write root-owned
 units, nftables and the proxy's binary, which no shell form reproduces, and ssh_manager.websites
 refuses a host without the helper in words, so none ever reaches the remote branch.
@@ -12,7 +12,8 @@ import re
 
 ACCOUNT_RE = r"ws[1-9][0-9]{0,8}"
 TUNNEL_ACCOUNT = "lgsmtunnel"
-IMAGE_RE = r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}"
+# The page cache build's two images: Caddy's official repository only, as the helper's v_caddy_image takes them.
+CADDY_IMAGE_RE = r"docker\.io/library/caddy@sha256:[0-9a-f]{64}"
 # The verb whose document travels on the helper's stdin: the proxy configuration with any certificate an
 # operator supplied. ssh_manager.websites runs it through the helper with that stdin itself.
 STDIN_VERBS = frozenset({"website-proxy-apply"})
@@ -60,7 +61,8 @@ def argv(error, choice):
                        error)
     sha256 = _matcher(lambda s: bool(re.fullmatch(r"[0-9a-f]{64}", s)), "not a sha256", error)
     quota = _matcher(lambda s: s.isdecimal() and int(s) <= 10 * 1024 * 1024, "not a size in MB", error)
-    image = _matcher(lambda s: bool(re.fullmatch(IMAGE_RE, s)), "not an image pinned by digest", error)
+    image = _matcher(lambda s: bool(re.fullmatch(CADDY_IMAGE_RE, s)),
+                     "not Caddy's official image pinned by digest", error)
     module = _matcher(lambda s: bool(re.fullmatch(r"v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", s)),
                       "not an exact module version", error)
     cpu = _matcher(lambda s: s.isdecimal() and 100 <= int(s) <= 64000, "not a CPU share in thousandths", error)

@@ -265,7 +265,9 @@ class Cloudflare(DnsProvider):
     def _outcome(self, method, status, payload):
         """(result, result_info) of a successful answer; DnsError naming why for any other."""
         if status == 0 or status >= 500:
-            raise DnsError(S_UNREACHABLE)
+            e = DnsError(S_UNREACHABLE)
+            e.unanswered = True
+            raise e
         if method == "DELETE" and status == 404:
             return {}, {}                           # already gone
         if _not_taken(status, payload):

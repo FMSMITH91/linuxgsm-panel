@@ -13,11 +13,22 @@ WHAT IS TAKEN
     on 8.3, Node.js 22 on 22, Caddy 2 on 2, npm and wp-cli on their major; Drupal 11, phpBB 3.3, MyBB 1.8
     and SMF 2.1 as their finders read). A release that ships a file carries the checksum its publisher
     publishes (GitHub's recorded asset digest, phpBB's .sha256 file, the SHA-256 on Drupal's release page):
-    one without (SMF's tag archives) is refused, and that app stays on the signed catalog. A release is
-    taken only after it has been out the minimum release age (its publisher's date where it gives one, else
-    the time this resolver first saw it); an image digest after it has been the tag's digest that long. A
-    found release is never older than the pin it replaces: versions are compared, and a digest is taken only
-    when it was first seen after the one in use.
+    one without (SMF's tag archives) is refused, and that app stays on the signed catalog.
+
+THE RULES (resolve() starts from the pins in use, not from the catalog's, and moves each one or leaves it)
+    1. A pin in use is never replaced by an older one: versions are compared, and a digest is taken only when
+       the tag held it after the one in use.
+    2. A value is taken only while its source still offers it, once it has been out the minimum release age.
+       An image: the tag's digest now, when it has been that for the whole age without a break. A digest the
+       tag has left is never taken, however long ago it was first seen: a registry does not say whether it was
+       superseded or withdrawn, and one that held the tag for the age was taken then. So a tag that moves more
+       often than the age is followed only when one of its digests stays that long. A release: one its source
+       lists in this pass, dated by its publisher (its newest file's date when that is later), else by the time
+       this resolver first saw it; a release whose files changed since, or that its source took off its list and
+       lists again, starts its age again.
+    3. A release moves with everything its version names (its archive, checksums and images, as this pass finds
+       them) or not at all; one whose image is not out yet waits.
+    4. A source that fails changes nothing: every pin it moves stays the one in use.
 
 HOW IT IS REACHED (OWASP Server-Side Request Forgery Prevention Cheat Sheet, Case 1, application layer)
     Only the fixed https hosts in HOSTS, each URL built here from parts checked by fullmatch (never a URL
@@ -61,9 +72,10 @@ INDEX = ("application/vnd.oci.image.index.v1+json, application/vnd.docker.distri
 WP_CHECK = "https://api.wordpress.org/core/version-check/1.7/"
 DRUPAL_HISTORY = "https://updates.drupal.org/release-history/drupal/current"
 CADDY_URL = "https://github.com/caddyserver/caddy/releases/download/v{v}/caddy_{v}_linux_{a}.tar.gz"
-# How many of a release source's newest releases are looked at, and how many seen values a track keeps.
+# How many of a release source's newest releases are looked at, and how many digests an image track remembers
+# (the catalog's, the one in use and the tag's own are never the ones dropped).
 NEWEST = 3
-SEEN_MAX = 8
+SEEN_MAX = 32
 DAY = 86400
 
 _REPO = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}"
@@ -212,6 +224,15 @@ def _text(get, url):
     return text
 
 
+def _dated(rel, *names):
+    """The epoch GitHub release `rel` counts from: when it was published, or its newest file of `names` when later.
+
+    A file can be replaced on an old release; its age is then the file's, not the release's.
+    """
+    files = [a.get("updated_at") for a in rel.get("assets") or [] if isinstance(a, dict) and a.get("name") in names]
+    return max((t for t in map(_epoch, [rel.get("published_at")] + files) if t is not None), default=None)
+
+
 def _tag(text, name):
     """The text of the first <name>...</name> in `text`, or ""."""
     m = re.search(r"<%s>([^<]{0,400})</%s>" % (name, name), text)
@@ -319,7 +340,7 @@ def mybb(get):
     if rel.get("draft") or rel.get("prerelease") or not sha:
         raise Refused("MyBB's release mybb_%s has no published asset %s with its sha256" % (code, name))
     note = _note(rel.get("html_url"), "github.com", "https://github.com/mybb/mybb/releases/tag/mybb_%s" % code)
-    return Release(v, url, {"sha256": sha}, note, _epoch(rel.get("published_at")))
+    return Release(v, url, {"sha256": sha}, note, _dated(rel, name))
 
 
 def smf(get):
@@ -432,7 +453,8 @@ def _caddy(get, repo, doc):
                 break
             sets.append((("sites", "caddy", "assets", arch), {"url": url, "sha256": sha}))
         else:
-            out.append(Candidate(v, sets, _epoch(rel.get("published_at")), rel.get("html_url")))
+            files = [value["url"].rsplit("/", 1)[1] for _path, value in sets[2:]]
+            out.append(Candidate(v, sets, _dated(rel, *files), rel.get("html_url")))
     return out
 
 
@@ -453,7 +475,7 @@ def _iw4madmin(get, repo, doc):
         sha = _asset_sha(rel, name)
         if sha:
             out.append(Candidate(v, [(("addons", "iw4madmin", "tag"), v), (("addons", "iw4madmin", "sha256"), sha)],
-                                 _epoch(rel.get("published_at")), rel.get("html_url")))
+                                 _dated(rel, name), rel.get("html_url")))
     return out
 
 
@@ -557,6 +579,9 @@ def _release_track_problems(rid, value):
 
 
 # ── resolving ───────────────────────────────────────────────────────────────────────────────────
+_ERRORS = (Refused, OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError)
+
+
 def render(tag, doc):
     """`tag` with each {path} replaced by that version in `doc`."""
     return _PLACE.sub(lambda m: str(get_path(doc, tuple(m.group(1).split("/")))), tag)
@@ -567,64 +592,6 @@ def _applied(doc, sets):
     for path, value in sets:
         set_path(out, path, value)
     return out
-
-
-def _dependents(ctx, doc, cand):
-    """The image pins `cand` brings with it ([(path, image@digest)]), or None while one of their tags is not out yet.
-
-    An image whose tag names a version `cand` moves (Caddy's builder, WordPress's images) is the one of that
-    release: it comes with it, at the release's age.
-    """
-    moved = {"/".join(map(str, p)) for p, _v in cand.sets}
-    after = _applied(doc, cand.sets)
-    out = []
-    for path, tag in sorted(ctx["upstream"]["images"].items()):
-        if not set(_PLACE.findall(tag)) & moved:
-            continue
-        pin = tuple(path.split("/"))
-        got = image_digest(ctx["get"], get_path(doc, pin).split("@", 1)[0], render(tag, after), ctx["tokens"])
-        if got is None:
-            return None
-        out.append((pin, got))
-    return out
-
-
-def _seen_list(ctx, track):
-    return ctx["seen"].setdefault(track, [])
-
-
-def _remember(ctx, track, value, at, sets=None):
-    """The seen entry of `value` on `track`, added (first seen now, or at its publisher's date) when new."""
-    seen = _seen_list(ctx, track)
-    for entry in seen:
-        if entry["v"] == value:
-            return entry
-    entry = {"v": value, "at": min(at, ctx["now"]) if at is not None else ctx["now"]}
-    if sets is not None:
-        entry["sets"] = [[list(p), v] for p, v in sets]
-    seen.append(entry)
-    del seen[:-SEEN_MAX]
-    return entry
-
-
-def _aged(ctx, entry, own=False):
-    return own or ctx["now"] - entry["at"] >= ctx["min_age"]
-
-
-def _release_step(ctx, doc, rid, repo):
-    """The sets of the newest release of `rid` that is ready and old enough, or []."""
-    source, _gh, own = RELEASES[rid]
-    for cand in source(ctx["get"], repo, doc):
-        deps = _dependents(ctx, doc, cand)
-        if deps is not None:
-            _remember(ctx, "release:" + rid, cand.version, cand.at, list(cand.sets) + deps)
-    current = get_path(doc, version_path(rid))
-    ready = [e for e in _seen_list(ctx, "release:" + rid)
-             if key(e["v"]) > key(current) and _aged(ctx, e, own) and "sets" in e]
-    if not ready:
-        return []
-    best = max(ready, key=lambda e: key(e["v"]))
-    return [(tuple(p), v) for p, v in best["sets"]]
 
 
 # The version each release track moves (a web app's: its recipe's).
@@ -639,49 +606,285 @@ def version_path(rid):
     return _VERSION_OF.get(rid, ("sites", "recipes", rid, "version"))
 
 
-def _image_step(ctx, doc, path, tag):
-    """[(path, image@digest)] when the tag's digest has moved and the newer one is old enough, else []."""
+# ── the pins in use: what earlier passes took, over the catalog ─────────────────────────────────
+# `taken` ({track: group}) is what the passes so far took: a release's {"v": version, "repo": where from, "sets":
+# [[path, value]]} and an image's {"tag": the tag followed, "v": image@digest}. A release's images are groups of
+# their own, and the release counts only while each of them follows the tag its version names.
+def _within(upstream, doc):
+    """({release id: repo}, {image path: tag}) of the tracks this resolver knows whose pins are in `doc`."""
+    return ({r: repo for r, repo in upstream["releases"].items() if r in RELEASES and version_path(r)[0] in doc},
+            {p: tag for p, tag in upstream["images"].items() if p.split("/", 1)[0] in doc})
+
+
+def _image_group(ctx, doc, path):
+    """Image `path`'s taken group when it still follows the tag and image `doc` names, else None."""
+    group = ctx["taken"].get("image:" + path)
+    if group is None or group["tag"] != render(ctx["images"][path], doc):
+        return None
+    same = group["v"].split("@", 1)[0] == get_path(doc, tuple(path.split("/"))).split("@", 1)[0]
+    return group if same else None
+
+
+def _named_by(images, sets):
+    """The image paths whose tag names a version among `sets`."""
+    moved = {"/".join(map(str, p)) for p, _v in sets}
+    return [p for p, tag in sorted(images.items()) if set(_PLACE.findall(tag)) & moved]
+
+
+def _newer_group(ctx, doc, rid):
+    """Release `rid`'s taken group when it is from the same repository and newer than `doc`'s own version, else None."""
+    group = ctx["taken"].get("release:" + rid)
+    if group is None or group["repo"] != ctx["releases"][rid]:
+        return None
+    return group if key(group["v"]) > key(get_path(doc, version_path(rid))) else None
+
+
+def _lay_release(ctx, doc, rid, kept):
+    """Lay release `rid`'s taken group and its images over `doc` when all of them stand (recorded in `kept`)."""
+    group = _newer_group(ctx, doc, rid)
+    if group is None:
+        return
+    sets = [(tuple(p), v) for p, v in group["sets"]]
+    for path, _value in sets:
+        get_path(doc, path)                     # a recipe the new catalog changed may have no such step
+    trial = _applied(doc, sets)
+    images = {p: _image_group(ctx, trial, p) for p in _named_by(ctx["images"], sets)}
+    if None in images.values():
+        return
+    kept["release:" + rid] = group
+    kept.update({"image:" + p: g for p, g in images.items()})
+    for path, value in sets + [(tuple(p.split("/")), g["v"]) for p, g in images.items()]:
+        set_path(doc, path, value)
+
+
+def _lay_image(ctx, doc, path, kept):
+    """Lay image `path`'s taken digest over `doc` when this panel saw it on the tag after the catalog's own."""
+    group = _image_group(ctx, doc, path)
+    if group is None or "image:" + path in kept:
+        return
     pin = tuple(path.split("/"))
+    seen = [e["v"] for e in ctx["seen"].get("image:%s:%s" % (path, group["tag"]), [])]
+    own = get_path(doc, pin)
+    if own in seen and group["v"] in seen and seen.index(own) < seen.index(group["v"]):
+        kept["image:" + path] = group
+        set_path(doc, pin, group["v"])
+
+
+def in_use(doc, upstream, seen, taken):
+    """(`doc` with the pins earlier passes took laid over it, the groups of `taken` that still stand).
+
+    `doc` is the catalog's own pins, all of them or one root's, maybe a newer catalog than the one a group was
+    taken over: a group stands while it is newer than the catalog's pin and its track is followed as before.
+    """
+    out, kept = json.loads(json.dumps(doc)), {}
+    releases, images = _within(upstream, doc)
+    ctx = {"seen": seen, "taken": taken, "releases": releases, "images": images}
+    for lay, ids in ((_lay_release, releases), (_lay_image, images)):
+        for name in sorted(ids):
+            try:
+                lay(ctx, out, name, kept)
+            except _ERRORS:
+                continue                        # a group this catalog has no place for: the catalog's own pin
+    return out, kept
+
+
+def group_sets(kept):
+    """[(path, value)] of the groups `kept`: what to lay over the catalog."""
+    out = [(tuple(p), v) for track, g in sorted(kept.items()) if track.startswith("release:") for p, v in g["sets"]]
+    return out + [(tuple(track[len("image:"):].split("/")), g["v"]) for track, g in sorted(kept.items())
+                  if track.startswith("image:")]
+
+
+def adopt(doc, upstream, seen, sets):
+    """The `taken` groups of a result kept before groups were (release 2026.12.19 and earlier): its `sets` and `seen`.
+
+    A release's group is the one it was seen with; its image is the one in `sets` when that is one of the
+    version's own (a pass that could not reach the release once put the older version's image back).
+    """
+    over = {tuple(p): v for p, v in sets}
+    releases, images = _within(upstream, doc)
+    taken = {}
+    for rid, repo in sorted(releases.items()):
+        entry = next((e for e in seen.get("release:" + rid, [])
+                      if [list(version_path(rid)), over.get(version_path(rid))] in e.get("sets", [])), None)
+        if entry is not None:
+            _adopt_release(taken, (doc, images, seen, over), rid, dict(entry, repo=repo))
+    for path, tag in images.items():
+        value = over.get(tuple(path.split("/")))
+        if value is not None and "image:" + path not in taken:
+            taken["image:" + path] = {"tag": render(tag, doc), "v": value}
+    return taken
+
+
+def _adopt_release(taken, old, rid, entry):
+    doc, images, seen, over = old
+    pins = {tuple(p.split("/")): p for p in images}
+    own = [[p, v] for p, v in entry["sets"] if tuple(p) not in pins]
+    after = _applied(doc, own)
+    taken["release:" + rid] = {"v": entry["v"], "repo": entry["repo"], "sets": own}
+    for p, first in entry["sets"]:
+        path = pins.get(tuple(p))
+        if path is not None:
+            tag = render(images[path], after)
+            known = [e["v"] for e in seen.get("image:%s:%s" % (path, tag), [])]
+            taken["image:" + path] = {"tag": tag, "v": over[tuple(p)] if over.get(tuple(p)) in known else first}
+
+
+# ── one track's step ────────────────────────────────────────────────────────────────────────────
+def _take(ctx, doc, sets, groups):
+    """Move `doc` to `sets` ([(path, value)]) and record `groups`, all at once; Refused when the result fails the check."""
+    bad = ctx["check"](_applied(doc, sets))
+    if bad:
+        raise Refused("the catalog's own check refuses it: %s" % (bad,))
+    for path, value in sets:
+        set_path(doc, path, value)
+    ctx["taken"].update(groups)
+
+
+def _dependents(ctx, doc, cand):
+    """The images `cand` brings with it ([(path, tag, image@digest)]), or None while one of their tags is not out yet.
+
+    An image whose tag names a version `cand` moves (Caddy's builder, WordPress's images) is the one of that
+    release: it comes with it, at the release's age.
+    """
+    after = _applied(doc, cand.sets)
+    out = []
+    for path in _named_by(ctx["images"], cand.sets):
+        tag = render(ctx["images"][path], after)
+        got = image_digest(ctx["get"], get_path(doc, tuple(path.split("/"))).split("@", 1)[0], tag, ctx["tokens"])
+        if got is None:
+            return None
+        out.append((path, tag, got))
+    return out
+
+
+def _sighted(ctx, before, cand):
+    """The seen entry of release `cand`: `before`'s own, or a new one (first seen now, or at its publisher's date).
+
+    One seen before with other files (another checksum, commit or address), or that was off its source's list
+    since ("gone"), starts its age again.
+    """
+    own = [[list(p), v] for p, v in cand.sets]
+    dated = None if cand.at is None else min(cand.at, ctx["now"])
+    old = next((e for e in before if e["v"] == cand.version), None)
+    if old is None:
+        at = ctx["now"] if dated is None else dated
+    elif old.get("gone") or _files_changed(old, own):
+        at = ctx["now"]
+    else:
+        at = max(old["at"], dated or 0)
+    return {"v": cand.version, "at": at, "own": own}
+
+
+def _files_changed(old, own):
+    """Whether the seen entry `old` had another value for one of `own` (its images are not looked at)."""
+    # An entry of release 2026.12.19 or earlier has its images among its "sets".
+    was = {json.dumps(p): v for p, v in old.get("own") or old.get("sets") or []}
+    return any(was.get(json.dumps(p), v) != v for p, v in own)
+
+
+def _sight_all(ctx, rid, listed):
+    """[(release, its images, when its age starts)] of the `listed` ones that are complete, all of them put in seen.
+
+    One the source no longer lists is remembered as gone, so its age starts again if it comes back; so is one
+    whose images are not out yet, whose age starts when they are.
+    """
+    before = ctx["seen"].get("release:" + rid, [])
+    out = [(cand, deps, _sighted(ctx, before, cand)) for cand, deps in listed]
+    there = [dict(entry, gone=True) if deps is None else entry for _cand, deps, entry in out]
+    names = {e["v"] for e in there}
+    gone = [dict(e, gone=True) for e in before if e["v"] not in names]
+    ctx["seen"]["release:" + rid] = gone[-SEEN_MAX:] + there
+    return [(cand, deps, entry["at"]) for cand, deps, entry in out if deps is not None]
+
+
+def _aged(ctx, since):
+    return ctx["now"] - since >= ctx["min_age"]
+
+
+def _release_step(ctx, doc, rid):
+    """Take the newest release of `rid` its source lists now that is ready and old enough, with its images."""
+    source, _gh, own = RELEASES[rid]
+    repo = ctx["releases"][rid]
+    listed = [(cand, _dependents(ctx, doc, cand)) for cand in source(ctx["get"], repo, doc)]
+    ready = [(cand, deps) for cand, deps, at in _sight_all(ctx, rid, listed) if own or _aged(ctx, at)]
+    if not ready:
+        return
+    cand, deps = max(ready, key=lambda cd: key(cd[0].version))
+    groups = {"image:" + path: {"tag": tag, "v": got} for path, tag, got in deps}
+    groups["release:" + rid] = {"v": cand.version, "repo": repo, "sets": [[list(p), v] for p, v in cand.sets]}
+    _take(ctx, doc, list(cand.sets) + [(tuple(path.split("/")), got) for path, _tag_, got in deps], groups)
+
+
+def _entry(ctx, seen, value):
+    """The entry of digest `value` in `seen`, added at its end (first seen now) when new."""
+    entry = next((e for e in seen if e["v"] == value), None)
+    if entry is None:
+        entry = {"v": value, "at": ctx["now"]}
+        seen.append(entry)
+    return entry
+
+
+def _held_since(ctx, seen, head):
+    """When `head` last became the tag's digest; the entries of `seen` carry it as "since", on that one alone."""
+    marked = any("since" in e for e in seen)
+    if "since" not in head:
+        # A list kept before "since" was: its last digest was the tag's from when it was first seen.
+        head["since"] = head["at"] if not marked and head is seen[-1] else ctx["now"]
+    for entry in seen:
+        if entry is not head:
+            entry.pop("since", None)
+    return head["since"]
+
+
+def _trim(seen, keep):
+    """Drop the oldest entries of `seen` past SEEN_MAX, never one of the digests `keep`."""
+    for entry in [e for e in seen if e["v"] not in keep][:max(0, len(seen) - SEEN_MAX)]:
+        seen.remove(entry)
+
+
+def _image_step(ctx, doc, path):
+    """Take the digest image `path`'s tag has now when it is newer than the one in use and has been the tag's long enough."""
+    pin, tag = tuple(path.split("/")), render(ctx["images"][path], doc)
     cur = get_path(doc, pin)
-    rendered = render(tag, doc)
-    head = image_digest(ctx["get"], cur.split("@", 1)[0], rendered, ctx["tokens"])
+    head = image_digest(ctx["get"], cur.split("@", 1)[0], tag, ctx["tokens"])
     if head is None:
-        raise Refused("%s:%s is not in its registry" % (cur.split("@", 1)[0], rendered))
-    track = "image:%s:%s" % (path, rendered)
-    _remember(ctx, track, cur, None)
-    _remember(ctx, track, head, None)
-    seen = _seen_list(ctx, track)
-    at = [e["v"] for e in seen].index(cur)
-    later = [e for e in seen[at + 1:] if _aged(ctx, e)]
-    return [(pin, later[-1]["v"])] if later else []
+        raise Refused("%s:%s is not in its registry" % (cur.split("@", 1)[0], tag))
+    track = "image:%s:%s" % (path, tag)
+    seen = ctx["seen"].setdefault(track, [])
+    mine = _entry(ctx, seen, cur)
+    since = _held_since(ctx, seen, _entry(ctx, seen, head))
+    order = [e["v"] for e in seen]
+    _trim(seen, (cur, head, get_path(ctx["catalog"], pin)))
+    for old in [t for t in ctx["seen"] if t.startswith("image:%s:" % path) and t != track]:
+        del ctx["seen"][old]                    # the tag of a version no longer in use
+    if order.index(head) > order.index(mine["v"]) and _aged(ctx, since):
+        _take(ctx, doc, [(pin, head)], {"image:" + path: {"tag": tag, "v": head}})
 
 
-_ERRORS = (Refused, OSError, ValueError, KeyError, TypeError, IndexError, AttributeError)
-
-
-def resolve(doc, upstream, get, now=None, min_age_days=7, seen=None):
-    """([(path, value)], [(track, why)]): the newer pins `doc` ({"addons", "sites"}) takes from upstream, and what failed.
+def resolve(doc, upstream, get, now=None, min_age_days=7, seen=None, taken=None, check=None):  # noqa: PLR0913
+    """([(path, value)], [(track, why)]): the pins to lay over `doc` ({"addons", "sites"}, the catalog's), and what failed.
 
     `upstream` is the catalog's checked `upstream` section; `seen` ({track: [entries]}) is the resolver's
-    memory of what it saw and when, updated in place (a new dict when None). Release tracks run first, so an
-    image whose tag names a version follows the version taken. A track that fails is named in the second
-    list and leaves its pins as they are; nothing here raises for one.
+    memory of what it saw and when, and `taken` ({track: group}) what earlier passes took, both updated in place
+    (new when None). Release tracks run first, so an image whose tag names a version follows the version
+    taken. A track that fails is named in the second list and leaves its pins as they are in use; nothing here
+    raises for one. `check` (a document -> why it is refused, falsy when it passes) is asked before each move.
     """
+    seen, taken = {} if seen is None else seen, {} if taken is None else taken
+    cand, kept = in_use(doc, upstream, seen, taken)
+    taken.clear()
+    taken.update(kept)
+    releases, images = _within(upstream, doc)
     ctx = {"get": get, "now": time.time() if now is None else now, "min_age": max(0, int(min_age_days)) * DAY,
-           "seen": {} if seen is None else seen, "tokens": {}, "upstream": upstream}
-    cand = json.loads(json.dumps(doc))
-    sets, refused = [], []
-    steps = [("release:" + rid, lambda r=rid, repo=repo: _release_step(ctx, cand, r, repo))
-             for rid, repo in sorted(upstream["releases"].items()) if rid in RELEASES]
-    steps += [("image:" + path, lambda p=path, t=tag: _image_step(ctx, cand, p, t))
-              for path, tag in sorted(upstream["images"].items())]
-    for track, step in steps:
+           "seen": seen, "taken": taken, "tokens": {}, "catalog": doc, "releases": releases, "images": images,
+           "check": check or (lambda _doc: None)}
+    refused = []
+    steps = [("release:" + rid, _release_step, rid) for rid in sorted(releases)]
+    steps += [("image:" + path, _image_step, path) for path in sorted(images)]
+    for track, step, name in steps:
         try:
-            got = step()
+            step(ctx, cand, name)
         except _ERRORS as exc:
             refused.append((track, str(exc)[:300] or type(exc).__name__))
-            continue
-        for path, value in got:
-            set_path(cand, path, value)
-        sets += got
-    return sets, refused
+    return group_sets(taken), refused

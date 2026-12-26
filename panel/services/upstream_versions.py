@@ -11,12 +11,15 @@ installed here.
 
 WHAT KEEPS IT SAFE
     The minimum release age (Settings -> Outside services, default DEFAULT_AGE_DAYS): a release is taken
-    only after it has been out that long. Pins stay pinned: an image by digest, a release by its tag and
-    its publisher's checksum. A resolved pin is never older than the one it replaces. The overlay is kept
-    with a fingerprint of the catalog it was resolved over (basis()): a new signed catalog or panel update
-    sets it aside until the next resolve, which runs at the next pass. The result must still pass the
-    catalog's own checks (the add-ons' shapes, websites_catalog.sites_problems), or the catalog's own pins
-    are used. A failed resolve keeps the last good overlay and logs one line.
+    only while its source still offers it and after it has been out that long (upstream_sources, THE RULES).
+    Pins stay pinned: an image by digest, a release by its tag and its publisher's checksum. Each resolve
+    starts from the pins in use, kept as groups that move together ("taken" in the result file), and a pin in
+    use is never replaced by an older one. The overlay is kept with a fingerprint of the catalog it was
+    resolved over (basis()): over another catalog (a new signed one, a panel update) only the groups newer
+    than that catalog's own pins stay, and the next pass resolves again. What a track found must pass the
+    catalog's own checks (the add-ons' shapes, websites_catalog.sites_problems) before it is taken, and the
+    whole overlay again when it is read, or the catalog's own pins are used. A source that fails leaves its
+    pins as they are and logs one line.
 
 WHEN IT IS OFF
     Settings -> Outside services, "App and add-on releases from their publishers": off, nothing is fetched
@@ -127,16 +130,40 @@ def basis(root, part, upstream):
 
 
 def _sets_for(root, part):
-    """The stored sets for `root` when they were resolved over `part` and following is on, else []."""
+    """The sets to lay over `part`, the catalog's `root`: the stored ones, or those still newer than another catalog."""
     data = _data()
     if not data or not enabled():
         return []
     entry = data["roots"].get(root)
     upstream = tracks()
-    if not isinstance(entry, dict) or upstream is None or entry.get("basis") != basis(root, part, upstream):
+    if not isinstance(entry, dict) or upstream is None:
         return []
+    if entry.get("basis") != basis(root, part, upstream):
+        doc = {root: part}
+        kept = _src.in_use(doc, upstream, _seen(data), _taken(data, doc, upstream))[1]
+        return [[list(p), v] for p, v in _src.group_sets(kept)]
     sets = entry.get("sets")
     return sets if isinstance(sets, list) else []
+
+
+def _seen(data):
+    """What the resolver saw and when, a copy ({} before the first pass)."""
+    seen = data.get("seen")
+    return json.loads(json.dumps(seen)) if isinstance(seen, dict) else {}
+
+
+def _taken(data, doc, upstream):
+    """The groups the passes so far took, a copy; made from the plain sets of a result kept before there were groups."""
+    taken = data.get("taken")
+    if isinstance(taken, dict):
+        return json.loads(json.dumps(taken))
+    roots = data.get("roots") or {}
+    sets = [s for root in ROOTS if root in doc for s in (roots.get(root) or {}).get("sets") or []]
+    try:
+        return _src.adopt(doc, upstream, _seen(data), sets)
+    except Exception:   # noqa: BLE001 - an unreadable old result is none: the catalog's own pins are the start
+        _log.warning("upstream releases: the last result could not be read; starting from the catalog", exc_info=True)
+        return {}
 
 
 def apply(root, part):
@@ -169,9 +196,22 @@ def _base():
     return {"addons": pins, "sites": sites}
 
 
+def _problems(doc):
+    """Why the panel would not use the pins `doc` ({"addons", "sites"}); "" when it would."""
+    from panel.services import addons_catalog as _cat
+    from panel.services import websites_catalog as _wc
+    return _cat._check_addons(doc["addons"], strict=True) or "; ".join(_wc.sites_problems(doc["sites"])[:3])
+
+
 def _get(url, limit=_src.META_MAX, headers=None, method="GET"):
     from panel.ops import system_ops as _so    # its subprocess: green under the panel, the one the tests shim
     return _src.fetch(url, limit, headers, method, run=_so.subprocess.run)
+
+
+def _roots(base, upstream, sets):
+    """The stored `sets` by catalog root, each with the fingerprint of what it was resolved over."""
+    return {root: {"basis": basis(root, base[root], upstream), "sets": [[list(p), v] for p, v in sets if p[0] == root]}
+            for root in ROOTS}
 
 
 def run(get=None, now=None):
@@ -182,34 +222,19 @@ def run(get=None, now=None):
     now = time.time() if now is None else now
     base = _base()
     prev = _data() or {}
-    seen = prev.get("seen") if isinstance(prev.get("seen"), dict) else {}
-    sets, refused = _src.resolve(base, upstream, get or _get, now, age_days(), seen)
-    roots = {root: _root_sets(root, basis(root, base[root], upstream), prev, sets, refused) for root in ROOTS}
-    data = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "checked": now, "seen": seen,
-            "refused": [list(r) for r in refused], "roots": roots}
+    seen, taken = _seen(prev), _taken(prev, base, upstream)
+    sets, refused = _src.resolve(base, upstream, get or _get, now, age_days(), seen, taken, _problems)
+    data = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "checked": now, "seen": seen, "taken": taken,
+            "refused": [list(r) for r in refused], "roots": _roots(base, upstream, sets)}
     with _lock:
         _write(data)
         _state["data"], _state["loaded"] = data, True
         _state["version"] += 1
     if refused:
         _log.warning("upstream releases: %d track(s) not resolved, first: %s: %s", len(refused), *refused[0])
-    _log.info("upstream releases resolved: %d newer pin(s)", sum(len(r["sets"]) for r in roots.values()))
+    _log.info("upstream releases resolved: %d newer pin(s)", len(sets))
     _put_in_use()
     return len(sets), refused
-
-
-def _root_sets(root, mark, prev, sets, refused):
-    """{"basis", "sets"} of `root` after a pass: what it found, over what an earlier pass kept on the same catalog.
-
-    What a track that failed this time (a source down, a timeout) had found stays; what this pass found
-    replaces it. A pass over another catalog (`mark` changed) starts again from that catalog.
-    """
-    kept = {}
-    old = (prev.get("roots") or {}).get(root)
-    if refused and isinstance(old, dict) and old.get("basis") == mark and isinstance(old.get("sets"), list):
-        kept = {json.dumps(p): [p, v] for p, v in old["sets"]}
-    kept.update({json.dumps(list(p)): [list(p), v] for p, v in sets if p[0] == root})
-    return {"basis": mark, "sets": list(kept.values())}
 
 
 def _put_in_use():

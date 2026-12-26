@@ -252,7 +252,7 @@ def _register_reauth(app):
 _REFUSED = {
     "throttled": "Too many wrong passwords or codes for this account. Wait a few minutes and try again.",
     "wrong password": "Password incorrect.",
-    "wrong code": "That authenticator code didn't match.",
+    "wrong code": "That authenticator code didn't match. If it was the current one, check your phone's clock.",
     "replayed code": "That code has already been used — wait for your authenticator to show the next one.",
 }
 

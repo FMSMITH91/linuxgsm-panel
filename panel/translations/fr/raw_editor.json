@@ -1,0 +1,5 @@
+{
+  "This file has characters that are not UTF-8 text, so the editor cannot show them, and saving it here would destroy them. Download it, edit it in its own encoding, then upload it. Nothing was saved.": "Ce fichier contient des caractères qui ne sont pas du texte UTF-8 : l'éditeur ne peut pas les afficher, et l'enregistrer ici les détruirait. Téléchargez-le, modifiez-le dans son propre encodage, puis envoyez-le. Rien n'a été enregistré.",
+  "This file mixes Windows and Unix line endings in the part you edited, so saving it here would change lines you did not touch. Download it, edit it, then upload it. Nothing was saved.": "Ce fichier mélange des fins de ligne Windows et Unix dans la partie modifiée : l'enregistrer ici changerait des lignes que vous n'avez pas touchées. Téléchargez-le, modifiez-le, puis envoyez-le. Rien n'a été enregistré.",
+  "This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.": "Ce fichier n'est peut-être pas du texte UTF-8. Si c'est le cas, son enregistrement ici est refusé : téléchargez-le, modifiez-le, puis envoyez-le."
+}

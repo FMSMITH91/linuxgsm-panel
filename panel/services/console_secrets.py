@@ -31,6 +31,7 @@ Two kinds of masking, applied to the text as it is shown (after its colour is re
 Both are deterministic for a given cache, so the poller's push and the page's window of the same
 line are the same text, and the stitching between them still matches.
 """
+import itertools
 import re
 import time
 
@@ -58,6 +59,12 @@ _NOT_SECRET = frozenset(("", "true", "false", "on", "off", "yes", "no", "none", 
 # Shorter values are not masked by value: a two-letter password would mask those letters all
 # through the console (`details`' own masking keeps the same floor). The flag form still masks it.
 _MIN_VALUE = 3
+# At most this many values are looked for in the console: each one scans the whole text, at every poll. A server has a
+# handful; past this (or with configs longer than _MAX_CFG in all) its console text is withheld, never shown with
+# some of the secrets left in it.
+_MAX_VALUES = 500
+_MAX_CFG = _sm._core.LGSM_CFG_READ_MAX
+WITHHELD = MASK + " (hidden: this server's LinuxGSM config holds more secret settings than the panel can mask)"
 # How long a server's values are trusted, and how soon a read that failed is tried again.
 _TTL = 120.0
 _RETRY = 30.0
@@ -111,10 +118,17 @@ def _maskable(value):
 
 
 def secret_values(texts):
-    """The secret values in an instance's LinuxGSM config texts (lgsm_cfg_texts' list), as a set."""
-    return {value for i, text in enumerate(texts or ())
-            for key, value in _sm._parse_cfg(text).items()
-            if _is_secret_key(key, i in _SECRETS_FILES) and _maskable(value)}
+    """The secret values in an instance's LinuxGSM config texts (lgsm_cfg_texts' list), as a set.
+
+    More than _MAX_VALUES of them (or configs longer than _MAX_CFG in all, which are not read through) is a set one
+    longer than _MAX_VALUES: mask_text withholds the text then.
+    """
+    if sum(len(text) for text in texts or ()) > _MAX_CFG:
+        return {str(n) for n in range(_MAX_VALUES + 1)}
+    found = {value for i, text in enumerate(texts or ())
+             for key, value in _sm._parse_cfg(text).items()
+             if _is_secret_key(key, i in _SECRETS_FILES) and _maskable(value)}
+    return set(itertools.islice(found, _MAX_VALUES + 1))
 
 
 def refresh(gs, now=None):
@@ -167,9 +181,14 @@ def _kept_as_written(m):
 
 
 def mask_text(text, values=()):
-    """`text` with each of `values` masked (longest first) and every secret flag's or key's value."""
+    """`text` with each of `values` masked (longest first) and every secret flag's or key's value.
+
+    With more than _MAX_VALUES of them, every line that has text is withheld instead (WITHHELD).
+    """
     if not text:
         return text
+    if len(values) > _MAX_VALUES:
+        return "\n".join(WITHHELD if line.strip() else line for line in text.split("\n"))
     for value in sorted(values, key=len, reverse=True):
         if value in text:
             text = text.replace(value, MASK)

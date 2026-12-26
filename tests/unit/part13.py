@@ -22,6 +22,7 @@ House rules this part keeps (see part01 and tests/unit_test.py):
     dir, and with threads recorded rather than started.
 """
 import collections as _collections10
+import contextlib
 import fcntl
 import json as _json10
 import logging
@@ -2229,7 +2230,7 @@ try:
         # one whose commit fails. Without the rollback the session would still read "offline".
         _cap_m10, _cap_moff10 = _cap10("panel.monitoring")
         _rolled_st10 = []
-        _mon10.db = NS(session=NS(query=_db10.session.query,
+        _mon10.db = NS(session=NS(query=_db10.session.query, no_autoflush=contextlib.nullcontext(),
                                   commit=_raiser10(RuntimeError("database is locked")),
                                   rollback=lambda: (_rolled_st10.append(1), _db10.session.rollback())))
         try:
@@ -5253,7 +5254,8 @@ def _tk13_check_tick_failures(loops, app):
 
 def _ca13_check_failing_boot():
     """Every one-time boot step failing: the panel still boots, and each failure is logged."""
-    _ca13_config(session_lifetime_hours=10, audit_log_retention_days="a month")
+    _ca13_config(session_lifetime_hours=10, session_idle_minutes=600, remember_days=14,
+                 audit_log_retention_days="a month")
     before = _ca13_raw("SELECT COUNT(*) FROM audit_log")
     for owner, name, exc in ((_n10, "migrate_master_switch", "config locked"),
                              (_app10mod, "strip_legacy_superadmin_grants", "database locked"),
@@ -5275,6 +5277,8 @@ def _ca13_check_failing_boot():
     check("create_app: with every one-time step failing, the panel still boots, routes and all",
           all(("login" in app.view_functions, "ProxyFix" not in names,
                _cfgmod10.load_config().get("session_lifetime_hours") == 10)), repr(names))
+    eq("create_app: 14 remember days saved on the Settings page are kept at the next start, not set back to 3",
+       _cfgmod10.load_config().get("remember_days"), 14)
     check("create_app: each failed boot step is logged, not swallowed",
           all((m in logs for m in ("notifications master-switch migration skipped",
                                    "legacy super_admin cleanup skipped",

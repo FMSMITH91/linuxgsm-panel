@@ -23,7 +23,14 @@ PROVIDERS = {"cloudflare": "Cloudflare"}
 
 
 class DnsError(Exception):
-    """A provider call that did not do what was asked: `sentence` says why, for the page."""
+    """A provider call that did not do what was asked: `sentence` says why, for the page.
+
+    `unanswered`: no answer came, so whether it was done is not known. `done` (services/dns_control.apply_plan): what
+    of a plan was made before it stopped, {"deleted", "created", "unsure"}, for the page and the audit row.
+    """
+
+    unanswered = False
+    done = None
 
     def __init__(self, sentence, **values):
         """Keep the reason as a sentence (with its values), translated when it is shown."""

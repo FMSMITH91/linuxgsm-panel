@@ -4251,16 +4251,6 @@
       "POST"
     ]
   },
-  "POST /websites/<int:site_id>/install/undo": {
-    "endpoint": "website_install_undo",
-    "guards": [
-      "utils.py:decorated_view",
-      "view:website_install_undo"
-    ],
-    "methods": [
-      "POST"
-    ]
-  },
   "POST /websites/<int:site_id>/object-cache/credentials": {
     "endpoint": "website_cache_credentials",
     "guards": [

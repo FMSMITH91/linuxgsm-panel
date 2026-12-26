@@ -409,6 +409,47 @@ def _s2_in_the_way(st):
        (r.status_code, "none of the zones" in _p9_json(r).get("message", "")), (409, True))
 
 
+class _Cut339:
+    """The stand-in, but the next request of `method` that names `what` is done and then gets no answer (a 502)."""
+
+    def __init__(self, method, what, done=True):
+        self.method, self.what, self.done = method, what, done
+
+    def open(self, req, timeout=None):
+        if self.method == req.get_method() and self.what in (req.full_url + (req.data or b"").decode()):
+            self.what = "\0"
+            if self.done:
+                _CF339.open(req, timeout)
+            raise urllib.error.HTTPError(req.full_url, 502, "x", {}, io.BytesIO(b"{}"))
+        return _CF339.open(req, timeout)
+
+
+def _cut_apply339(su, name, cut, body, st):
+    """Apply an address plan for a new site named `name` through `cut`: (status, message, the site's id)."""
+    site = _site339(st, "p339" + name, name + ".example339.net")
+    row = _dom339(site.id, name + ".example339.net")
+    _p9_patch(_cf339, "_OPENER", cut)
+    r = su.post("/websites/%d/dns-provider/apply" % site.id, json=dict(body, id=row.id, kind="address"))
+    _p9_patch(_cf339, "_OPENER", _CF339)
+    return r.status_code, _p9_json(r).get("message", ""), site.id
+
+
+def _s2_cut_off(st):
+    su = _Client339(st.su.id)
+    code, _said, sid = _cut_apply339(su, "cuta", _Cut339("POST", _HOST_IP339), {}, st)
+    made = _CF339.at("cuta.example339.net")
+    eq("cf address apply (a create that was made, its answer lost): it is found at the name and kept as the panel's, both "
+       "records there once", (code, sorted(m["content"] for m in made), sorted(
+           t.record_ref for t in _Rec339.query.filter_by(website_id=sid, removed_at=None)) == sorted(m["id"] for m in made)),
+       (200, sorted([_HOST_IP339, _HOST_IP6339]), True))
+    theirs = _CF339.add(_ZONE339, "cutb.example339.net", "A", "203.0.113.9")
+    code, said, _sid = _cut_apply339(su, "cutb", _Cut339("POST", _HOST_IP339, done=False), {"delete": [theirs]}, st)
+    audit = _audit339("website_dns_create", success=False)[-1]
+    eq("cf address apply (the record in the way deleted, then a create that fails): 502 naming the deleted record, and so "
+       "does the audit row", (code, "203.0.113.9" in said, "203.0.113.9" in audit, _CF339.at("cutb.example339.net")),
+       (502, True, True, []))
+
+
 def _s2_ownership(st):
     su = _Client339(st.su.id)
     name = "cdn339.example339.net"
@@ -530,9 +571,10 @@ def _s3_rate_and_retry(st):
     _CF339.fail = [("POST", 503)]
     n = len(_CF339.requests)
     r = su.post("/websites/%d/dns-provider/apply" % site.id, json=body)
-    eq("cf retry (a create answered 503): sent once, never again, and nothing is tracked",
+    eq("cf retry (a create answered 503): sent once, never again; the name is read once to see whether it was made, and "
+       "nothing is tracked",
        (r.status_code, [x["method"] for x in _CF339.requests[n:]], _Rec339.query.filter_by(website_id=site.id).count()),
-       (502, ["GET", "POST"], 0))
+       (502, ["GET", "POST", "GET"], 0))
     _CF339.fail = []
 
 
@@ -622,6 +664,7 @@ def _cleanup339():
 def _s2_all(st):
     site = _s2_address(st)
     _s2_in_the_way(st)
+    _s2_cut_off(st)
     _s2_ownership(st)
     _s2_check_route(st)
     _s2_removal(st, site)

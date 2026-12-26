@@ -679,7 +679,7 @@ def _s10_more(st, su, site):
     from panel.services import website_backup as _wbs
     _p9_patch(_wbs, "check_archive", lambda *a: "")
     _p9_patch(_wbs, "restore", lambda *a: (True, "restored"))
-    _p9_patch(_wb, "make_backup", lambda s: (True, "ok", "safety.tar.gz"))
+    _p9_patch(_wb, "make_backup", lambda s, spare="": (True, "ok", "safety.tar.gz"))
     from panel.routes import databases_sites as _ds
     _p9_patch(_ds, "restore_after_backup", lambda s: (True, ""))
     _reset316()

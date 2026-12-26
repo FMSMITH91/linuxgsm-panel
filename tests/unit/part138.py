@@ -672,7 +672,7 @@ try:
     _p9_arm(who="part138")
     _p9_patch(_files138, "_read_instance_cfg_lines", lambda *a, **k: ['port="1"'])
     _p9_patch(_files138, "_write_file_as_user",
-              lambda server, user, path, content, selfname: (_writes138.append(content.decode()), (True, ""))[1])
+              lambda server, user, path, content, selfname, before="": (_writes138.append(content.decode()), (True, ""))[1])
     _p9_patch(_sf138, "_write_refused", lambda gs, action: None)
     _p9_patch(_lgp138, "forget", lambda *a: _forgot138.append(a[1:]))
     _A138 = _p9_client(P9_ADMIN)

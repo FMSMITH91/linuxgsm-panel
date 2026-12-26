@@ -1341,7 +1341,7 @@ def _rv43_totp_client(uid, ip):
     c.environ_base["REMOTE_ADDR"] = ip
     _RV43["ips"].append(ip)
     with c.session_transaction() as s:
-        s["_2fa_pending"] = uid
+        s["_2fa_pending"], s["_2fa_epoch"] = uid, 0
         s["_2fa_at"] = _time43.time()
     return c
 

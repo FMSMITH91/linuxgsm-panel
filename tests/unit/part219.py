@@ -325,6 +325,14 @@ eq("db_data.rows_statement: key columns whole, text cut server-side, binary as i
    {"sql": "SELECT `id`, REPLACE(CONVERT(LEFT(`name`, 257) USING utf8mb4), _utf8mb4 X'00', _utf8mb4 X'E29080'), "
            "LENGTH(`skin`), REPLACE(CONVERT(LEFT(`len`, 257) USING utf8mb4), _utf8mb4 X'00', _utf8mb4 X'E29080') "
            "FROM `players` ORDER BY `id` LIMIT 51 OFFSET 100"})
+_sql_k219 = _dd219.rows_statement(_wd219, 0)["sql"]
+check("db_data.rows_statement: a text key is read with its CR and NUL characters marked, never as something else",
+      _sql_k219.startswith("SELECT REPLACE(REPLACE(CONVERT(`k``ey` USING utf8mb4), _utf8mb4 X'00', _utf8mb4 X'E29080'), "
+                           "_utf8mb4 X'0D', _utf8mb4 X'E2908D'), "), _sql_k219)
+_keys219 = _dd219.rows({"statements": [{"sets": [{"rows": [["a\u240d\nb", "1"], ["a\nb", "2"], ["n\u2400", "3"], ["c", "4"]]}]}]},
+                       _wd219)
+eq("db_data.rows: a row whose key holds a CR or a NUL has no key to edit or delete it by; its neighbours keep theirs",
+   [r["key"] for r in _keys219["rows"]], [None, {"k`ey": "a\nb"}, None, {"k`ey": "c"}])
 check("db_data.rows_statement: a page past the last is the last",
       _dd219.rows_statement(_pl219, 10 ** 9)["sql"].endswith(" LIMIT 51 OFFSET %d" % (_dd219.PAGE_MAX * 50)))
 eq("db_data.update_statement: names from the structure, quoted; every value and the key bound as parameters; a "

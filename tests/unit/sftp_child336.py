@@ -130,6 +130,10 @@ class _Vfs:
         """The panel's "yes": the same target."""
         return self.target
 
+    @staticmethod
+    def room(_path):
+        """What a website's disk limit leaves: not known."""
+
     def audit(self, target, action, detail, success=True):
         """One audit row."""
         self.audits.append((action, detail, bool(success)))

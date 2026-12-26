@@ -78,6 +78,8 @@ TUNNEL_REFUSED = ("Cloudflare refused the tunnel's token, so no visitor gets thr
                   "Cloudflare's dashboard, paste it again, then apply.")
 TUNNEL_FAILED = ("The tunnel connector did not start on the host. Check its token, and that the host can reach the "
                  "internet, then apply again.")
+TUNNEL_NOT_REMOVED = ("The old tunnel connector could not be stopped and removed on the host, so it may still be connected "
+                      "to Cloudflare. Check that the host answers, then apply again.")
 OK_GUARD = "The egress guard is on: websites cannot reach this host's other addresses."
 OK_QUOTA = "The website's disk quota is set."
 NO_QUOTA = "This host's file system has no user quotas, so the panel measures the website's disk use instead."
@@ -90,6 +92,7 @@ OK_BUILT_STARTED = "The app was built and started."
 BUILD_FAILED = ("The app's install and build command failed, so the running app was left as it was. Check the "
                 "command and the app's files, then try again.")
 OK_INSTALLED = "The website's files and units were written."
+OK_KEPT_STOPPED = "The change is in place. The website is stopped, and stays stopped until you start it."
 OK_ENV_WRITTEN = "The app's variables were written."
 OK_WAITING = ("The app's account and folders are ready, and it waits for its files: upload them on the Files tab, then "
               "press Save and rebuild on the App tab, which installs its packages and starts it.")
@@ -990,12 +993,31 @@ def _tunnel_token_ok(token):
     return bool(token) and len(token) <= 4096 and not any(c in token for c in "\r\n\x00 ")
 
 
+def _tunnel_remove(remote, acct, unit):
+    """Stop the tunnel connector and take its unit and token off the host: (ok, sentence).
+
+    Stopping alone left the unit in place, wanted by the account's user manager, which runs from boot: the
+    connector was back at the next reboot, holding its connection with the token still on the disk. The files go
+    first, so a connector that will not stop now is still not started again. A host that never had the account has
+    no connector.
+    """
+    out, _err, rc = _core.run_command(remote, "if id -u -- %s >/dev/null 2>&1; then echo account=yes; else "
+                                      "echo account=no; fi" % _ws()._q(acct), timeout=30, sudo=False)
+    if rc == 0 and "account=no" in (out or ""):
+        return True, OK_TUNNEL
+    files = '"$HOME"/%s/%s.container "$HOME"/tunnel/token' % (_ws().QUADLET_DIR, _ws().TUNNEL_UNIT)
+    ok, out = _as_site(remote, acct, _ws()._ENV + (
+        "rm -f -- %s || exit 1; systemctl --user stop %s 2>/dev/null; systemctl --user daemon-reload || exit 1; "
+        "case \"$(systemctl --user show -p ActiveState --value %s)\" in inactive|failed) echo tunnel=removed ;; "
+        "*) exit 1 ;; esac" % (files, unit, unit)))
+    return (True, OK_TUNNEL) if ok and "tunnel=removed" in out else (False, TUNNEL_NOT_REMOVED)
+
+
 def tunnel_apply(remote, proxy):
-    """Start, restart or stop the outbound tunnel connector for exposure mode 'tunnel'."""
+    """Start or restart the outbound tunnel connector for exposure mode 'tunnel', or remove it for any other."""
     acct, unit = _ws().TUNNEL_ACCOUNT, _ws().unit_service(_ws().TUNNEL_UNIT)
     if proxy is None or proxy.exposure_mode != "tunnel" or not proxy.tunnel_provider:
-        _as_site(remote, acct, _ws()._ENV + "systemctl --user stop %s 2>/dev/null; true" % unit)
-        return True, OK_TUNNEL
+        return _tunnel_remove(remote, acct, unit)
     token = _secret(proxy.tunnel_token_enc)
     if not _tunnel_token_ok(token):
         return False, "The tunnel token is missing or not one line. Paste it again."
@@ -1064,26 +1086,39 @@ def egress_guard(remote):
     return (True, OK_GUARD) if ok else (False, out if _host_said(out) else FAILED)
 
 
+# remote id -> whether its file system has user quotas, as website-quota-set last answered in this process.
+HAS_QUOTAS = {}
+
+
 def quota_set(remote, site):
-    """Set the site account's disk quota where the file system has quotas on."""
+    """Set the site account's disk quota where the file system has quotas on (HAS_QUOTAS records which)."""
     ok, out = _helper(remote, "website-quota-set", [site.account, str(int(site.disk_mb))], timeout=60)
+    if ok:
+        HAS_QUOTAS[getattr(remote, "id", None)] = "quota=unavailable" not in out
     if ok and "quota=unavailable" in out:
         return True, NO_QUOTA
     return (True, OK_QUOTA) if ok else (False, out if _host_said(out) else FAILED)
 
 
 def _rewrite_and_restart(remote, site, files):
-    sh = (_ws()._ENV + _ws().write_files_sh() + "systemctl --user daemon-reload; systemctl --user restart %s"
-          % _ws().unit_service(_ws().UNIT))
+    """Write `files` and restart the site; one that is stopped only gets the files (try-restart starts nothing)."""
+    verb = "try-restart" if site.state == "stopped" else "restart"
+    sh = (_ws()._ENV + _ws().write_files_sh() + "systemctl --user daemon-reload; systemctl --user %s %s"
+          % (verb, _ws().unit_service(_ws().UNIT)))
     return _as_site(remote, site.account, sh, timeout=180, stdin_text=_ws().bundle(files))
 
 
+def _restarted(site, said):
+    """The sentence of a rewrite that worked: `said`, or that the site is still stopped."""
+    return OK_KEPT_STOPPED if site.state == "stopped" else said
+
+
 def php_apply(remote, site):
-    """Write the site's php.ini and restart its container gracefully."""
+    """Write the site's php.ini and restart its container gracefully (a stopped one stays stopped)."""
     if site.kind not in _ws().KINDS_PHP:
         return False, REFUSED
     ok, out = _rewrite_and_restart(remote, site, _ws().php_files(site))
-    return (True, OK_PHP) if ok else (False, _mark(out))
+    return (True, _restarted(site, OK_PHP)) if ok else (False, _mark(out))
 
 
 def php_effective(remote, site):
@@ -1110,11 +1145,24 @@ def cache_purge(remote, site):
     return False, PURGE_FAILED
 
 
+_BUILD_RC_RE = re.compile(r"build_rc=(\d{1,3})")
+_NPM_CODE_RE = re.compile(r"npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{1,30})")
+
+
+def build_cause(out):
+    """Why a build failed, in values of a fixed shape: its exit status and npm's error code, when it gave them."""
+    lines = (out or "").splitlines()
+    rc = next((m.group(1) for m in map(_BUILD_RC_RE.fullmatch, reversed(lines)) if m), None)
+    code = next((m.group(1) for m in map(_NPM_CODE_RE.fullmatch, lines) if m), None)
+    return ("exit status %s" % rc if rc else "no exit status") + (", npm code %s" % code if code else "")
+
+
 def app_build(remote, site):
     """Run the app's install/build step in its container (the build-time egress allow list only).
 
-    (True, OK_WAITING) while the app has no files. A failed build's last lines go to the panel's log (the
-    build has none of the app's variables: its output is the package manager's), the page gets a sentence.
+    (True, OK_WAITING) while the app has no files. A failed build's output names the project and its private
+    registries, so it stays in the site account's own build.log: the panel's log gets the exit status and the
+    package manager's error code (OWASP Logging Cheat Sheet, "Data to exclude"), the page gets a sentence.
     """
     ids, _probe = _ids(remote, site)
     if ids is None:
@@ -1123,7 +1171,8 @@ def app_build(remote, site):
     if ok and _ws().MARK_APP_EMPTY in out.split():
         return True, OK_WAITING
     if not ok:
-        _core._log.warning("website %s: the app's build failed: %s", site.id, " | ".join(out.splitlines()[-20:])[-2000:])
+        _core._log.warning("website %s: the app's build failed (%s); its output is in build.log in the site account's "
+                           "conf folder on the host", site.id, build_cause(out))
     return (True, OK_BUILT) if ok else (False, BUILD_FAILED)
 
 
@@ -1150,7 +1199,7 @@ def env_apply(remote, site, restart=True):
                            stdin_text=_ws().bundle(files))
         return (True, OK_ENV_WRITTEN) if ok else (False, _mark(out))
     ok, out = _rewrite_and_restart(remote, site, files)
-    return (True, OK_ENV) if ok else (False, _mark(out))
+    return (True, _restarted(site, OK_ENV)) if ok else (False, _mark(out))
 
 
 def _step_values(site, step):

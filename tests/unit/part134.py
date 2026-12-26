@@ -130,7 +130,7 @@ _SECTIONS134 = {
 _ACTIONS134 = {"saveConfig": "config", "saveGameCfg": "config", "saveRaw": "config",
                "doUpload": "files", "saveBkSchedule": "backups", "backupNow": "backups",
                "saveCron": "schedule", "cancelCronEdit": "schedule", "saveAlerts": "alerts",
-               "testAlert": "alerts", "loadMods": "mods", "dbLoad": "databases", "dbSetup": "databases"}
+               "loadMods": "mods", "dbLoad": "databases", "dbSetup": "databases"}
 _files134 = {}
 try:
     from unit.part12 import P9_FILES as _FILE_USER134   # a file manager on host 1, not a superadmin
@@ -173,6 +173,9 @@ def _sf_misplaced134(page, want):
 
 
 _bad134 = _sf_misplaced134("admin", list(_SECTIONS134))
+# Drawn for who may view the console: the superadmin here, not the file manager below.
+if "alerts" not in _FP134["admin"].actions.get("testAlert", []):
+    _bad134.append("action testAlert")
 check("files & config (superadmin): every control is inside the section its tab opens, and all seven "
       "sections have a tab", not _bad134, repr(_bad134))
 _a134 = _FP134.get("admin")

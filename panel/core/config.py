@@ -596,6 +596,44 @@ def remove_setup_token():
         return False
 
 
+# ── The port the running panel serves ─────────────────────────────────────────────────────────
+# config.json's port is the one the NEXT start binds, and `manage.py setup-token` prints a link, so it needs the
+# port that answers now. It cannot look that up: the panel is not dumpable (keep_out_of_core_dumps), so the
+# kernel gives its /proc/<pid>/fd and cwd to root alone, its own account's other processes included. So the
+# panel writes the port down once it listens, with the process it is: "<pid> <start time> <port>".
+RUNNING_PORT_FILE = DATA_DIR / "running_port"
+
+
+def _process_start(pid):
+    """When process `pid` started (field 22 of its stat, in clock ticks since boot), or "" when it is gone."""
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as fh:
+            return fh.read().rsplit(") ", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
+
+
+def record_running_port(port):
+    """Write down the port this process now listens on. Never fails the boot: without it the link names config.json's."""
+    try:
+        fd, tmp = tempfile.mkstemp(dir=str(DATA_DIR), prefix=".running_port.")   # 0600, owner only
+        with os.fdopen(fd, "w", encoding="ascii") as fh:
+            fh.write("%d %s %d\n" % (os.getpid(), _process_start(os.getpid()), port))
+        os.replace(tmp, RUNNING_PORT_FILE)
+    except OSError:
+        _log.warning("could not write %s", RUNNING_PORT_FILE, exc_info=True)
+
+
+def running_port():
+    """Return the port the running panel listens on, or None when the process that wrote it is no longer there."""
+    try:
+        pid, start, port = RUNNING_PORT_FILE.read_text(encoding="ascii").split()
+        pid, port = int(pid), int(port)
+    except (OSError, ValueError):       # UnicodeError is a ValueError
+        return None
+    return port if 1 <= port <= 65535 and _process_start(pid) == start else None
+
+
 # ── Encryption for secrets stored in the DB and config.json (see panel/core/cred_keyring.py) ──
 CRED_KEY_FILE = DATA_DIR / "cred_key"
 

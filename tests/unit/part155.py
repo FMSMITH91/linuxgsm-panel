@@ -119,6 +119,7 @@ def _sweep155(backup, wipe_out=(_OK155, "", 0), kind="full", during=None, extra=
         _p9_patch(_sh155, "_alert_backup", lambda *a, **k: got.setdefault("alerts", []).append(a[2]))
         _p9_patch(_sh155, "_reboot_holds", lambda gs: False)
         _p9_patch(_lgp155, "timeout_for", lambda *a, **k: 900)
+        _p9_patch(_hr155, "probe_server", lambda *a, **k: {"session": 1})
         _p9_patch_sm("run_as_game_user", _run)
         _wr155.sweep(_p9, now=_utc155(2026, 11, 5, 19, 1))
         got["entry"] = _ws155.get(sid)

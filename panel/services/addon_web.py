@@ -463,7 +463,7 @@ def rewrite(kind, body, prefix):
     if kind == "settings":
         try:
             doc = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
             return body
         if isinstance(doc, dict):
             doc["useCookies"] = False
@@ -515,7 +515,7 @@ def page_port(out, server_id):
         return None, "stopped"
     try:
         meta = json.loads(_ad._unb64(kv.get("meta", "")) or "{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         meta = {}
     port = meta.get("port") if isinstance(meta, dict) else None
     first = _ad.PORT_BASE + int(server_id)

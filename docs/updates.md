@@ -82,7 +82,10 @@ count on a running server waits too); otherwise the next night. With **Back up f
 running server, backs it up (LinuxGSM's backup), updates it and starts it again: LinuxGSM's backup restarts a running
 server by itself, and an update straight after would stop it while it is still starting. A failed step starts the
 server again, is in the history, and sends the **Automatic update failed** alert. A server the window stopped and
-could not start again has a history row saying it was left stopped, and why, and the alert says so too. Each start is
+could not start again has a history row saying it was left stopped, and why, and the alert says so too. The panel then
+keeps trying to start it (three failed starts, then an alert), also when the update was cut off by a panel restart or a
+dropped connection; a scheduled wipe or world reset works the same way. Pressing Stop ends that. While one of these runs, the
+panel does not restart itself (its own update, a certificate reload) and says so; try again once it has finished. Each start is
 the dashboard's Start (its checks and history rows). A server whose own scheduled task
 runs `update` is left to that task: the window reads the server's crontab itself, as the game account, before it
 updates it. When that read fails (the host does not answer, or the account is not confirmed a plain game account),

@@ -1270,7 +1270,7 @@ def _wp_stubs334(calls, fail):
     _p9_patch(_wd334._dns, "check", lambda domain, remote: ("matching", ["198.51.100.135"], []))
     _p9_patch(_wd334._wa, "domain_quota_refusal", lambda site: None)     # six adds on one site within the hour
     _p9_patch(_shd334, "game_account_write_refusal", lambda *a, **k: None)
-    _p9_patch(_wbk334, "make_backup", lambda site: (calls.append("backup"), (fail != "backup", "disk full", "bk-1.tar.gz"))[1])
+    _p9_patch(_wbk334, "make_backup", lambda site, spare="": (calls.append("backup"), (fail != "backup", "disk full", "bk-1.tar.gz"))[1])
     _p9_patch(_sw334, "wp_home", lambda remote, site, port=3306: (calls.append("home"), (True, "https://old.example"))[1])
     _p9_patch(_sw334, "wp_replace", lambda remote, site, old, new, dry, port=3306: (
         calls.append("%s %s>%s" % ("dry" if dry else "real", old, new)), (fail != ("dry" if dry else "real"), "x"))[1])
@@ -1440,7 +1440,7 @@ def _backup_stubs334(calls, room_why="", listing=True, stat=None):
     _p9_patch(_shd334, "game_account_write_refusal", lambda *a, **k: calls.get("refusal"))
     _p9_patch(_wbk334, "game_account_write_refusal", lambda *a, **k: calls.get("refusal"))
     _p9_patch(_wf334, "room_bytes", lambda remote, site: (1 << 30, room_why))
-    _p9_patch(_wbk334, "make_backup", lambda site: (calls.setdefault("log", []).append("backup"),
+    _p9_patch(_wbk334, "make_backup", lambda site, spare="": (calls.setdefault("log", []).append("backup"),
                                                     (calls.get("backup_ok", True), "disk full", "safety.tar.gz"))[1])
     _p9_patch(_wb334, "listing", lambda remote, account: [] if listing else None)
     _p9_patch(_wb334, "check_archive", lambda remote, account, name: "")

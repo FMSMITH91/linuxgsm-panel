@@ -324,8 +324,8 @@ def _plain_write313(path, data, _mode, _uid=0, _gid=0):
 def _apply_in_tree313(started_rc):
     """do_website_proxy_apply over a scratch tree holding stale files: (rc, the certificate folder after)."""
     d = _tf313.mkdtemp(prefix="p313-helper-")
-    names = ("WEB_PROXY_BIN", "WEB_PROXY_ETC", "WEB_PROXY_CERTS", "WEB_PROXY_CONF", "pwd", "_web_write", "_web_listen_ok",
-             "_web_validated", "_web_start")
+    names = ("WEB_PROXY_BIN", "WEB_PROXY_ETC", "WEB_PROXY_CERTS", "WEB_PROXY_CONF", "WEB_JOURNAL_CONF", "pwd", "_web_write",
+             "_web_listen_ok", "_web_validated", "_web_start")
     saved = {n: getattr(_H313, n) for n in names}
     try:
         certs = os.path.join(d, "etc", "certs")
@@ -336,6 +336,9 @@ def _apply_in_tree313(started_rc):
         open(os.path.join(d, "caddy"), "wb").close()
         _H313.WEB_PROXY_BIN, _H313.WEB_PROXY_ETC = os.path.join(d, "caddy"), os.path.join(d, "etc")
         _H313.WEB_PROXY_CERTS, _H313.WEB_PROXY_CONF = certs, os.path.join(d, "etc", "Caddyfile")
+        _H313.WEB_JOURNAL_CONF = os.path.join(d, "journald.conf")
+        with open(_H313.WEB_JOURNAL_CONF, "w", encoding="utf-8") as fh:     # as installed: nothing to restart
+            fh.write(_H313.WEB_JOURNAL_TEXT % _H313.WEB_LOG_DAYS)
         _H313.pwd = _NS313(getpwnam=lambda n: _NS313(pw_uid=990, pw_gid=990))
         _H313._web_write, _H313._web_validated = _plain_write313, lambda text, pw: True
         _H313._web_listen_ok = lambda text, pw: (text, ["203.0.113.7"])

@@ -1,0 +1,9 @@
+{
+  "Cancelled": "Annulé",
+  "Invalid authentication code or backup code. If it was the code your app shows now, check that your phone sets its clock automatically.": "Code d'authentification ou code de secours invalide. Si c'était le code affiché en ce moment par votre application, vérifiez que votre téléphone règle son heure automatiquement.",
+  "That authenticator code didn't match. If it was the current one, check your phone's clock.": "Ce code d'authentification ne correspond pas. Si c'était le code actuel, vérifiez l'heure de votre téléphone.",
+  "That value took too long to check against this command's pattern, so nothing was run. Ask a superadmin to simplify the pattern.": "La vérification de cette valeur avec le motif de cette commande a pris trop de temps, rien n'a donc été exécuté. Demandez à un superadministrateur de simplifier le motif.",
+  "That would give the group a website permission on a website or host where you don't hold it yourself — only a superadmin can do that.": "Cela donnerait au groupe une permission de sites web sur un site ou un hôte où vous ne l'avez pas vous-même : seul un superadministrateur peut le faire.",
+  "This session was signed out while that was being checked, so nothing was changed. Please sign in again.": "Cette session a été fermée pendant la vérification, rien n'a donc été modifié. Veuillez vous reconnecter.",
+  "You hold none of those permissions on every website chosen, so you can't give them to a customer. Ask a superadmin, or choose other websites.": "Vous n'avez aucune de ces permissions sur tous les sites web choisis, vous ne pouvez donc pas les donner à un client. Demandez à un superadministrateur, ou choisissez d'autres sites web."
+}

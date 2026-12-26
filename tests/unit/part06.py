@@ -2455,7 +2455,7 @@ def _inst_stops():
 
 
 # What _gitc calls on a root run to settle who owns the tree (CI runs the unit suite as root).
-_GITC_NEEDS = ("_panel_ids", "_panel_cannot_write", "_r26a_fixed_target", "_r42i_tree_owner")
+_GITC_NEEDS = ("_panel_ids", "_panel_cannot_write", "_r26a_fixed_target", "_panel_dir_fixed", "_r42i_tree_owner")
 
 
 def _inst_shfn(name):
@@ -3321,8 +3321,12 @@ def _f2b_lines_outside_loop(text):
 
     Comment lines aside; the reload is no path. A whole-file "is the kept file named anywhere"
     test let `rm -f /etc/fail2ban/jail.d/zz-panel-*.local` (or `rm -rf /etc/fail2ban/jail.d`)
-    outside the loop delete the kept SSH-port jail with the check green.
+    outside the loop delete the kept SSH-port jail with the check green. _web_parts() only prints what is
+    left behind, so it is read as no removal while it has no command that could be one.
     """
+    listing = re.search(r"^_web_parts\(\) \{.*?^\}$", text, re.S | re.M)
+    if listing and not re.search(r"\b(rm|unlink|mv|find|truncate)\b", listing.group(0)):
+        text = text.replace(listing.group(0), "", 1)
     at = text.find("for _f2b_f in ")
     loop = text[at:text.find("; do", at) + 4] if at >= 0 else ""
     return [ln.strip() for ln in text.replace(loop, "", 1).splitlines()
@@ -3356,8 +3360,8 @@ try:
     check("install.sh: an unprivileged install still uses its own venv (no boundary to cross)",
           _r.endswith("/panel/venv/bin/python3 %s/panel/db_maintenance.py" % _su_sb), _r)
 
-    # pip: as the OWNER on the update path, unchanged on the fresh one (where PANEL_DIR is still
-    # root's and the requirements came from a clone of REPO_URL the operator asked for).
+    # pip: as the OWNER, and as root only over a tree of root's that nobody else can swap: a
+    # root-owned folder in the panel user's home could be renamed away after it was looked at.
     _su_deps = (_su_between("_r42i_tree_owner() {", "\n}\n") + _su_between("install_deps() {", "\n}\n")
                 + "\ninstall_deps\n")
     _su_me = _sh_sub.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
@@ -3370,8 +3374,12 @@ try:
     check("install.sh: on the update path pip runs as the checkout's owner, not as root",
           _r.count("SUDO -u %s" % _su_me) >= 2, repr(_r[:200]))
     _r = _su_run(_su_deps, _su_env + "PANEL_USER=%s\n" % _su_shlex.quote(_su_me),
-                 extra=_su_shim % "root").stdout
-    check("install.sh: ...and the fresh path, where PANEL_DIR is still root's, is unchanged",
+                 extra="_panel_dir_fixed() { return 1; }\n" + _su_shim % "root").stdout
+    check("install.sh: ...and as the panel's account over a root-owned tree in that account's home",
+          _r.count("SUDO -u %s" % _su_me) >= 2, repr(_r[:200]))
+    _r = _su_run(_su_deps, _su_env + "PANEL_USER=%s\n" % _su_shlex.quote(_su_me),
+                 extra="_panel_dir_fixed() { return 0; }\n" + _su_shim % "root").stdout
+    check("install.sh: ...while a root-owned tree where only root can put one is still root's to install in",
           "SUDO" not in _r and "python3 -I -m venv" in _r, repr(_r[:200]))
 
     # pip itself comes from its hash-locked lockfile, requirements-bootstrap.txt. It was
@@ -3767,7 +3775,7 @@ try:
     import re as _re_ig
     _ig_upd = _su_find('if [[ "${IS_UPDATE}" -eq 1 ]]; then', '\n    BACKUP_ROOT=')
     _ig_full = _su_find("\n    fetch_code\n    _CODE_FETCHED=1", 'ok "Update complete: ')
-    _ig_fresh = _su_find("\nfetch_code\n", 'info "[3/4] Registering the service')
+    _ig_fresh = _su_find("\n_fresh_fetch\n", 'info "[3/4] Registering the service')
 
     def _ig_after(text, *names):
         """True when each name is called, as a line of its own, after the one before it."""
@@ -4849,6 +4857,9 @@ try:
           _f2b_lines_outside_loop("for _f2b_f in /a \\\n  /b; do\n  rm -f /etc/fail2ban/jail.d/zz-panel-*.local\n"
                                   "  # rm /etc/fail2ban/jail.local\ndone\n")
           == ["rm -f /etc/fail2ban/jail.d/zz-panel-*.local"], "")
+    check("uninstall.sh: (control) the list of what is left behind is no removal, and is one once it removes",
+          [_f2b_lines_outside_loop("_web_parts() {\n  %s /etc/fail2ban/jail.d/lgsm-web.conf\n}\n" % c)
+           for c in ("echo", "rm -f")] == [[], ["rm -f /etc/fail2ban/jail.d/lgsm-web.conf"]], "")
     check("uninstall.sh: (control) the loop reader takes a glob as a word, and leaves out a path named only in a "
           "comment inside the list",
           _f2b_loop_words("    for _f2b_f in /etc/fail2ban/jail.d/zz-panel-*.local \\\n"
@@ -6038,8 +6049,9 @@ check("register_routes: helper closures inside it <= %d (currently %d)"
 # connect and disconnect (step-up), delete a record the panel made, and a site's records, plan and apply (site_for).
 # 404, was 403: panel/routes/websites.py's status of a site's Update running in the background (site_for with
 # MANAGE_WEBSITES, read only).
-check("register_routes: every one of the 404 views is still accounted for",
-      len(_rr_views) + _MOVED_VIEWS == 404,
+# 403, was 404: the app install's undo route is gone (Delete removes a failed install).
+check("register_routes: every one of the 403 views is still accounted for",
+      len(_rr_views) + _MOVED_VIEWS == 403,
       "views inside=%d, moved out=%d" % (len(_rr_views), _MOVED_VIEWS))
 # These two use current_app, which only equals the closed-over `app` inside a request — every
 # caller is a view, so that holds. If they drift back inside a closure, the reasoning stops being
@@ -6866,8 +6878,10 @@ _rh_js = open(os.path.join(_root, "panel", "static", "js", "manage_remotes.js"),
 # find(), not index(): a renamed function or heading must fail the checks below by name.
 _rh_fn = _rh_js[_rh_js.find("function removeRemote(btn){"):] if "function removeRemote(btn){" in _rh_js else ""
 _rh_fn = _rh_fn[:_rh_fn.find("\n}\n")]
-_rh_note = ("Nothing on the host itself is changed: its game servers and their add-ons (B3, IW4MAdmin) keep "
-            "running, and the gamedig tool and weekly cron the panel installed there stay. Remove add-ons on the "
+_rh_note = ("Nothing on the host itself is changed: its game servers, their add-ons (B3, IW4MAdmin) and its websites "
+            "keep running, and the gamedig tool and weekly cron the panel installed there stay. Its websites stay "
+            "online but get no more updates or bans from the panel, which also forgets their database passwords: "
+            "delete them on the Websites page first if they should stop. Remove add-ons on the "
             "Add-ons tab of each server first if they should stop. The “Removing a host” section of the install "
             "guide (docs/install.md) says how to remove the rest.")
 _rh_readme = open(os.path.join(_root, "docs", "install.md"), encoding="utf-8").read()
@@ -14081,7 +14095,7 @@ import types as _rit_types                                                      
 def _rit_outcome(run=None, resolve=None):
     _saved = (_helper.subprocess, _helper.resolve)
     _helper.subprocess = _rit_types.SimpleNamespace(
-        run=run, TimeoutExpired=_rit_sp.TimeoutExpired, STDOUT=_rit_sp.STDOUT)
+        Popen=run, TimeoutExpired=_rit_sp.TimeoutExpired, STDOUT=_rit_sp.STDOUT)
     _helper.resolve = resolve or (lambda prog: "/bin/bash")
     try:
         _line = "=== installer exit %s ===" % _helper._run_installer_to(None, "/", {})
@@ -14092,8 +14106,17 @@ def _rit_outcome(run=None, resolve=None):
     return dict(SO._update_log_outcome(["=== panel self-update ===", _line]), line=_line)
 
 
+class _RitSlow(_rit_sp.Popen):
+    """A real process that is still running when the helper's 30 minutes are up."""
+
+    def wait(self, timeout=None):
+        if timeout == 1800:
+            raise _rit_sp.TimeoutExpired(self.args, timeout)
+        return super().wait(timeout)
+
+
 def _rit_timeout(*a, **k):
-    raise _rit_sp.TimeoutExpired(["bash"], 1800)
+    return _RitSlow(["sleep", "60"], start_new_session=True)  # nosec B603 B607 - fixed argv
 
 
 def _rit_nobash(prog):

@@ -150,11 +150,27 @@ backups and its settings. The panel measures it with `du`, as the site's account
 saved file. If `du` cannot read all of it, the panel does not guess: nothing is written, and the page says the use
 could not be measured. A write that would pass the limit is refused.
 
+A site's own code writes files without asking the panel, so the panel also measures every site about every five
+minutes (a folder that takes long to measure, less often: at most hourly), one after another and at the lowest
+priority:
+
+| Its folder | What happens |
+|---|---|
+| 80 % of the limit | The site's page says so, and the *website disk limit* alert is sent |
+| 100 % | Uploads, saved files and new backups are refused, with the same notice and alert |
+| Its own files, without its backups, reach 120 % | The panel stops the site, writes it in the audit log and sends the alert. Delete files on the **Files** tab or raise the limit on the **Settings** tab, then press **Start**: it starts once its own files are under the limit |
+| Part of it cannot be read, three times in a row | The page and an alert say that the limit is not being watched. The site is never stopped for it |
+
+Backups count toward the limit but never stop a site. A host that does not answer changes nothing. During the nightly
+updates a check waits for the item being updated.
+
 The site's container images do not count toward that limit. They come from the signed catalog, they are the same
 for every site of a kind, and old ones are removed after an update. Each site account keeps its own copy: about
 1.1 GB for a WordPress site (its image and wp-cli's), about 1.1 GB for a PHP site, and about 0.3 GB for a Node.js
 site (its image and the gate's nginx). On a host where `/home` has user quotas on, the panel also sets the site
-account's quota, to the site's limit plus 4096 MB for those images.
+account's quota, to the site's limit plus 4096 MB for those images. Where it has none, the site's **Settings** tab
+says so under the disk limit: only the check above holds the site to it then, so a site can pass its limit for a few
+minutes before it is stopped.
 
 ## The web proxy
 
@@ -178,7 +194,7 @@ a failure is shown on the security settings card, saying which part failed (the 
 install), with the reason and the build's last lines in the panel's log. A container
 build from the pinned Caddy builder image runs `xcaddy` with the module at the exact version the catalog
 names. Go checks every module against its checksum database. Where the pinned Caddy asks for a library version
-with a known flaw, the build raises it to the fixed version (today golang.org/x/net to v0.62.0, and github.com/klauspost/compress to v1.20.5); that only sets a
+with a known flaw, the build raises it to the fixed version (today golang.org/x/net to v0.64.0, and github.com/klauspost/compress to v1.20.5); that only sets a
 minimum, so a later Caddy that needs a newer one still gets it. The build runs with every capability dropped
 and on the host's own network, so Podman sets up no network of its own: it never turns on the host's IP
 forwarding or adds firewall chains. The binary is then taken out of the image, written beside the installed
@@ -275,7 +291,7 @@ issue, scoped to the package (and, where it can be, the file) it is in, with its
 after which the scan fails again (OWASP Vulnerable Dependency Management Cheat Sheet, cases 2 and 5). For the
 websites:
 
-- **npm's bundled tar, in the Node.js images (until 2026-12-24).** CVE-2026-140118, CVE-2026-140119,
+- **npm's bundled tar, in the Node.js images (until 2026-12-31).** CVE-2026-140118, CVE-2026-140119,
   CVE-2026-140229, CVE-2026-140230, CVE-2026-140231, CVE-2026-140234, CVE-2026-140235, CVE-2026-140236,
   CVE-2026-140238, CVE-2026-140239, CVE-2026-140240, CVE-2026-140241, CVE-2026-140244, CVE-2026-140245,
   CVE-2026-140246, CVE-2026-140247, CVE-2026-140248, CVE-2026-140249, CVE-2026-140250, CVE-2026-140251 and
@@ -285,11 +301,6 @@ websites:
   `npm ci` installs, which the app's lockfile pins by sha512 from npm's registry, so an attack needs a
   malicious package the app itself depends on. npm's releases are checked daily; the entries and the build's
   tar step go when npm bundles tar 8.
-- **Go 1.27.4 and golang.org/x/net 0.62.0, in the page cache's Caddy build and the tunnel connector (until
-  2026-12-24).** CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050 and
-  CVE-2026-97053, published 2026-12-16: denial of service through crafted headers or host names, and an
-  HTTPS-proxy information leak. The fixed builds (a Caddy builder image with Go 1.27.5, cloudflared 2026.12.1)
-  are not out a week yet; they reach panels through the catalog when they are.
 
 ### Newer releases from their publishers
 
@@ -319,8 +330,13 @@ no commit and no signed catalog:
 
 A release is taken once it has been out the minimum release age (Settings → Outside services, 7 days by
 default; OWASP gives no number, so the panel uses the cooldown its own dependencies wait): its publisher's
-date where it gives one, else the time the panel first saw it; an image's new digest once it has been the
-tag's digest that long. A resolved pin is never older than the one it replaces. Only fixed https hosts are
+date where it gives one (its newest file's, when that is later), else the time the panel first saw it; an
+image's new digest once it has been the tag's digest that long without a break. Only what the publisher still
+offers is taken: a digest the tag has left, or a release no longer listed, is not, and starts its wait again if
+it comes back. So an image rebuilt more often than the age is followed only when one of its builds stays that
+long: a longer age can mean fewer updates, not only later ones. A pin in use is never replaced by an older one; a
+release moves together with its archive, checksum and images or not at all; and a publisher that cannot be reached
+changes nothing. A new signed catalog keeps every pin that is newer than its own. Only fixed https hosts are
 reached, each name resolved and checked to be a public address before the request is bound to it, every
 answer size-capped, and no XML parser is used (OWASP SSRF Prevention and XXE Prevention Cheat Sheets). The
 result must still pass the catalog's own checks, or the catalog's pins are used; a failed check keeps the
@@ -329,9 +345,10 @@ the signed catalog alone.
 
 Daily, CI resolves the same tracks with the panels' own code (`.github/workflows/site-app-versions.yml`,
 `.github/scripts/site_app_versions.py check`), downloads each newer app archive to check its checksum and the
-folder its recipe unpacks, and fails when a source stops answering as the code expects; it writes nothing.
-The daily image scan (`.github/workflows/addon-images.yml`) scans what panels resolve, as a warning: a finding
-there cannot hold panels back, since they take upstream releases on their own after the release age.
+folder its recipe unpacks, and warns when a source stops answering as the code expects; it writes nothing.
+The daily image scan (`.github/workflows/addon-images.yml`) scans what panels resolve, as a warning. Neither can
+hold a panel's update back: a finding fails its step and puts a warning on the run, while the job's check, which
+lands on main's newest commit, passes (panels take upstream releases on their own after the release age).
 
 The CDN network lists used by the "restricted" exposure mode (Cloudflare's and Fastly's presets) are also
 part of the catalog. A daily CI job (`.github/workflows/cdn-ranges.yml`, `.github/scripts/cdn_ranges.py`)

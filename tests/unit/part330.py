@@ -407,13 +407,14 @@ _DBM_PAGE330 = ('<div id="dbm-modal"><h5 id="dbm-title"></h5><div id="dbm-msg"><
                 '<div data-dbm-pane="conn"><div id="dbm-conn"></div></div></div>')
 _SCN_DBM330 = r"""
   const made = '%s';
+  window.stillOn = function (read) { const was = read(); return function () { return read() === was; }; };   // panel.js
   // The harness's selectors have no descendant combinator: the dialog's own lookups, read inside it.
   document.querySelectorAll = function (s) { return document.body.querySelectorAll(s.replace(/^#dbm-modal /, '')); };
   window.dbmOpen(3, 4, 'gs3_lp', '127.0.0.1', 3306);
   const eye = function () { return $('dbm-conn').querySelector('button[aria-pressed]'); };
   const before = $('dbm-conn').textContent.indexOf(made) >= 0;
   window.dbmReveal();
-  for (let i = 0; i < 4; i++) await tick();
+  for (let i = 0; i < 12; i++) await tick();
   const shown = $('dbm-conn').textContent.indexOf(made) >= 0, pressed = eye().getAttribute('aria-pressed');
   const live = timers.filter(function (t) { return t[0]; }), wait = live.length ? live[live.length - 1][1] : null;
   if (live.length) live[live.length - 1][0]();

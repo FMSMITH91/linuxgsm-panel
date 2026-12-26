@@ -791,7 +791,9 @@ def upgrade_managed_cron_tracking(server, user, selfname=None, game_type=None, p
         # Only a crontab that was READ is rewritten. The rewrite below replaces the whole crontab
         # with what _upgrade_cron_lines kept, so a listing cut short by a dropped connection —
         # whatever lines arrived before it failed — would be installed as the entire crontab.
-        if rc != 0:
+        # Nor one with a byte that is not UTF-8 text: the listing holds U+FFFD in its place, and
+        # installing that would put it into the operator's own line for good.
+        if rc != 0 or "\ufffd" in (out or ""):
             return False
         upgrade = _cron_upgrade_pass(server, user, selfname, (game_type, port, query_type))
         new_lines, changed = _upgrade_cron_lines(out, upgrade)
@@ -1681,7 +1683,7 @@ def _gamedig_reply(server, user, cmd):
         return None
     try:
         d = _json.loads(line)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not (isinstance(d, dict) and d.get("ok")):
         return None      # gamedig could not read the server — unknown, NOT zero
@@ -2127,7 +2129,7 @@ def _batch_reply(line):
     import json as _json
     try:
         d = _json.loads(line)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     key = d.get("k") if isinstance(d, dict) else None
     return d if isinstance(key, int) and not isinstance(key, bool) else None

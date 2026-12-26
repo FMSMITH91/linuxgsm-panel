@@ -50,6 +50,8 @@ S_CREATED = "Database {name} was created."
 S_EXISTS = ("A database or account named {name} already exists on this host, and the panel never takes over "
             "one it did not make.")
 S_CREATE_FAILED = "The database server refused to create {name}. Nothing was kept."
+S_NO_RIGHT = ("The database server refused to create {name}: the login the panel uses there has no right to make it. "
+              "Run this statement on that server as its administrator, then try again: {grant}")
 S_PW_CHANGED = "The password of database {name} was changed."
 S_PW_FAILED = "The database server refused the new password of {name}; the old one still works."
 S_DUMPED_GAME = "The databases were saved into the server's files."
@@ -522,14 +524,32 @@ def scoped_grant_sql(password, user=SCOPED_USER, host=SCOPED_HOST):
 
     For the operator to run on their own server, as its administrator; the panel never runs them.
     CREATE USER is a server-wide right (it can change or drop any account), so the login is as
-    trusted as an administrator in that respect; the rest is limited to the gs% databases and to
-    mysql.user's User and Host columns.
+    trusted as an administrator in that respect; the rest is limited to the game servers' gs% and the
+    websites' ws% databases and to mysql.user's User and Host columns.
+
+    DB_SCOPED_GRANT_MARKS asks for no ws% line: a login made before these statements held one still works
+    for the game servers, and create() names the missing line when a website needs it (S_NO_RIGHT).
     """
     a = "'%s'@'%s'" % (user, host)
     return ("CREATE USER %s IDENTIFIED BY '%s';\n"
             "GRANT CREATE USER ON *.* TO %s;\n"
             "GRANT SELECT (User, Host) ON mysql.user TO %s;\n"
-            "GRANT ALL PRIVILEGES ON `gs%%`.* TO %s WITH GRANT OPTION;\n" % (a, password, a, a, a))
+            "%s\n%s\n" % (a, password, a, a, _grant_on("gs", a), _grant_on("ws", a)))
+
+
+def _grant_on(prefix, account):
+    """The statement giving `account` ('user'@'host') every right on the databases called <prefix>…."""
+    return "GRANT ALL PRIVILEGES ON `%s%%`.* TO %s WITH GRANT OPTION;" % (prefix, account)
+
+
+def _missing_grant(out, name):
+    """The statement the panel's login lacks to make `name`, or "" when that is not why the server refused.
+
+    The server's words are "ERROR 1044 … Access denied for user 'u'@'h' to database 'd'": the account it
+    names is the one the statement is for.
+    """
+    m = re.search(r"ERROR 1044 .*Access denied for user ('[A-Za-z0-9_.-]{1,80}'@'[A-Za-z0-9_.:%-]{1,255}') to database", out or "")
+    return _grant_on(name[:2], m.group(1)) if m else ""
 
 
 def check_admin_login(remote, port, user, pw):
@@ -583,6 +603,9 @@ def create(remote, hostdb, name, pw, maxconn):
         return False, S_NET_KEY
     if rc == 3:
         return False, i18n.Sentence(S_EXISTS, name=name)
+    grant = _missing_grant(_out, name) if rc not in (0, 2, 127) else ""
+    if grant:
+        return False, i18n.Sentence(S_NO_RIGHT, name=name, grant=grant)
     return _sentence(rc, S_CREATED, S_CREATE_FAILED, name=name)
 
 

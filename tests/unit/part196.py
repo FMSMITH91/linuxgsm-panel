@@ -135,7 +135,7 @@ check("install.sh install_deps: the real lockfile installs --no-deps, uninstalls
       "one pip run, and passes a pip check reporting the four requirements on them",
       _rc == 0 and [ln for ln in _log if ln.startswith("PIP ")]
       == ["PIP install --quiet --no-deps -r PD/requirements.txt",
-          "PIP uninstall --quiet --yes " + " ".join(_LEFT196), "PIP check"],
+          "PIP uninstall --quiet --yes " + " ".join(_LEFT196), "PIP check --no-cache-dir"],
       "rc=%r log=%r err=%r" % (_rc, _log, _err[-300:]))
 check("install.sh install_deps: ...each pip run as the panel user on a root run (the venv is theirs)",
       _rc == 0 and [ln for ln in _log if ln.startswith("AS ")] == ["AS lgsmpanel"] * 4, repr(_log))

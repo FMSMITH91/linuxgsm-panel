@@ -292,7 +292,7 @@ def service_env(environ, ipc_fd):
     return env
 
 
-HANDLER_SLOTS = 16          # file requests (authz, servers) answered at once; one more is answered "busy"
+HANDLER_SLOTS = 16          # file requests (authz, room, servers) answered at once; one more is answered "busy"
 SIGN_IN_SLOTS = 8           # sign-in and audit requests answered at once, beside the file requests
 SIGN_IN_OPS = frozenset(("conn", "auth_key", "auth_kbd", "auth_fail", "auth_done", "session_end", "audit"))
 BUSY = "The panel is busy answering other SFTP requests; try again in a moment."
@@ -588,12 +588,16 @@ def _h_auth_kbd(_app, req, spawn):
     slot, _left = account_guard.account_reserve(name, now)
     if slot is None:
         return _kbd_fail(ip, name, now, None, "sign-ins for this name are paused after repeated failures")
+    # The epoch the password is checked against, read before the hash yields. Read after it, a password reset
+    # landing meanwhile gave the session proved with the old password the new epoch; with this one, _session_user
+    # ends it at its first operation.
+    epoch = user.auth_epoch or 0 if user is not None else 0
     why = _kbd_refusal(user, req)
     if why:
         return _kbd_fail(ip, name, now, slot, why)
     account_guard.account_release(slot)
     _release_failure(ip, now)
-    return {"ok": True, "uid": user.id, "epoch": user.auth_epoch or 0, "name": user.username}
+    return {"ok": True, "uid": user.id, "epoch": epoch, "name": user.username}
 
 
 def _kbd_refusal(user, req):
@@ -766,6 +770,24 @@ def _site_authz(user, folder, write, taken):
     return dict(ok=True, **describe_site(site))
 
 
+def _h_room(_app, req, _spawn):
+    """How many bytes the user may still upload to a website under its disk limit; no figure when it is unknown.
+
+    Asked once per upload, beside the permission check: measuring a large site takes longer than that may. Unknown
+    (its use can't be read, or the host is busy) leaves the size limit and the host's free space, as for a game server;
+    the panel's own check still stops a site well past its limit (services/website_disk).
+    """
+    from panel.services import website_files
+    user, _why = _session_user(req)
+    site = site_folders(user, editable(user)).get(str(req.get("folder") or "")) if user is not None else None
+    if site is None or not _host_claim(site.remote_id):
+        return {"ok": False}
+    try:
+        return {"ok": True, "room": website_files.room_left(site)}
+    finally:
+        _host_release(site.remote_id)
+
+
 def _server_authz(user, gs, write):
     """_h_authz's answer for a game server's folder."""
     from panel.security.auth import VIEW_FILES, get_user_permissions
@@ -870,6 +892,9 @@ def _site_audit(ip, user, req):
     site = db.session.get(Website, int(sid[1:])) if sid[1:].isdecimal() else None
     if site is None:
         return {"ok": False}
+    if req["action"] == "upload_file":
+        from panel.services import website_files
+        website_files.note_upload(site.id)
     with _as_request(ip):
         audit_as(user, site, _SITE_AUDIT[req["action"]], _audit_safe(str(req.get("detail") or ""), 2000),
                  bool(req.get("success")))
@@ -895,4 +920,4 @@ def _h_audit(_app, req, _spawn):
 
 _HANDLERS = {"hello": _h_hello, "ready": _h_ready, "conn": _h_conn, "auth_key": _h_auth_key,
              "auth_kbd": _h_auth_kbd, "auth_fail": _h_auth_fail, "auth_done": _h_auth_done,
-             "servers": _h_servers, "authz": _h_authz, "audit": _h_audit, "session_end": _h_session_end}
+             "servers": _h_servers, "authz": _h_authz, "room": _h_room, "audit": _h_audit, "session_end": _h_session_end}

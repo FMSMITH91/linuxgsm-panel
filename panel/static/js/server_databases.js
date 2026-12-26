@@ -114,7 +114,7 @@ function dbDrawGrant(g, st) {
 // machine, and a database's password reset, delete and restore are step_up_required routes: a sign-in past
 // the confirmation window confirms the password in a dialog first (step_up_form.js's window.stepUpThen), so
 // what was typed stays on the page; without it the server's 403 sends the tab to the confirm page and back.
-function _dbStepUp(go) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true); else go(); }
+function _dbStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
 
 // Stop showing database `id`'s password: its hiding by itself cancelled, the mask drawn at the next redraw.
 function _dbUnshow(st, id) {
@@ -400,9 +400,13 @@ function _dbUnshow(st, id) {
   // The password, fetched from the panel (audited) unless this page already has it.
   function password(id) {
     if (st.pw[id]) return Promise.resolve(st.pw[id]);
-    return postJson(api('/' + id + '/reveal'), {}).then(function (r) {
-      if (!r.ok || !r.d.password) throw new Error(r.d.message || r.d.error || T('Failed'));
-      return r.d.password;
+    return new Promise(function (resolve, reject) {
+      _dbStepUp(function () {
+        postJson(api('/' + id + '/reveal'), {}).then(function (r) {
+          if (!r.ok || !r.d.password) throw new Error(r.d.message || r.d.error || T('Failed'));
+          return r.d.password;
+        }).then(resolve, reject);
+      }, function () { reject(new Error(T('Cancelled'))); });
     });
   }
 

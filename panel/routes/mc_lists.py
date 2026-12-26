@@ -101,7 +101,7 @@ def mcl_parse(content):
         return [], False
     try:
         data = json.loads(content)
-    except ValueError:
+    except (ValueError, RecursionError):     # a RecursionError: nested deeper than the parser goes
         return None
     if not isinstance(data, list):
         return None

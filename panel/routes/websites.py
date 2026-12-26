@@ -16,7 +16,7 @@ limits, image updates, removal); a superadmin may also give it the internet. Add
 websites_access.can_create. Putting a site online, deleting it and changing its full-internet switch also
 take a recent password check (account_guard.step_up_required; OWASP Authentication Cheat Sheet, "Require
 Re-authentication for Sensitive Features"), as do a backup restore and the site's own certificate in their
-modules. A site's install, Update, Retry, restore and Delete hold the site while they run
+modules. A site's install, Update, Retry, restore, Delete, Start, Restart, Put online and backup hold the site while they run
 (services/website_claims), so a second one meanwhile is refused instead of running beside it. Everything on
 the host goes through ssh_manager.websites, which answers (ok, sentence) and never a command's raw output.
 
@@ -36,12 +36,13 @@ from panel.core.clock import utcnow
 from panel.core.config import encrypt_secret
 from panel.core.http import _json_body, _json_str
 from panel.core.validation import WEBSITE_KINDS, WEBSITE_PORT_MAX, WEBSITE_PORT_MIN, website_name_problem
-from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db
+from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db, group_websites
 from panel.ops.ssh_manager import websites as _sw
 from panel.security.account_guard import step_up_needed, step_up_refusal, step_up_required
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
                                  log_website_action)
 from panel.services import website_claims as _claims
+from panel.services import website_disk as _disk
 from panel.routes import websites_update as _wu
 from panel.services import websites_access as _wa
 
@@ -180,8 +181,16 @@ def install_site(site, restart=True, progress=None):
     `restart` False starts only what is not running yet: the site keeps serving (the object cache turned on or off).
     A done install that restarted the site records the image and the files' revision it wrote (note_installed), which
     Update compares; one that left a running site alone does not, as its server still runs the files it started with.
+    A stopped site gets its new files and image and is not started, whatever asked for the install (an Update, the
+    nightly window, a limit, a PHP version): someone stopped it, or the panel did for its disk use. Its next start runs
+    them, so they are recorded too.
     `progress` is told each part of the install as it begins (ssh_manager.websites.install).
     """
+    if site.state == "stopped":
+        ok, said = host_install(site, site_db(site), False)
+        if ok:
+            note_installed(site)
+        return ok, _sw.OK_KEPT_STOPPED if ok and said == _sw.OK_INSTALLED else said
     if progress is not None:
         ok, said = host_install(site, site_db(site), True, restart, progress)
     elif restart:
@@ -228,6 +237,23 @@ def held_refusal(site, what):
     return None
 
 
+def run_held(site, what, action):
+    """Answer with `action(site)`, the site held for `what`: Start, Restart, Put it online, Back up now and a Save.
+
+    Each would otherwise act on a half-restored or half-removed site (OWASP Transaction Authorization Cheat Sheet,
+    1.5 and 2.8). Refused (409) while another action holds the site, or once its removal began: the row is read
+    again under the hold, since a removal may have started after this request read it.
+    """
+    refused = held_refusal(site, what)
+    if refused is not None:
+        return refused
+    try:
+        db.session.refresh(site)
+        return say(409, S_REMOVING) if site.state == "removing" else action(site)
+    finally:
+        _claims.release(site.id)
+
+
 def current_image(site):
     """The image the signed catalog has for `site` now (services.websites.image_for), or "" when it has none."""
     from panel.services import websites as _svc
@@ -241,6 +267,21 @@ def note_installed(site):
     """Record on `site` the image and the files' revision an install just wrote (committed)."""
     from panel.services import websites as _svc
     site.image_digest, site.image_key = current_image(site), _svc.SITE_FILES_REV
+    db.session.commit()
+
+
+def put_back(site, was, unsure=True):
+    """Store the values `was` ({column: value}) on `site` again: the host did not take the change (committed).
+
+    The page then shows what the site runs with, and Save asks for the change again. Kept, the next Save found
+    nothing changed and answered "Saved." with the old limits, or the full internet access, still in force. `unsure`:
+    the host may have taken part of it (its files written, its start failed), so the files' recorded revision goes and
+    the site is offered Update, which writes what is stored here.
+    """
+    for key, value in was.items():
+        setattr(site, key, value)
+    if unsure:
+        site.image_key = ""
     db.session.commit()
 
 
@@ -573,7 +614,13 @@ def runtime_fields(data, kind):
 
 
 def new_site(remote, name, kind, group=None, extra=None):
-    """The new site's row (state creating, account and port chosen, a fresh proxy token), committed."""
+    """The new site's row (state creating, account and port chosen, a fresh proxy token), committed.
+
+    None, with nothing kept, when a customer's group is full by now: it was counted before the host was asked
+    whether it is ready, and another of the group's requests may have added a site since. This row is written by
+    then, so the database gives no other request its turn between this count and the commit (OWASP Multi Tenant
+    Security Cheat Sheet, "API Security & Rate Limiting").
+    """
     site = Website(remote_id=remote.id, name=name, kind=kind, state="creating",
                    created_by=(current_user.username or "")[:80], **dict(_defaults(), **(extra or {})))
     db.session.add(site)
@@ -582,6 +629,11 @@ def new_site(remote, name, kind, group=None, extra=None):
     site.proxy_secret = encrypt_secret(secrets.token_urlsafe(32))
     if group is not None:
         group.websites.append(site)
+        db.session.flush()
+        held = db.session.query(group_websites).filter(group_websites.c.group_id == group.id).count()
+        if held > int(group.max_sites or 0) and not creates_as_admin(current_user):
+            db.session.rollback()
+            return None
     db.session.commit()
     return site
 
@@ -640,14 +692,24 @@ def setting_up(site_id):
     return site_id in _INSTALLING or job_running(site_id)
 
 
+def _keeps_state(site, ok, said):
+    """Whether an install, update or rebuild that answered (`ok`, `said`) leaves the site's state as it was."""
+    if site.state == "removing" or (site.state == "creating" and site.app_recipe):
+        return True
+    return ok and said == _sw.OK_KEPT_STOPPED
+
+
 def note_run_state(site, ok, said):
     """Record on `site` what an install, update or rebuild that ran it left (committed).
 
     Done: running, or stopped with the reason when it is an app waiting for its files (OK_WAITING). Failed:
-    failed with the reason. A site being made by an app install or being removed keeps its state.
+    failed with the reason. A site being made by an app install or being removed keeps its state, and so does one
+    that was stopped and only got its new files (OK_KEPT_STOPPED).
     """
-    if site.state == "removing" or (site.state == "creating" and site.app_recipe):
+    if _keeps_state(site, ok, said):
         return
+    if ok and site.disk_state == "stopped":
+        _disk.forget(site)          # it runs again: its disk use is measured at the next pass
     waiting = ok and said == _sw.OK_WAITING
     site.state = ("stopped" if waiting else "running") if ok else "failed"
     site.state_reason = i18n.tr(said)[:200] if waiting or not ok else ""
@@ -689,6 +751,14 @@ def _add_route(app):
         return _add(body())
 
 
+def _first_domain(site, data):
+    """Add the add form's domain to the new `site`: what to say about it ("" when none was given or all is well)."""
+    from panel.routes import websites_domains
+    if not field(data, "domain"):
+        return ""
+    return websites_domains.add_first(site, field(data, "domain"), data.get("confirm_shared") in (True, "1", "true", "on")) or ""
+
+
 def _add(data):
     """Add the site the add form describes (the route has checked can_create)."""
     remote, group, refusal = add_target(data)
@@ -698,9 +768,9 @@ def _add(data):
     if refusal or bad:
         return say(*(refusal or bad))
     site = new_site(remote, name, kind, group, extra)
-    from panel.routes import websites_domains
-    shared_ok = data.get("confirm_shared") in (True, "1", "true", "on")
-    dom_said = websites_domains.add_first(site, field(data, "domain"), shared_ok) if field(data, "domain") else None
+    if site is None:
+        return say(403, S_QUOTA)
+    dom_said = _first_domain(site, data)
     audit(site, "website_create", "created a %s website on %s%s" % (kind, remote.name, " for %s" % group.name if group else ""))
     start_install(site)
     return jsonify({"success": True, "id": site.id, "message": i18n.tr("Website added. It is being set up."),
@@ -712,27 +782,22 @@ def _run_routes(app):
     @app.route("/websites/<int:site_id>/start", methods=["POST"])
     @login_required
     def website_start(site_id):
-        site = _wa.site_for(current_user, site_id, manage_perm(site_id))
-        if site.state == "failed":
-            return _retry(site)
-        ok, said = host_call(_sw.start, site.remote, site)
-        return _ran(site, "website_start", ok, said, "running")
+        return run_held(_wa.site_for(current_user, site_id, manage_perm(site_id)), "change", _start)
 
     @app.route("/websites/<int:site_id>/stop", methods=["POST"])
     @login_required
     def website_stop(site_id):
+        # Never held: a site can be stopped whatever else runs. One being removed is left to its removal.
         site = _wa.site_for(current_user, site_id, manage_perm(site_id))
+        if site.state == "removing":
+            return say(409, S_REMOVING)
         ok, said = host_call(_sw.stop, site.remote, site)
         return _ran(site, "website_stop", ok, said, "stopped")
 
     @app.route("/websites/<int:site_id>/restart", methods=["POST"])
     @login_required
     def website_restart(site_id):
-        site = _wa.site_for(current_user, site_id, manage_perm(site_id))
-        ok, said = host_call(_sw.stop, site.remote, site)
-        if ok:
-            ok, said = host_call(_sw.start, site.remote, site)
-        return _ran(site, "website_restart", ok, said, "running")
+        return run_held(_wa.site_for(current_user, site_id, manage_perm(site_id)), "change", _restart)
 
     @app.route("/websites/<int:site_id>/logs")
     @login_required
@@ -751,6 +816,28 @@ def readable_logs(lines):
     kept = [ln for ln in lines if DENIED_MARK not in ln]
     left = len(lines) - len(kept)
     return kept + ([i18n.tr(S_DENIED, n=left)] if left else [])
+
+
+def _start(site):
+    """Start `site` (held): a failed one is set up again, one stopped for its disk use only once it is under its limit."""
+    over = _disk.start_refusal(site)
+    if over:
+        return say(507, over)
+    if site.state == "failed":
+        return _retry(site)
+    ok, said = host_call(_sw.start, site.remote, site)
+    return _ran(site, "website_start", ok, said, "running")
+
+
+def _restart(site):
+    """Stop and start `site` (held)."""
+    over = _disk.start_refusal(site)
+    if over:
+        return say(507, over)
+    ok, said = host_call(_sw.stop, site.remote, site)
+    if ok:
+        ok, said = host_call(_sw.start, site.remote, site)
+    return _ran(site, "website_restart", ok, said, "running")
 
 
 def _retry(site):
@@ -776,6 +863,8 @@ def _retry(site):
 
 def _ran(site, action, ok, said, state):
     if ok and site.state != "creating":
+        if state == "running" and site.disk_state == "stopped":
+            _disk.forget(site)
         site.state = state
         site.state_reason = ""
         db.session.commit()
@@ -841,33 +930,37 @@ def online_answer(site, why):
     return {"fix": "domains", "problems": _on.problems(site, _exposure(site))}
 
 
+def _enable(site):
+    """Put `site` online (held): its domains checked as they are now, then the web proxy given it."""
+    from panel.routes import websites_domains
+    websites_domains.check_all(site)          # DNS as it is now, never the answer of an earlier check
+    why = online_refusal(site)
+    if why:
+        audit(site, "website_refused", "not put online: %s" % why)
+        return say(409, why, **online_answer(site, why))
+    site.enabled = True
+    db.session.commit()
+    ok, said = reconcile_proxy(site.remote)
+    if not ok:
+        site.enabled = False
+        db.session.commit()
+        reconcile_proxy(site.remote)
+    unchecked = [d.domain for d in site.domains if d.dns_state not in ("matching", "cdn")]
+    said = said or "The website is online."
+    from panel.services import website_online as _on
+    left = _on.problems(site, _exposure(site)) if ok else []
+    if left:
+        said = i18n.Sentences(said, _on.sentence(_on.S_SOME, left, current_user.is_superadmin))
+    return acted(site, "website_enable", ok, said,
+                 "put online" + (" with DNS not matching for %s" % ", ".join(unchecked) if unchecked else ""))
+
+
 def _admin_routes(app):
     @app.route("/websites/<int:site_id>/enable", methods=["POST"])
     @login_required
     @step_up_required
     def website_enable(site_id):
-        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        from panel.routes import websites_domains
-        websites_domains.check_all(site)          # DNS as it is now, never the answer of an earlier check
-        why = online_refusal(site)
-        if why:
-            audit(site, "website_refused", "not put online: %s" % why)
-            return say(409, why, **online_answer(site, why))
-        site.enabled = True
-        db.session.commit()
-        ok, said = reconcile_proxy(site.remote)
-        if not ok:
-            site.enabled = False
-            db.session.commit()
-            reconcile_proxy(site.remote)
-        unchecked = [d.domain for d in site.domains if d.dns_state not in ("matching", "cdn")]
-        said = said or "The website is online."
-        from panel.services import website_online as _on
-        left = _on.problems(site, _exposure(site)) if ok else []
-        if left:
-            said = i18n.Sentences(said, _on.sentence(_on.S_SOME, left, current_user.is_superadmin))
-        return acted(site, "website_enable", ok, said,
-                     "put online" + (" with DNS not matching for %s" % ", ".join(unchecked) if unchecked else ""))
+        return run_held(_wa.site_for(current_user, site_id, MANAGE_WEBSITES), "change", _enable)
 
     @app.route("/websites/<int:site_id>/enable/check", methods=["POST"])
     @login_required
@@ -937,8 +1030,7 @@ def _admin_routes(app):
     @app.route("/websites/<int:site_id>/settings", methods=["POST"])
     @login_required
     def website_settings(site_id):
-        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        return _settings(site, body())
+        return run_held(_wa.site_for(current_user, site_id, MANAGE_WEBSITES), "change", lambda s: _settings(s, body()))
 
 
 def _drop_databases(site):
@@ -1047,18 +1139,27 @@ def _settings_flags(site, form):
     return words
 
 
-def _settings_apply(site, changed, form, log_was):
-    """Apply a saved Settings form on the host: (ok, sentence).
+def _settings_apply(site, changed, was):
+    """Apply a saved Settings form on the host: (ok, sentence). What the host did not take is put back (put_back).
 
     The site is installed again (and restarted) only when a limit's value or the full-internet switch changed: the
     form sends every field, and a note or the access log alone never restarts the site. The proxy is applied again
-    only when the access log of an online site was switched.
+    only when the access log of an online site was switched. `was`: the columns before the save.
     """
+    log = {"access_log": was["access_log"]} if site.enabled and bool(site.access_log) != was["access_log"] else {}
     ok, said = install_site(site) if changed else (True, "Saved.")
-    if ok and "disk_mb" in changed:
+    if not ok:
+        put_back(site, dict({key: was[key] for key in changed}, **log))
+        return ok, said
+    if "disk_mb" in changed:
         host_call(_sw.quota_set, site.remote, site)
-    if ok and site.enabled and "access_log" in form and bool(site.access_log) != log_was:
+        if site.disk_state != "stopped":        # one the panel stopped is measured when it is started
+            _disk.forget(site)
+            db.session.commit()
+    if log:
         ok, said = reconcile_proxy(site.remote)
+        if not ok:
+            put_back(site, log, unsure=False)      # the proxy kept its running configuration
     return ok, said
 
 
@@ -1075,24 +1176,28 @@ def _egress_refusal(site, form):
     return step_up_refusal() if changing and step_up_needed() else None
 
 
+def _limit_words(limits):
+    """The limits of a saved Settings form, for the audit log."""
+    return ["%s=%s" % (k, limits[k]) for k in sorted(limits) if k in LIMITS or k == "backup_keep"]
+
+
 def _settings(site, form):
     """The Settings form: {limits: {..., backup_keep}, access_log, full_egress, customer_note}."""
     limits = dict(form.get("limits")) if isinstance(form.get("limits"), dict) else {}
     stale = _egress_refusal(site, form)
     if stale is not None:
         return stale
-    log_was = bool(site.access_log)
+    was = dict({key: getattr(site, key) for key in LIMITS}, access_log=bool(site.access_log),
+               full_egress=bool(site.full_egress))
     refused, changed = _limits(site, limits)
     refused = refused or _keep(site, limits)
     if refused is not None:
         return refused
-    words = ["%s=%s" % (k, limits[k]) for k in sorted(limits) if k in LIMITS or k == "backup_keep"]
-    egress_was = bool(site.full_egress)
-    words += _settings_flags(site, form)
+    words = _limit_words(limits) + _settings_flags(site, form)
     # The full-internet switch changes the site's network and WordPress's egress proxy: installed again, like a limit.
-    changed += ["full_egress"] if bool(site.full_egress) != egress_was else []
+    changed += ["full_egress"] if bool(site.full_egress) != was["full_egress"] else []
     db.session.commit()
-    ok, said = _settings_apply(site, changed, form, log_was)
+    ok, said = _settings_apply(site, changed, was)
     return acted(site, "website_settings", ok, said, ", ".join(words) or "none")
 
 

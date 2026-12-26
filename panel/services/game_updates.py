@@ -55,11 +55,15 @@ WHY_SAME = ("Off by default: players need the same release as the server, so a n
 WHY_OTHER = ("On by default, as OWASP recommends: LinuxGSM installs this game's new releases from its own "
              "project. Switch it off if a release ever breaks your mods.")
 
-_STATE_RE = re.compile(r"^\s*(No update|Update) available\s*$", re.M)
-_BUILD_WORD = r"([A-Za-z0-9][A-Za-z0-9._+:-]{0,63})\s*$"
-_LOCAL_RE = re.compile(r"^\s*\*\s*Local build:\s*" + _BUILD_WORD, re.M)
-_REMOTE_RE = re.compile(r"^\s*\*\s*Remote build:\s*" + _BUILD_WORD, re.M)
-_BRANCH_RE = re.compile(r"^\s*\*\s*Branch:\s*" + _BUILD_WORD, re.M)
+# The game account's own script prints this text, so every pattern stays on one line: `\s` also takes line ends,
+# and `^\s*` under re.M then scanned a run of blank lines again from each of them (time growing with its square).
+_STATE_RE = re.compile(r"^[ \t]*(No update|Update) available[ \t]*$", re.M)
+_BUILD_WORD = r"([A-Za-z0-9][A-Za-z0-9._+:-]{0,63})[ \t]*$"
+_LOCAL_RE = re.compile(r"^[ \t]*\*[ \t]*Local build:[ \t]*" + _BUILD_WORD, re.M)
+_REMOTE_RE = re.compile(r"^[ \t]*\*[ \t]*Remote build:[ \t]*" + _BUILD_WORD, re.M)
+_BRANCH_RE = re.compile(r"^[ \t]*\*[ \t]*Branch:[ \t]*" + _BUILD_WORD, re.M)
+# At most this much of an output is read, half from each end: an update prints the builds before its download log.
+PARSE_MAX = 1024 * 1024
 _STEAMDB_RE = re.compile(r"https://steamdb\.info/app/([0-9]{1,10})/history")
 
 
@@ -79,9 +83,15 @@ def default_auto(game_type):
             "own": (True, WHY_OTHER)}[family(game_type)]
 
 
+def _bounded(out):
+    """`out`, or the first and last half of PARSE_MAX of a longer one."""
+    half = PARSE_MAX // 2
+    return out if len(out) <= PARSE_MAX else out[:half] + "\n" + out[-half:]
+
+
 def parse(out):
     """{"state": "available" | "none" | "unknown", "local", "remote", "branch", "appid"} from LinuxGSM's output."""
-    text = terminal.strip_escapes(out or "").replace("\r", "\n")
+    text = terminal.strip_escapes(_bounded(out or "")).replace("\r", "\n")
     found = _STATE_RE.findall(text)
     got = {"state": "unknown", "local": "", "remote": "", "branch": "", "appid": ""}
     if not found:

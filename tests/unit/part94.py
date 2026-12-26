@@ -524,6 +524,32 @@ def _backup_marks94(rid):
           repr((left, mark, ran)))
 
 
+def _late_renewal94(said, key, name):
+    """The alert for a Let's Encrypt certificate the panel copies by itself: only once its renewal is late."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    import datetime as _dt94
+    now = _dt94.datetime.now(_dt94.timezone.utc)
+    _p9_patch(_certs94, "_operator_source", lambda cert: "letsencrypt")
+    warned = {}
+    for label, days, auto in (("29 of 90 days left, renewed by itself", 29, True), ("21 of 90 days left", 21, True),
+                              ("29 of 90 days left, automatic renewal off", 29, False)):
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now - _dt94.timedelta(days=90 - days))
+                .not_valid_after(now + _dt94.timedelta(days=days, hours=1)).sign(key, hashes.SHA256()))
+        _p9_patch(_certs94, "_cert_on_disk", lambda cert=cert: cert)
+        _p9_patch(_certs94, "load_config", lambda auto=auto: {"tls_le_autorenew": auto})
+        del said[:]
+        _certs94._CERT_ALERTED["at"] = 0
+        _certs94._maybe_alert_cert_expiring(None)
+        warned[label] = bool(said)
+    _certs94._CERT_ALERTED["at"] = 0
+    eq("TLS expiry: a Let's Encrypt certificate the panel copies by itself is not alerted about while its renewal is on "
+       "time, is once it is late, and from 30 days when the automatic copy is off", warned,
+       {"29 of 90 days left, renewed by itself": False, "21 of 90 days left": True,
+        "29 of 90 days left, automatic renewal off": True})
+
+
 def _leftover_cert94():
     said = []
     _p9_patch(_certs94.notifications, "notify", lambda kind, title, body: said.append(kind))
@@ -551,6 +577,7 @@ def _leftover_cert94():
         _certs94._maybe_alert_cert_expiring(boot)
         got[label] = bool(said)
     _certs94._CERT_ALERTED["at"] = 0
+    _late_renewal94(said, key, name)
     seen, boot = _cert_ticker94()
     check("TLS expiry: a certificate left in data/ssl while the panel serves plain HTTP on purpose "
           "pages nobody (\"renew it\" for a cert nothing served); serving it, a TLS start that "

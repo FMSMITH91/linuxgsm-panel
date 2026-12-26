@@ -304,10 +304,10 @@
               {#- A phone shows no column headers (each server is a card there), so this box would sit
                   alone with nothing saying what it ticks. d-lg-none: never rendered on a wider screen. -#}
               <label class="d-lg-none dash-m-selall" for="srv-check-all-{{ remote.id }}">Select all on this host</label></th>{% endif %}
-            <th class="dash-sort dash-col-name cursor-pointer" data-sortkey="name" data-action="sortDashCol" data-args='["name","@self"]' title="Sort this host's servers by name">Server<span class="dash-caret"></span></th>
-            <th class="d-none d-md-table-cell dash-sort cursor-pointer" data-sortkey="type" data-action="sortDashCol" data-args='["type","@self"]'>Type<span class="dash-caret"></span></th>
-            <th class="dash-sort cursor-pointer" data-sortkey="status" data-action="sortDashCol" data-args='["status","@self"]'>Status<span class="dash-caret"></span></th>
-            <th class="dash-sort cursor-pointer" data-sortkey="players" data-action="sortDashCol" data-args='["players","@self"]'>Players<span class="dash-caret"></span></th>
+            <th class="dash-sort dash-col-name" data-sortkey="name" aria-sort="none"><button type="button" class="dash-sort-btn" data-action="sortDashCol" data-args='["name","@self"]' title="Sort this host's servers by name">Server<span class="dash-caret" aria-hidden="true"></span></button></th>
+            <th class="d-none d-md-table-cell dash-sort" data-sortkey="type" aria-sort="none"><button type="button" class="dash-sort-btn" data-action="sortDashCol" data-args='["type","@self"]'>Type<span class="dash-caret" aria-hidden="true"></span></button></th>
+            <th class="dash-sort" data-sortkey="status" aria-sort="none"><button type="button" class="dash-sort-btn" data-action="sortDashCol" data-args='["status","@self"]'>Status<span class="dash-caret" aria-hidden="true"></span></button></th>
+            <th class="dash-sort" data-sortkey="players" aria-sort="none"><button type="button" class="dash-sort-btn" data-action="sortDashCol" data-args='["players","@self"]'>Players<span class="dash-caret" aria-hidden="true"></span></button></th>
             <th class="d-none d-lg-table-cell">Resources</th>
             <th>Connect</th>
             <th class="text-end col-actions">Actions</th>
