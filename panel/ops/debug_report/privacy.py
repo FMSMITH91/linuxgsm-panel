@@ -1195,7 +1195,7 @@ def footer(ctx):
                      % (source, why))
     lines.append("- Not covered: names under %d characters, common words, and names deleted "
                  "since (an IP address, a URL's host and a domain on a website's line are still caught "
-                 "by their rules; a host or website NAME deleted since is not). This is a best-effort pass: "
+                 "by their rules; a host NAME deleted since is not, nor a website's). This is a best-effort pass: "
                  "review the report before posting it."
                  % _MIN_NAME)
     return lines

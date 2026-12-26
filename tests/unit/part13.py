@@ -22,6 +22,7 @@ House rules this part keeps (see part01 and tests/unit_test.py):
     dir, and with threads recorded rather than started.
 """
 import collections as _collections10
+import contextlib
 import fcntl
 import json as _json10
 import logging
@@ -2229,7 +2230,7 @@ try:
         # one whose commit fails. Without the rollback the session would still read "offline".
         _cap_m10, _cap_moff10 = _cap10("panel.monitoring")
         _rolled_st10 = []
-        _mon10.db = NS(session=NS(query=_db10.session.query,
+        _mon10.db = NS(session=NS(query=_db10.session.query, no_autoflush=contextlib.nullcontext(),
                                   commit=_raiser10(RuntimeError("database is locked")),
                                   rollback=lambda: (_rolled_st10.append(1), _db10.session.rollback())))
         try:
