@@ -646,6 +646,23 @@ def _start_long_action(app, gs, remote, action, who, on_done):
                                action=action)
 
 
+def _bulk_run_one(app, gs, remote, action, actor):
+    """One server's turn of a bulk action, in the worker: run it, or audit and say why it was refused.
+
+    The request has already answered "started" for every server it queued, so a refusal decided here (the host
+    rebooting, a wipe, restore or update running, the server already in that state) was heard by no one. The
+    single-server button shows it; here it goes to the audit log and that server's console. A short action
+    that ran and failed has its own audit row (_run_sync_action) and is not written again.
+    """
+    why = _r40_action_blocked(gs, remote, action)
+    if not why:
+        ok, why = _run_action(app, gs, remote, action, actor)
+        if ok or not (action in LONG_ACTIONS or action in ("start", "stop", "restart")):
+            return
+    log_action(actor, f"{action}_server", target=gs.name, success=False, detail="refused: %s" % why, server=gs)
+    _console_push(app, gs.id, f"[panel] {action}: {why}")
+
+
 def _bg_bulk_action(app, server_id, remote_id, action, actor_id, born=_NO_BIRTH):
     """Run one server's action in the background for the bulk endpoint.
 
@@ -667,7 +684,7 @@ def _bg_bulk_action(app, server_id, remote_id, action, actor_id, born=_NO_BIRTH)
                 remote = db.session.get(RemoteServer, remote_id)
                 actor = db.session.get(User, actor_id)
                 if gs and remote:
-                    _run_action(app, gs, remote, action, actor)
+                    _bulk_run_one(app, gs, remote, action, actor)
         except Exception:
             app.logger.exception("bulk action %s failed for server %s", action, server_id)
 
