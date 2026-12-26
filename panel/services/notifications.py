@@ -762,6 +762,11 @@ def telegram_typing(token, chat_id):
                  provider="telegram")[0]
 
 
+# What one getUpdates answer may hold: 100 messages of 4,096 characters, each written as a \uXXXX escape,
+# are over 2 MB before their entities; cut short, the answer is no JSON and none of it is ever read.
+_UPDATES_MAX = 8_000_000
+
+
 def telegram_get_updates(token, offset=None, timeout=25):
     """Long-poll Telegram for incoming messages (bot command input).
 
@@ -788,7 +793,7 @@ def telegram_get_updates(token, offset=None, timeout=25):
         # asked — the one thing _post's comment above says no provider needs. A 3xx is now an
         # HTTPError, a URLError, so this answers None like any other failed poll.
         with _OPENER.open(req, timeout=timeout + 5) as resp:  # nosec B310 - https, host-literal, no redirects
-            data = json.loads(resp.read(2_000_000).decode("utf-8", "replace"))
+            data = json.loads(resp.read(_UPDATES_MAX).decode("utf-8", "replace"))
         # A reply that is not an object (a list, a bare number) raised AttributeError here, out of
         # a function that promises never to raise; a `result` that is not a list is no updates.
         if not isinstance(data, dict):
