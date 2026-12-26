@@ -480,6 +480,24 @@ def _start_queue_time(app, sid, gname):
         app.logger.warning("could not save when %s was queued for backup", gname, exc_info=True)
 
 
+def _daily_panel_backup(app, tick):
+    """The ticker's daily panel backup step: `tick` (bk.daily_backup_tick), alerting when it fails.
+
+    One "A backup fails" alert per streak of failures, however many hours it lasts; the next daily
+    backup that works re-arms it. The failure goes on to _backup_ticker_pass, which counts it.
+    """
+    try:
+        taken = tick()
+    except Exception as exc:
+        if bk.daily_failure_is_news():
+            why = str(exc) if isinstance(exc, bk.DailyBackupFailed) else "it stopped on an error; see the panel's log"
+            _alert_backup(app, None, "Panel backup failed", "The panel's own daily backup was not made: %s "
+                          "The panel tries again every hour." % (why.rstrip(".") + "."))
+        raise
+    bk.daily_worked()       # made, or none due (a recent one is there, or daily backups are off)
+    return taken
+
+
 def _backup_ticker_pass(app, steps):
     """One backup-ticker pass: each (label, fn, args) of `steps` run on its own. Returns failures.
 

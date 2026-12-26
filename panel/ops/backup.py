@@ -611,13 +611,18 @@ def prune_backups(keep_days=None):
     return removed
 
 
+class DailyBackupFailed(RuntimeError):
+    """A daily panel backup was due and none was made; str() is create_backup's reason."""
+
+
 def daily_backup_tick():
     """Take a daily backup when one is due; called periodically by the panel's background thread.
 
     If daily backups are enabled and the newest daily one is >~24h old (or none exists), make one
     and prune old dailies. With a time of day set (Settings > Schedules), one is taken at the first
     pass after that time once the newest daily backup is older than it; the backup ticker passes
-    hourly, so within the hour after. Cheap no-op otherwise. Returns True if a backup was taken.
+    hourly, so within the hour after. Cheap no-op otherwise. True when a backup was taken, False
+    when none was due; one that was due and failed raises DailyBackupFailed.
     """
     from panel.services import schedules as _sched   # lazy: services import ops, not the reverse
     cfg = load_config()
@@ -631,10 +636,37 @@ def daily_backup_tick():
             return False
     elif time.time() - newest < 23 * 3600:      # ~daily, with slack so a slightly-early tick is fine
         return False
-    ok, _ = create_backup("daily")
-    if ok:
-        prune_backups()
-    return ok
+    ok, why = create_backup("daily")
+    if not ok:
+        raise DailyBackupFailed(why)
+    prune_backups()
+    return True
+
+
+# When the running streak of failed daily panel backups began, kept in config.json so a restart (the
+# panel restarts daily on a self-update) does not start it over; in memory too, for when config.json
+# refuses the write.
+_DAILY_FAILING = "daily_backup_failing_since"
+_daily_failing = [0]
+
+
+def daily_failure_is_news():
+    """Note a failed daily backup; True only for the first since the last one that worked."""
+    if _daily_failing[0] or _r15a_cfg_int(load_config().get(_DAILY_FAILING, 0), 0):
+        return False
+    now = _daily_failing[0] = int(time.time())
+    try:
+        update_config(lambda cfg: cfg.update({_DAILY_FAILING: now}))
+    except Exception:  # noqa: BLE001 - the mark in memory stands
+        _log.warning("could not save that the daily backup is failing", exc_info=True)
+    return True
+
+
+def daily_worked():
+    """No daily backup is owed: a streak of failures is over, so the next failure is news again."""
+    _daily_failing[0] = 0
+    if load_config().get(_DAILY_FAILING):
+        update_config(lambda cfg: cfg.pop(_DAILY_FAILING, None))
 
 
 def _service_restart_launcher(script_path):
