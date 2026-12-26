@@ -1226,8 +1226,8 @@ def _record_host_reachability(remote, reachable):
         misses.pop(remote.id, None)
     else:
         misses[remote.id] = misses.get(remote.id, 0) + 1
-        if misses[remote.id] < _DOWN_CONFIRM_SWEEPS:
-            recorded = True                  # not declared yet: one more sweep to be sure
+        if _down_undeclared(remote.id, misses[remote.id], muted):
+            recorded = True
         else:
             misses.pop(remote.id, None)
             if not muted:
@@ -1268,6 +1268,16 @@ def _reboot_alerts_muted(remote_id, now=None):
         job = _host_reboots.get(remote_id)
         sent = job.get("sent") if job else None
     return bool(sent) and now - sent < _REBOOT_BARE_MUTE
+
+
+def _down_undeclared(remote_id, misses, muted):
+    """Whether a host that missed `misses` sweeps in a row is not declared down yet."""
+    if misses < _DOWN_CONFIRM_SWEEPS:
+        return True                 # one more sweep to be sure
+    # Muted, and it has answered since the reboot (the mute left is _REBOOT_BACK_GRACE's): it came
+    # back and is gone again. The reboot's own notices ended when it answered, so nothing else reports
+    # this one: its misses are kept and the first sweep after the mute declares it.
+    return muted and (_reboot_awaiting.get(remote_id) or {}).get("back") is not None
 
 
 def _check_host_disk(remote, pct, th):
