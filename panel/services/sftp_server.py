@@ -59,6 +59,7 @@ AFTER_LIMIT = frozenset((CMD_READ, CMD_WRITE, CMD_CLOSE, CMD_FSTAT, CMD_FSETSTAT
 ABSOLUTE_REFUSED = ("This SFTP session has reached its time limit. Files already open can finish; sign in "
                     "again for anything else.")
 IDLE_POLL = 1.0              # how often a signed-in connection's idle time is looked at
+NOT_HELD_HERE = "This host's kernel cannot keep changes inside the website's folder (it has no Landlock)."
 MAX_CONNECTIONS = 64
 MAX_UNAUTH_PER_ADDRESS = 10
 STAGE_MAX = 1024 * 1024      # a LinuxGSM config is checked whole before it is written: at most this
@@ -297,6 +298,8 @@ class Target:
         self.remote_id = reply.get("remote_id")
         self.prefix = str(reply.get("prefix") or "")     # where `home` is in the account's home (a website's docroot)
         self.key = (self.sid, self.user, self.home, self.transport, self.remote_id)
+        # What sftp-server is held to on the host: a website's document root (its own code can swap links there).
+        self.hold = self.home if self.prefix else ""
 
 
 class VirtualSftp(SFTPServerInterface):
@@ -645,6 +648,8 @@ class Service:
             threading.Thread(target=self._serve, args=(conn, peer[0]), name="sftp-conn", daemon=True).start()
 
     def _admit(self, ip):
+    # An address counts as the web sign-in's throttles count it: an IPv6 one by its /64, the block one
+    # client is handed, or one home could hold every connection with an address each.
         with self._lock:
             if self._conns >= MAX_CONNECTIONS or self._unauth.get(ip, 0) >= MAX_UNAUTH_PER_ADDRESS:
                 return False
@@ -763,7 +768,7 @@ class Service:
         """A new Backend: sftp-server as the game account on the server's host. Raises Refused."""
         try:
             if target.transport == "local":
-                argv = bk.local_argv(target.user, _me())
+                argv = bk.local_argv(target.user, _me(), target.hold)
                 if argv is None:
                     raise Refused(SFTP_FAILURE, "This host has no sftp-server (OpenSSH) to reach the files with.")
                 return bk.from_process(argv, "local")
@@ -773,6 +778,9 @@ class Service:
         except Exception as exc:  # noqa: BLE001 - a host that cannot be reached is one answer
             _log.warning("SFTP: the host of server %s could not be reached (%s)", target.sid,
                          type(exc).__name__)
+        except bk.NotHeld as exc:
+            _log.warning("SFTP: the host of %s has no Landlock, so its files are not served", target.sid)
+            raise Refused(SFTP_FAILURE, NOT_HELD_HERE) from exc
             raise Refused(SFTP_FAILURE, "The server's host cannot be reached right now.") from exc
 
     def _connect_remote(self, target):
@@ -780,7 +788,7 @@ class Service:
         from panel.ops.ssh_manager import _core
         from panel.ops.ssh_manager import files as _files
         app = self._app()
-        shell = bk.remote_shell(target.user)
+        shell = bk.remote_shell(target.user, target.hold)
         with app.app_context():
             server = db.session.get(RemoteServer, target.remote_id)
             if server is None:

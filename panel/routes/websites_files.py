@@ -33,6 +33,8 @@ S_TOO_LARGE = "The file is larger than the {mb} MB this website has free."
 # The file layer answers a name already taken with an internal marker (files.CREATE_EXISTS, RENAME_EXISTS), never
 # meant for a page: each is said here as the game servers' file routes say it (OWASP Error Handling Cheat Sheet:
 # no internal value reaches the user).
+S_NOT_HELD = ("This host's kernel cannot keep changes inside this website's folder (it has no Landlock), so its files "
+              "are not opened here. Use the host's standard Ubuntu kernel.")
 S_CREATE_EXISTS = ("Something with that name already exists in this folder. "
                    "Nothing was created — choose another name.")
 S_RENAME_EXISTS = ("Something with that name already exists in this folder. "
@@ -235,6 +237,7 @@ def _extract(site, rel, fs):
 
 def register(app):
     """The file manager routes."""
+    app.register_error_handler(_files.FolderNotHeld, lambda _exc: _w.say(502, S_NOT_HELD))
     _read_routes(app)
     _write_routes(app)
     _path_routes(app)
