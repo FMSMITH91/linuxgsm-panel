@@ -850,7 +850,7 @@ def _archive_members_refusal(src):
     regular file.
     """
     try:
-        with tarfile.open(src, "r:gz") as tar:
+        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
             members = tar.getmembers()
         names = [m.name for m in members]
         # Every member a REGULAR file, too. The extraction in _restore_validated copies only
@@ -954,6 +954,31 @@ _R30_PAST_FREE = ("The archive says it unpacks to more than the free disk space 
                   "it was not restored. Nothing on this panel was changed.")
 
 
+# A tar record that describes the next member (its long name, its pax values) and its largest size here.
+# The panel's own archives hold pax records of some 30 bytes (a member's time).
+_TAR_NOTES = frozenset((tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                        tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK))
+_TAR_NOTE_MAX = 64 * 1024
+
+
+class _ArchiveMember(tarfile.TarInfo):
+    """A member of an archive someone may have made by hand: what tarfile reads whole is bounded.
+
+    tarfile reads a describing record into memory before it hands out any member, so no check of the
+    members sees it: a 300 KB archive with one of 300 MB of zeros took 600 MB. _proc_member is the
+    method tarfile gives subclasses for this. A sparse member's map is read the same way, and the
+    panel writes none.
+    """
+
+    def _proc_member(self, *args):
+        if self.type == tarfile.GNUTYPE_SPARSE or (self.type in _TAR_NOTES and self.size > _TAR_NOTE_MAX):
+            raise tarfile.ReadError("a record no panel backup holds")
+        return super()._proc_member(*args)
+
+    def _proc_gnusparse_10(self, *_args):
+        raise tarfile.ReadError("a sparse member")
+
+
 def _upload_bomb_refusal(path, bound=None):
     """Why the plain tar.gz at `path` is not shaped like a panel backup, read one header at a time, or "".
 
@@ -971,7 +996,7 @@ def _upload_bomb_refusal(path, bound=None):
         bound = os.path.getsize(path) * _UPLOAD_RATIO + _UPLOAD_SLACK
         past = "The archive says it unpacks to far more than a panel backup does, so it was not read further."
     try:
-        with tarfile.open(str(path), "r:gz") as tar:
+        with tarfile.open(str(path), "r:gz", tarinfo=_ArchiveMember) as tar:
             declared = seen = 0
             for member in tar:
                 declared += max(0, member.size)
@@ -1358,7 +1383,7 @@ def _restore_db_refusal(src):
     """
     tmpd = tempfile.mkdtemp(prefix="lgsm-bk-chk-")
     try:
-        with tarfile.open(src, "r:gz") as tar:
+        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
             names = tar.getnames()
             if "panel.db" not in names:
                 return ""        # nothing replaces panel.db, so the live rows stay as they are
@@ -1493,7 +1518,7 @@ def _stage_archive(src):
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage, mode=0o700, exist_ok=True)
     try:
-        with tarfile.open(src, "r:gz") as tar:
+        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
             for m in tar.getmembers():
                 if m.name in _MEMBERS and m.isfile():
                     tar.extract(m, stage)   # names already whitelisted: _archive_members_refusal
