@@ -740,11 +740,14 @@ def _apply324(d, old_text, new_text, admin):
         with open(conf, "w", encoding="utf-8") as fh:
             fh.write(text)
         return True
+    journal = os.path.join(d, "journald.conf")
+    with open(journal, "w", encoding="utf-8") as fh:     # as installed: nothing to restart
+        fh.write(_H322.WEB_JOURNAL_TEXT % _H322.WEB_LOG_DAYS)
     sock = "\0lgsm-unit-p324-%s" % os.urandom(8).hex()
     server = _admin_server324(sock, got) if admin else None
     me = _NS324(pw_uid=os.getuid(), pw_gid=os.getgid(), pw_name="lgsmweb")
     seams = _Seams322(WEB_PROXY_BIN=_shutil324.which("true") or "/bin/true", pwd=_NS324(getpwnam=lambda n: me),
-                      WEB_PROXY_CONF=conf, WEB_PROXY_CERTS=os.path.join(d, "certs"), WEB_PROXY_ADMIN=_ADMIN_PATH324,
+                      WEB_JOURNAL_CONF=journal, WEB_PROXY_CONF=conf, WEB_PROXY_CERTS=os.path.join(d, "certs"), WEB_PROXY_ADMIN=_ADMIN_PATH324,
                       socket=_SocketShim324(sock),
                       WEB_START_POLL=0, resolve=lambda name: name, _run_quiet=_quiet, _web_validated=_validated,
                       _web_listen_ok=lambda text, pw: (text, ["127.0.0.1"]), _web_write=lambda path, data, mode, *a:

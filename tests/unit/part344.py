@@ -704,7 +704,7 @@ def _s344_pro_service():
 # ── h6. a host's specs and distribution are read again ───────────────────────────────────────────
 def _facts344(read, answers, field):
     """`read` of one host at 0, 50, 70 and 71 minutes, the host answering each of `answers` in turn: (values, reads)."""
-    asked, now = [], [1000.0]
+    asked, now, answers = [], [1000.0], list(answers)
 
     def run_command(*_a, **_k):
         asked.append(now[0])

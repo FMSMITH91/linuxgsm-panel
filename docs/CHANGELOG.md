@@ -10,6 +10,82 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.26] — 2026-12-26
+
+### Changed
+
+- **A website's disk limit is watched while it runs.** The panel warns at 80 %, and stops a website whose own
+  files grow well past its limit, with an alert and the reason on its page. SFTP uploads count against the
+  limit too.
+- **Website archives must be zip or tar.gz.** They are unpacked one at a time with far less memory, and one
+  that expands far more than real files do is refused.
+- **Copies kept of deleted databases are removed after 30 days.** The panel now checks this daily on every
+  host.
+- **Controls your permissions do not cover are no longer offered.** This covers installing mods, the test
+  alert, setting up databases on the panel's own host and giving a new website to a customer. The Groups page
+  also shows customer groups and their websites properly.
+- **More of the panel works from the keyboard.** Sorting the dashboard and copying a server's address are real
+  buttons, and log entries say Success or Failed in words.
+- **Deleting a host says that its websites stay online.** The dialog names them, and says that they get no
+  more updates or bans from the panel.
+
+### Fixed
+
+- **A game server stopped for a wipe or a nightly update always comes back.** If the connection drops or the
+  panel restarts part way, the panel starts the server again and never wipes it twice. A wipe that leaves the
+  server down is reported as a failure.
+- **A failed daily backup of the panel now sends an alert.** The "A backup fails" alert covered game servers
+  only. It is sent once until a backup works again.
+- **Every kept website backup can be restored.** Restoring the oldest one no longer loses it, built Node.js
+  websites restore, and a backup is kept when a file such as a log changed while it was made.
+- **A stopped website stays stopped.** Updating it or changing its settings no longer starts it, and a setting
+  that could not be applied is no longer shown as saved.
+- **The host page no longer lists a website's database as left over.** It could be deleted there while the
+  website was still using it.
+- **Website uploads stay in the folder you started them in.** Opening another folder while files upload no
+  longer sends the rest there, and New file refuses a name that already exists instead of emptying that file.
+- **Dialogs never show another host's answer.** A slow check that ends after you opened another host, database
+  or website is shown under its own name.
+- **Settings you are typing are no longer overwritten.** A website's settings, a game's config and its alerts
+  keep a field you change while the page reloads or saves.
+- **The file editors keep line endings.** Saving a file with Windows line endings no longer changes every
+  line, and a file that is not UTF-8 text is refused instead of damaged by a save.
+- **A failed update rolls back more reliably.** The panel is stopped before the old version is put back and
+  always started again afterwards, and only one install or update runs at a time.
+- **App and image updates never go backwards.** The daily check skips a release its publisher took back, and
+  moves a release together with its images.
+- **Other pages no longer wait while the panel sends alerts or makes its backup.** An alert that could not be
+  delivered is tried once more after 30 seconds.
+- **The uninstaller warns about hosted websites.** It says before you confirm that they stop working, and
+  lists what it leaves on the machine.
+- **"Keep access logs (days)" now decides how long a website's access logs are kept.** Until now every host
+  kept them 7 days, sometimes longer, whatever was set. A host picks the setting up at its next web proxy
+  change after the update.
+
+### Security
+
+- **Stronger separation between the panel and root.** The website proxy, fail2ban and update steps do less as
+  root on the panel's host, and an update started from the panel can never turn into a new install.
+- **Website files stay inside the website's folder.** The file manager and SFTP now have the host's kernel
+  keep every change inside the site's own folder. On a host whose kernel cannot do that, a website's files
+  cannot be opened from the panel; Ubuntu's own kernels can.
+- **Game servers and add-ons can no longer freeze the panel.** Very large or malformed output, configs, logs
+  and add-on pages are now read in a bounded time.
+- **Password resets end sign-ins that are still in progress.** The same goes for "sign out everywhere": a
+  sign-in or account change running at that moment no longer completes.
+- **Website permissions are handed on only for sites where you hold them.** This applies to groups, customers
+  and invites.
+- **Two-factor sign-in accepts the current code and the previous one.** If your codes are refused, check that
+  your phone sets its clock automatically.
+- **Game database passwords ask for your own password before they are shown.** Only when you last confirmed it
+  a while ago, as for website databases.
+- **Alert settings are saved exactly as typed.** A value on the Alerts card can no longer pull in another
+  LinuxGSM setting, such as a password.
+- **Debug reports leave out website names and domains.** Website names, accounts and domains, display names
+  and chat ids are replaced before the report is shown.
+- **A stricter SSH root login setting is kept.** Prepare & Secure no longer loosens a host that already
+  refuses root sign-in over SSH, and restarts SSH only when its configuration is valid.
+
 ## [2026.12.22] — 2026-12-22
 
 ### Changed

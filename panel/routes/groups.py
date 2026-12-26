@@ -336,11 +336,10 @@ def _website_grant_refusal(group, name, perms, hosts):
     """
     if current_user.is_superadmin:
         return None
-    from panel.services import websites_access as _wa
-    before = _wa.group_grants(group) if group is not None else set()
-    after = _wa.grants_of(perms, group.websites if group is not None else (), hosts,
-                          group is not None and group.is_customer)
-    if after - before <= _wa.held_grants(current_user):
+    before = websites_access.group_grants(group) if group is not None else set()
+    after = websites_access.grants_of(perms, group.websites if group is not None else (), hosts,
+                                      group is not None and group.is_customer)
+    if after - before <= websites_access.held_grants(current_user):
         return None
     log_action(current_user, "add_group" if group is None else "edit_group", target=name, success=False,
                detail="refused: it would grant a website permission on a site or host the caller does not hold it on")
