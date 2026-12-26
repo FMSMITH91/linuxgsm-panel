@@ -226,6 +226,19 @@ def delegated_target_refusal(host):
     return None, str(addrs[0])
 
 
+def _row_test_target(remote):
+    """(why, address to dial) for a connection test of a stored row; why is None when allowed.
+
+    The row keeps the name, and a name may answer with another address by now: a delegated admin's test of a
+    host they could have added themselves (_REQUESTER_HELD_AUTH) is checked again, as the add form's is, and
+    dials what was checked. A host stored by address cannot move, and one that signs in with the panel's own
+    key or tailnet identity was a superadmin's to add, wherever it is.
+    """
+    if remote.auth_method not in _REQUESTER_HELD_AUTH or ip_address_or_none(remote.host) is not None:
+        return None, remote.host
+    return delegated_target_refusal(remote.host)
+
+
 def _r290_add_refusal(is_local, host, auth_method):
     """(why, address to dial) for the add form: _delegated_add_refusal, then delegated_target_refusal."""
     why = _delegated_add_refusal(is_local, auth_method)
@@ -584,11 +597,14 @@ def _register_remote_delete_and_test(app):
         # never offers it; a forged POST could.
         if remote.is_local or remote.auth_method == "local":
             return _form_err("The panel's own host is not tested over SSH.", "manage_remotes")
+        why, dial = _row_test_target(remote)
+        if why:
+            return _form_err(why, "manage_remotes")
         # The row's own host_key, not `or ""`: that turns an UNREADABLE pin into "no pin", i.e.
         # first contact, and the stored credential was offered to whoever answered.
         _seen_key = []
         success, msg = ssh_test_connection(
-            remote.host, remote.port, remote.username,
+            dial, remote.port, remote.username,
             remote.auth_method, decrypt_secret(remote.auth_credential),
             host_key=remote.host_key, captured=_seen_key,
         )
@@ -976,14 +992,22 @@ def _edited_fingerprint_check(remote):
     if isinstance(remote.host_key, UnreadableSecret):
         return ("The stored host key cannot be decrypted on this host, so it cannot be compared. Use "
                 "\"Re-trust host key\" on the server page first.")
-    if remote.host_key:
-        if host_key_sha256(remote.host_key) == fingerprint:
-            return None
-        return i18n.tr("The pinned host key is {pin}, not {entered}. If the server was reinstalled, use "
-                       "\"Re-trust host key\" on its page, then enter the fingerprint again.",
-                       pin=host_key_sha256(remote.host_key), entered=fingerprint)
+    if not remote.host_key:
+        return _pin_by_fingerprint(remote, fingerprint)
+    if host_key_sha256(remote.host_key) == fingerprint:
+        return None
+    return i18n.tr("The pinned host key is {pin}, not {entered}. If the server was reinstalled, use "
+                   "\"Re-trust host key\" on its page, then enter the fingerprint again.",
+                   pin=host_key_sha256(remote.host_key), entered=fingerprint)
+
+
+def _pin_by_fingerprint(remote, fingerprint):
+    """Ask the host for its key: pinned when it has `fingerprint`; the refusal, or None."""
+    why, dial = _row_test_target(remote)
+    if why:
+        return why
     seen = []
-    success, msg = ssh_test_connection(remote.host, remote.port, remote.username, remote.auth_method,
+    success, msg = ssh_test_connection(dial, remote.port, remote.username, remote.auth_method,
                                        decrypt_secret(remote.auth_credential), captured=seen,
                                        fingerprint=fingerprint)
     if not success:
