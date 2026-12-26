@@ -232,9 +232,9 @@ release_tag() {    # release_tag <commit> <remote>: YYYY.M.D, or .2, .3... when 
 # The release's name (main only), saved beside its signature as <branch>/<sha>.name, so a panel
 # shows the name its GitHub Release carries (2026.11.16.5) and not only the commit's date. A name
 # that cannot be read is left out: the panel then shows the date, and the signing goes on.
-# Whether a panel would be offered this commit as an update: it changes a file a panel runs, by the
-# panel's own rule (system_ops._path_class with the commit's .github/update-paths.txt). Only such a
-# commit gets a GitHub Release page; one that changes only docs, tests or tooling is still signed
+# reaches_panels <commit> <previous signed commit or "">: whether a panel would be offered this commit as an
+# update: since the last signed one, a file a panel runs changed, by the panel's own rule
+# (system_ops._path_class with the commit's .github/update-paths.txt). Only such a commit gets a GitHub Release page; one that changes only docs, tests or tooling is still signed
 # (panels install only signed commits) but publishes none. Fails safe: anything that cannot be
 # judged -- no venv, no rules file, an error -- counts as reaching panels, so a release is published.
 reaches_panels() {
@@ -243,7 +243,9 @@ reaches_panels() {
     [[ -x "${py}" ]] || py="${PYTHON:-$(command -v python3)}"
     [[ -n "${py}" ]] || return 0
     rules="$(git show "$1:.github/update-paths.txt" 2>/dev/null)" || return 0
-    files="$(git diff --no-renames --name-only "$1^1" "$1" -- 2>/dev/null)" || return 0
+    # From the newest commit already signed: panels were offered nothing merged since, so a change that sat
+    # unsigned (its checks failed) reaches them with this commit, whatever this commit itself touches.
+    files="$(git diff --no-renames --name-only "${2:-$1^1}" "$1" -- 2>/dev/null)" || return 0
     [[ -n "${files}" ]] || return 1
     printf '%s\n' "${files}" | (cd "${TOOLS_DIR}/.." && "${py}" -c '
 import sys
@@ -318,16 +320,16 @@ RELEASED=""
 # neither a name nor this mark (its release not published) shows its date, never an older name.
 # A commit panels run but whose CHANGELOG adds no entry (a dependency bump, an internal fix) is marked
 # the same way: a release page says what changed for the people running the panel, and it would have
-# nothing to say (owner, 2026-12-19: no release "for no reason").
+# nothing to say.
 user_entries() {   # user_entries <commit> <previous signed commit or "">: how many CHANGELOG entries it added
     { if [[ -n "$2" ]]; then changelog_at "$2" || :; fi; printf '\0'; changelog_at "$1" || :; } \
         | python3 "${TOOLS_DIR}/release_notes.py" --count 2>/dev/null || echo 1
 }
 INHERIT=0
 if [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_DEPLOY:-}" != "1" ]] \
-   && [[ "${SIGN_RELEASE_NO_RELEASE:-}" != "1" ]] && ! reaches_panels "${SHA}"; then
+   && [[ "${SIGN_RELEASE_NO_RELEASE:-}" != "1" ]] && ! reaches_panels "${SHA}" "${BASE}"; then
     INHERIT=1
-    echo "sign-release: ${SHA:0:12} changes nothing a panel runs (docs, tests or tooling): signed, no release page."
+    echo "sign-release: ${SHA:0:12} changes nothing a panel runs since the last signed release (docs, tests or tooling): signed, no release page."
 elif [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_DEPLOY:-}" != "1" ]] \
    && [[ "${SIGN_RELEASE_NO_RELEASE:-}" != "1" ]] && [[ "$(user_entries "${SHA}" "${BASE}")" = "0" ]]; then
     INHERIT=1

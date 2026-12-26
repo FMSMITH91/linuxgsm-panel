@@ -345,10 +345,27 @@ def _s353_review_lines():
 _CHANGELOG353 = "# Changelog\n\n## [Unreleased]\n\n### 2026-03-04\n\n- **%s** It works again.\n%s"
 
 
+def _s353_unsigned_before():
+    rig, ready = _rig353()
+    fix = _main353(rig, {"panel/a.py": "A = 5\n", "docs/CHANGELOG.md": _CHANGELOG353 % ("A fix.", "")})
+    after = _main353(rig, {"tests/unit/t.py": "T = 1\n"})
+    r = _release353(rig, after)
+    eq("sign-release: a tests-only commit signed after an unsigned commit that changed the panel is a release (named, "
+       "not marked tooling-only), so panels are offered the unsigned commit's change with it",
+       (ready, r.returncode, _p293._blob293(rig, "main/%s.sig" % fix), _p293._blob293(rig, "main/%s.inherit" % after),
+        bool(_p293._blob293(rig, "main/%s.name" % after))), (True, 0, None, None, True))
+    tests = _main353(rig, {"tests/unit/t.py": "T = 2\n"})
+    r = _release353(rig, tests)
+    eq("sign-release: ...and a tests-only commit right after a signed one is still marked tooling-only (control)",
+       (r.returncode, _p293._blob293(rig, "main/%s.inherit" % tests) is not None,
+        _p293._blob293(rig, "main/%s.name" % tests)), (0, True, None))
+
+
 _s353_schedules()
 if _sh353.which("git") and _sh353.which("ssh-keygen"):
     os.makedirs(_p293._TMP293, exist_ok=True)      # part293 removed its scratch folder when it ended
-    for _step353 in (_s353_shown, _s353_moved, _s353_new_source, _s353_sync, _s353_sync_conflict):
+    for _step353 in (_s353_shown, _s353_moved, _s353_new_source, _s353_sync, _s353_sync_conflict,
+                     _s353_unsigned_before):
         _step353()
     _sh353.rmtree(_p293._TMP293, ignore_errors=True)
 else:
