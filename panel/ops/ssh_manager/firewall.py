@@ -2886,25 +2886,26 @@ _SPECS_CMD = (
 )
 
 
-# Registered (see _core.register_remote_cache): this one has NO expiry — specs cannot change while
-# the machine is up — so without forgetting a deleted host's id, the next host to take that id
-# reports the deleted machine's CPU, RAM, disk and OS for the life of the process.
+# Registered (see _core.register_remote_cache): without forgetting a deleted host's id, the next host to
+# take that id reports the deleted machine's CPU, RAM, disk and OS until the entry ends.
 _specs_cache = _core.register_remote_cache({})   # remote id -> result
 
 
 def host_specs(server, force=False):
     """Static hardware/OS specs for a host (OS, CPU, cores, RAM, disk, kernel, arch, virt).
 
-    Probed ONCE and cached for the panel's whole lifetime — these don't change while the machine
-    is up, and a reboot/resize restarts the panel anyway, so there's no periodic re-check.
-    force=True re-probes (e.g. after resizing the box without a reboot).
+    Read again after hosts.HOST_FACTS_SECONDS: a remote gets a new kernel, a resize or a new release while
+    the panel keeps running. A host that does not answer then keeps showing what was read last.
+    force=True re-probes now.
     """
     key = hosts._pro_key(server)
-    if not force and key in _specs_cache:
-        return _specs_cache[key]
+    kept = None if force else hosts.host_fact(_specs_cache, "specs", key)
+    if kept is not None:
+        return kept
     result = _compute_host_specs(server)
-    if not result.get("error"):     # cache only a good read; a transient failure retries next time
-        _specs_cache[key] = result
+    if result.get("error"):         # a transient failure is not kept: the next call reads again
+        return result if force else _specs_cache.get(key, result)
+    hosts.remember_host_fact(_specs_cache, "specs", key, result)
     return result
 
 
