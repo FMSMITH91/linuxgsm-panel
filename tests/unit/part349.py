@@ -9,6 +9,8 @@
 3. The file manager and SFTP in a website's folder, while its own code swaps a folder for a link between the
    check and the use: the host's kernel holds the command to the folder.
 4. SFTP connections that have not signed in are counted by IPv6 /64.
+5. The Advanced php.ini: a value that leaves a quote or bracket open is refused, and the panel's own lines stand
+   before the site's as well as after them.
 
 HOW IT RUNS. Routes on part12's app with part289's link, host read and scripted tunnel. Nothing reaches a host,
 the network or data/.
@@ -25,6 +27,7 @@ import sys as _sys349
 import tarfile as _tar_mod349
 import tempfile as _tf349
 import threading as _threading349
+import types as _types349
 
 from unit import part343 as _up343
 from unit.part01 import check, eq
@@ -35,7 +38,7 @@ from panel.ops import folder_hold as _hold349
 from panel.ops.ssh_manager import _core as _core349, files as _fi349
 from panel.services import addon_web_http as _ht349, addons as _ad349, addons_catalog as _cat349
 from panel.services import b3_control as _b3c349, b3_events as _b3e349
-from panel.services import sftp_server as _srv349, website_files as _wf349
+from panel.services import sftp_server as _srv349, website_files as _wf349, websites as _web349
 from panel.services import upstream_sources as _src349, upstream_versions as _upv349, websites_catalog as _wc349
 
 
@@ -643,3 +646,31 @@ eq("sftp: one IPv6 /64 holds no more sign-in connections than one address may",
    _slots349(["2001:db8:1:2::%x" % n for n in range(1, 41)]), (_srv349.MAX_UNAUTH_PER_ADDRESS, (0, {})))
 eq("sftp: clients of other networks are each let in (control)",
    _slots349(["2001:db8:1:%x::1" % n for n in range(1, 21)] + ["192.0.2.%d" % n for n in range(1, 21)]), (40, (0, {})))
+
+
+# ── 5. the Advanced php.ini ─────────────────────────────────────────────────────────────────────
+_OPEN349 = ['"abc', '"C:\\"', "'abc", 'a"b', "(1 | 2", '"a" "b']
+_WHOLE349 = ["", "128M", '"my value"', '"a \\"word\\""', "'x'", "E_ALL & ~(E_NOTICE | E_STRICT)", '5 ; the "old" value', '"a" ; note']
+eq("php.ini (Advanced): a value that leaves a quote or a bracket open at the end of its line is refused; whole ones, "
+   "expressions and comments pass (control)",
+   ([v for v in _OPEN349 if not _web349.php_ini_problems("default_charset = " + v)],
+    [v for v in _WHOLE349 if _web349.php_ini_problems("default_charset = " + v)]), ([], []))
+
+
+def _ini349(custom):
+    """The php.ini lines of a PHP site whose Advanced text is `custom`."""
+    site = _types349.SimpleNamespace(id=349, kind="php", app="", php_settings="{}", php_ini_custom=custom, opcache=False,
+                                     full_outbound=False, php_version="8.3")
+    _p9_patch(_web349, "uses_prepend", lambda _site: False)
+    try:
+        return _web349.php_ini(site).splitlines()
+    finally:
+        _p9_restore_all()
+
+
+_forced349 = ["%s = %s" % kv for kv in _web349.PHP_FORCED]
+_lines349 = _ini349("max_file_uploads = 5\n")
+_at349 = _lines349.index("max_file_uploads = 5")
+eq("php.ini: the panel's hardening stands before the site's Advanced lines and after them, so a line PHP cannot read "
+   "removes none of it", ([ln for ln in _lines349[:_at349] if ln in _forced349], _lines349[-len(_forced349):]),
+   (_forced349, _forced349))

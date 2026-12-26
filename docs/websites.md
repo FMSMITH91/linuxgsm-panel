@@ -614,9 +614,10 @@ PHP sites and the PHP apps have a **PHP** tab:
   Off, MyBB says only "There was a problem communicating with the MyBB server", whatever Full internet access says).
   A note says so while it is on, and on a MyBB site while it is off; `allow_url_include` stays Off whatever you
   choose.
-- **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
-  extension, prepending or appending a file, and the settings the panel manages are refused.
-- Always added after your settings, and cannot be removed: `expose_php = Off`,
+- **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. A value in
+  quotes must close them on its own line. Loading an extension, prepending or appending a file, and the
+  settings the panel manages are refused.
+- Always added before and after your settings, and cannot be removed: `expose_php = Off`,
   `allow_url_include = Off`, and `openssl.cafile` and `curl.cainfo` naming the image's trusted certificate
   authorities (`/etc/ssl/certs/ca-certificates.crt`). PHP then checks the certificate of every server a site's
   code connects to; an app that asks PHP for that list and finds none (MyBB does) turned the check off and accepted
