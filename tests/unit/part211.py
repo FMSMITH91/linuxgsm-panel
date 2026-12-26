@@ -367,6 +367,9 @@ try:
     _lst211 = _p9_json(_M211.get(_api211))
     _R211["moved"] = (_lst211.get("moved_to"), [d.get("moved") for d in _lst211.get("databases", [])])
     _CALLS211.clear()
+    with _dbr211.database_claim(_dbid211, "restore"):
+        _r211 = _M211.post("%s/%d/move" % (_api211, _dbid211))
+    _R211["move_busy"] = (_r211.status_code, _p9_json(_r211).get("message"), [c for c in _CALLS211 if c[0] == "rehost"])
     _r211 = _M211.post("%s/%d/move" % (_api211, _dbid211))
     _R211["move"] = (_r211.status_code, [c for c in _CALLS211 if c[0] in ("rehost", "sign_in")], _rows211(_SID211))
     _R211["move_viewer"] = _p9_client(_NONE211[0]).post("%s/%d/move" % (_api211, _dbid211)).status_code
@@ -491,6 +494,8 @@ check("databases remote: Move renames the account to the new address and proves 
       and _R211["move"][1][0][2:] == (_lp211, "100.70.1.2", "100.70.1.3")
       and (_lp211, "100.70.1.3") in [(n, h) for n, _e, h in _R211["move"][2]]
       and _R211.get("move_viewer") == 403, repr((_R211.get("move"), _R211.get("move_viewer"))))
+eq("move: an account is not renamed while a restore signs in with it (409, nothing renamed)", _R211.get("move_busy"),
+   (409, _dbr211._BUSY_SAID["restore"], []))
 check("databases remote: a managed host's server that listens on loopback only is refused with what to change, "
       "and nothing is changed", _R211.get("managed_loopback", (0, ""))[0] == 409
       and "bind-address" in _R211["managed_loopback"][1] and "won't change" in _R211["managed_loopback"][1],
