@@ -178,11 +178,11 @@ function dbmEditorField(c, cell, isNew) {
     if (st.pw) return Promise.resolve(st.pw);
     // Another database opened before the answer (or during the password check): this one's password is
     // neither shown nor copied under its name.
-    var still = window.stillOn(function () { return st.db; }), url = api('/reveal');
+    var still = window.stillOn(function () { return st.db; });
     return new Promise(function (resolve, reject) {
       stepUp(function () {
         if (!still()) return;
-        postJson(url, {}).then(function (res) {
+        postJson(api('/reveal'), {}).then(function (res) {
           if (!still()) return new Promise(function () { /* nobody is waiting for it any more */ });
           if (!res.ok || !res.d.password) throw new Error(res.d.message || T('Failed'));
           return res.d.password;

@@ -487,6 +487,8 @@ def _s5_tunnel(st):
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _seams346():
     _p9_patch(_core346, "shell_as_game_user", _run346)
+    # The kernel's hold off (part349 has the two together): what is asked here is the folder check itself.
+    _p9_patch(_files346, "_held", lambda _user, sh: sh)
     _p9_patch(_wfr346, "game_account_write_refusal", lambda *a, **k: None)
     _p9_patch(_sf346, "game_account_write_refusal", lambda *a, **k: None)
 

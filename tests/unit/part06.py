@@ -3321,8 +3321,12 @@ def _f2b_lines_outside_loop(text):
 
     Comment lines aside; the reload is no path. A whole-file "is the kept file named anywhere"
     test let `rm -f /etc/fail2ban/jail.d/zz-panel-*.local` (or `rm -rf /etc/fail2ban/jail.d`)
-    outside the loop delete the kept SSH-port jail with the check green.
+    outside the loop delete the kept SSH-port jail with the check green. _web_parts() only prints what is
+    left behind, so it is read as no removal while it has no command that could be one.
     """
+    listing = re.search(r"^_web_parts\(\) \{.*?^\}$", text, re.S | re.M)
+    if listing and not re.search(r"\b(rm|unlink|mv|find|truncate)\b", listing.group(0)):
+        text = text.replace(listing.group(0), "", 1)
     at = text.find("for _f2b_f in ")
     loop = text[at:text.find("; do", at) + 4] if at >= 0 else ""
     return [ln.strip() for ln in text.replace(loop, "", 1).splitlines()
@@ -4853,6 +4857,9 @@ try:
           _f2b_lines_outside_loop("for _f2b_f in /a \\\n  /b; do\n  rm -f /etc/fail2ban/jail.d/zz-panel-*.local\n"
                                   "  # rm /etc/fail2ban/jail.local\ndone\n")
           == ["rm -f /etc/fail2ban/jail.d/zz-panel-*.local"], "")
+    check("uninstall.sh: (control) the list of what is left behind is no removal, and is one once it removes",
+          [_f2b_lines_outside_loop("_web_parts() {\n  %s /etc/fail2ban/jail.d/lgsm-web.conf\n}\n" % c)
+           for c in ("echo", "rm -f")] == [[], ["rm -f /etc/fail2ban/jail.d/lgsm-web.conf"]], "")
     check("uninstall.sh: (control) the loop reader takes a glob as a word, and leaves out a path named only in a "
           "comment inside the list",
           _f2b_loop_words("    for _f2b_f in /etc/fail2ban/jail.d/zz-panel-*.local \\\n"

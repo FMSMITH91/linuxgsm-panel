@@ -36,6 +36,11 @@ class _Vfs:
         parts = path.strip("/").split("/", 1)
         return parts[0], parts[1] if len(parts) > 1 else ""
 
+    @staticmethod
+    def room(_path):
+        """No disk limit to keep to."""
+        return None
+
     def resolve(self, path, write=False, follow=True):
         """(target, backend, real, rel) for `path`."""
         del write, follow

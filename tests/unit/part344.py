@@ -356,7 +356,7 @@ def _s344_prune_daily():
     with _p9.app_context():
         hosts = [r.id for r in _sh344.RemoteServer.query.all()]
     try:
-        _p9_patch(_sh344._sm, "run_privileged", run_privileged)
+        _p9_patch(_core344, "run_privileged", run_privileged)
         _p9_patch(_sh344, "lg265_refresh_commands", gone.append)
         _sh344.lg265_refresh_pass(_p9, lambda row: True)
     finally:
@@ -507,7 +507,7 @@ def _site_db344(answers):
         _db344.session.add_all([site, hd])
         _db344.session.commit()
         sid, asked = site.id, []
-        site.account, site.port = "ws%d" % sid, 21344
+        site.account, site.port = "ws%d" % sid, 20344
         _db344.session.commit()
 
         def run_privileged(server, verb, args=(), **_k):

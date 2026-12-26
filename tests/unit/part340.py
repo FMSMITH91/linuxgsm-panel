@@ -151,7 +151,7 @@ def _s1_tls(host, su):
        "own lines, so an app that asks PHP for its bundle verifies certificates (MyBB accepted any certificate); "
        "the hardening lines before them stay (control)",
        (code, _last340(ini, "openssl.cafile"), _last340(ini, "curl.cainfo"),
-        all(lines.index(k) > after for k in ("openssl.cafile = " + _CA340, "curl.cainfo = " + _CA340) if k in lines),
+        all(len(lines) - 1 - lines[::-1].index(k) > after for k in ("openssl.cafile = " + _CA340, "curl.cainfo = " + _CA340) if k in lines),
         _last340(ini, "allow_url_include"), _last340(ini, "expose_php")),
        (200, _CA340, _CA340, True, "Off", "Off"))
     refused = [_php_save340(su, site, {"custom": text})[0] for text in ("openssl.cafile =", "curl.cainfo = /tmp/x.pem")]

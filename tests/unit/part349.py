@@ -493,13 +493,13 @@ check("resolver: ...and every pin still moves (at least five PHP digests, every 
 _TMP349 = _tf349.mkdtemp(prefix="p349-")
 _USER349 = "ws349"
 _UNIT349 = "the account's own unit"
-# Between the host-side check of where a path resolves and its use, the check's own realpath and pwd hand the folder
+# Between the host-side check of where a path resolves and its use, the check's own realpath and cd hand the folder
 # to the swapper once: site349 becomes a link to a folder of the account the website cannot reach itself.
 _RACE349 = {
     "BASH_FUNC__swap349%%": '() { case "$1" in *site349*) if mkdir "$P349/asked" 2>/dev/null; then : > "$P349/go"; '
                             'for i in $(seq 250); do [ -e "$P349/go" ] || break; sleep 0.02; done; fi ;; esac; }',
     "BASH_FUNC_realpath%%": '() { command realpath "$@"; local r=$?; _swap349 "$*"; return $r; }',
-    "BASH_FUNC_pwd%%": '() { builtin pwd "$@"; local r=$?; _swap349 "$PWD"; return $r; }',
+    "BASH_FUNC_cd%%": '() { _swap349 "$*"; builtin cd "$@"; }',
 }
 _SWAPPER349 = ('for i in $(seq 1500); do [ -e "$P349/go" ] && break; sleep 0.02; done; '
                'mv -T -- "$P349/site349" "$P349/site349-was" && ln -s -- "$O349" "$P349/site349"; rm -f -- "$P349/go"')
@@ -570,11 +570,24 @@ def _op349(name, race):
 
 
 def _files349():
-    """{operation: result} undisturbed, with the folder swapped, and swapped with no hold (the race is a real one)."""
+    """{operation: result} undisturbed, with the folder swapped, and swapped with no hold (the folder check alone)."""
     out = [{name: _op349(name, race) for name in _OPS349} for race in (False, True)]
     _p9_patch(_fi349, "_held", lambda _user, sh: sh)
     out.append({name: _op349(name, True) for name in _OPS349})
     return out
+
+
+def _through349(held):
+    """Whether a shell that checks nothing writes through a link out of the website's folder."""
+    root = _tf349.mkdtemp(prefix="link-", dir=_TMP349)
+    docroot, outside = root + "/site/html", root + "/panel-websites"
+    _os349.makedirs(docroot)
+    _os349.makedirs(outside)
+    _os349.symlink(outside, docroot + "/site349")
+    sh = 'printf mine > "%s/plain"; printf mine > "%s/site349/planted"' % (docroot, docroot)
+    _sp349.run(["bash", "-c", _hold349.held_sh(docroot, sh) if held else sh], capture_output=True,  # nosec B603 B607
+               timeout=30, check=False)
+    return _os349.path.exists(docroot + "/plain"), _os349.path.exists(outside + "/planted")
 
 
 def _not_held349():
@@ -610,8 +623,11 @@ try:
        "gives the website's file", {k: v[0] for k, v in _plain349.items()}, {k: k != "read" for k in _OPS349})
     eq("website files: a folder the site's code swaps for a link between the check and the use leads nowhere (no "
        "operation reaches the account's own folder)", _raced349, {k: (False, True) for k in _OPS349})
-    eq("website files: ...and without the kernel's hold that swap does reach it (the test's race is a real one)",
-       sorted(k for k, v in _unheld349.items() if v[0] is True), sorted(_OPS349))
+    eq("website files: ...and the check of the folder a command has entered refuses that swap without the kernel's hold",
+       _unheld349, {k: (False, True) for k in _OPS349})
+    eq("website files: the kernel's hold alone keeps a command that checks nothing from writing through a link, and lets "
+       "it write in the folder; without it the write lands outside (control)",
+       [_through349(True), _through349(False)], [(True, False), (True, True)])
     eq("website files: a host whose kernel cannot hold the folder is refused, not used without it",
        _not_held349(), ("refused", 1))
     _p9_restore_all()

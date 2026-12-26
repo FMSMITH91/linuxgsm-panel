@@ -309,7 +309,7 @@ a game server's MariaDB/MySQL databases, the panel's own Let's Encrypt certifica
 owner's root cron page, readying a game account for add-on containers, websites' accounts and their
 web proxy, the websites' blocked visitors (fail2ban's ban, its growing ban's new end, unban and flush, run by its
 action as root, and the panel's list and its two Unblocks: the operator's, and a tenant's that lifts only the ban
-it checked), and more — 156 verbs.
+it checked), and more — 157 verbs.
 The narrowing is in the argument types:
 
 - The systemd verbs take a unit from an **exhaustive list** (`ssh`, `sshd`, `fail2ban`,

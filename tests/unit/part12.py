@@ -3998,7 +3998,7 @@ _pb_rb = _pb_between('    ${TREE_SUDO:-} find "${PANEL_DIR}" -mindepth 1 -maxdep
                      "\n    install_deps || true")
 check("install.sh: the snapshot, snapshot_ok and both rollbacks go through TREE_SUDO",
       "TREE_SUDO=\"sudo -u ${_tree_owner} env -C /\"" in _pb_tree
-      and _pb_snap.count("${TREE_SUDO:-}") == 4 and _pb_rb.count("${TREE_SUDO:-}") == 4
+      and _pb_snap.count("${TREE_SUDO:-}") == 4 and _pb_rb.count("${TREE_SUDO:-}") == 6
       and _pb_inst.count('> "${BACKUP}/') == 0, _pb_snap + _pb_rb)
 # _pb_tree (TREE_SUDO="" to the [1/6] banner) now ends by calling snapshot_service_unit, which #378
 # added; without it here the block died "command not found" under set -e. As root, three checks

@@ -157,6 +157,7 @@ def _stub_subprocess(fake_shell):
     "Generate debug report" ran `systemctl show` and `<sudo> --version` for real.
     """
     import db_maintenance
+    from panel.core import pattern_match
     from panel.ops import backup
     from panel.ops import system_ops as so
     from panel.ops import tailscale_integration as ts
@@ -167,7 +168,8 @@ def _stub_subprocess(fake_shell):
     from panel.services import sftp_backend, sftp_broker
     deny = _Deny(fake_shell)
     for mod in (so, ts, term, backup, db_maintenance, dr_systemd, dr_install, dr_network,
-                _core, cron, files, firewall, game, gmod, hosts, portscan, sftp_backend, sftp_broker):
+                _core, cron, files, firewall, game, gmod, hosts, portscan, sftp_backend, sftp_broker,
+                pattern_match):
         if getattr(mod, "subprocess", None) is not None:
             mod.subprocess = deny
     if getattr(_core, "_real_subprocess", None) is not None:
