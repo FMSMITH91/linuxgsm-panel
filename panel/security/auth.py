@@ -2387,10 +2387,10 @@ def _my_group_reach(user):
     mine_servers = {gs.id for gs in get_user_servers(user)}
     # ...and the custom commands, the fourth thing membership hands over (see custom_command_ids).
     mine_commands = custom_command_ids(user)
-    # ...and the websites, paired with the permission held on each (websites_access.held_pairs): a group
+    # ...and the websites, paired with the permission held on each (websites_access.held_grants): a group
     # is reached per (permission, site), the way site_for decides.
-    from panel.services.websites_access import held_pairs
-    return mine, mine_remotes, mine_commands, mine_servers, held_pairs(user)
+    from panel.services.websites_access import held_grants
+    return mine, mine_remotes, mine_commands, mine_servers, held_grants(user)
 
 
 def _group_within_reach(g, reach):
@@ -2409,9 +2409,9 @@ def _row_ids(rows):
 
 
 def _group_site_pairs(g):
-    """The (website permission, site id) pairs group `g` grants."""
-    from panel.services.websites_access import group_pairs
-    return group_pairs(g)
+    """The (website permission, site id) pairs, and whole-host website grants, group `g` gives."""
+    from panel.services.websites_access import group_grants
+    return group_grants(g)
 
 
 def _pairs_within(pairs, held):
@@ -2485,8 +2485,8 @@ def _reach_within_actors(actor, target, mine):
         return False
     # ...and the websites: a peer who can run a customer's site is someone to become, whatever
     # permissions the two share.
-    from panel.services.websites_access import held_pairs
-    if not _pairs_within(held_pairs(target) or set(), mine("sites", lambda: held_pairs(actor))):
+    from panel.services.websites_access import held_grants
+    if not _pairs_within(held_grants(target) or set(), mine("sites", lambda: held_grants(actor))):
         return False
     return ({g.id for g in get_user_servers(target)}
             <= mine("servers", lambda: {g.id for g in get_user_servers(actor)}))

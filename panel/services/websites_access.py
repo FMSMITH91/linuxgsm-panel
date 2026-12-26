@@ -9,8 +9,8 @@ public ports only a superadmin opens (auth.get_host_remote's rule). A superadmin
 
 A customer is a user in a customer group (Group.is_customer): nobody below a superadmin can give such
 a group a permission outside auth.CUSTOMER_PERMS, a host or a game server (auth._grantable_perms,
-routes/groups._apply_group_reach), nor join a group whose sites they cannot reach themselves
-(auth._group_within_reach reads held_pairs), so a customer reaches their own sites and nothing else.
+routes/groups._wanted_group_reach), nor join a group whose sites they cannot reach themselves
+(auth._group_within_reach reads held_grants), so a customer reaches their own sites and nothing else.
 
 site_for is the one access check every /websites route makes. No access and no such site both answer
 404, so a customer cannot learn which ids exist (OWASP Insecure Direct Object Reference Prevention
@@ -34,6 +34,8 @@ from panel.security.auth import (CREATE_WEBSITES, CUSTOMER_PERMS, EDIT_WEBSITE_F
 # The permissions site_for and visible_sites answer for. CREATE_WEBSITES is not one: it is about
 # adding a site, not reaching one (can_create).
 SITE_PERMS = frozenset((VIEW_WEBSITES, EDIT_WEBSITE_FILES, MANAGE_WEBSITE, MANAGE_WEBSITES))
+# grants_of's mark for MANAGE_WEBSITES on a whole host.
+HOST_GRANT = "host:" + MANAGE_WEBSITES
 # Quotas: domains per site, and domain additions per site per hour (certificate authorities limit
 # issuance per registered domain; Let's Encrypt's own limits are well above these).
 MAX_DOMAINS_PER_SITE = 5
@@ -156,10 +158,34 @@ def held_pairs(user):
     return out
 
 
-def group_pairs(group):
-    """The (permission, site id) pairs `group` grants through group_websites."""
-    perms = set(group.get_permissions()) & SITE_PERMS
-    return {(p, w.id) for p in perms for w in group.websites or []}
+def grants_of(perms, websites, hosts, customer):
+    """What a group holding `perms`, `websites` and `hosts` (rows) gives its members on websites.
+
+    (permission, site id) for each site in the group, and (HOST_GRANT, host id) for each host on which it
+    gives MANAGE_WEBSITES: every site there, those added later included, and adding one. Never the panel's
+    own host, where such a grant gives nothing (_off_panel_host), and never for a customer group (_scopes).
+    """
+    out = {(p, w.id) for p in set(perms) & SITE_PERMS for w in websites or []}
+    if MANAGE_WEBSITES in perms and not customer:
+        out.update((HOST_GRANT, r.id) for r in hosts or [] if not (r.is_local or r.auth_method == "local"))
+    return out
+
+
+def group_grants(group):
+    """What `group` gives its members on websites (grants_of)."""
+    return grants_of(group.get_permissions(), group.websites, group.servers, group.is_customer)
+
+
+def held_grants(user):
+    """What `user` holds on websites, in grants_of's terms; None for a superadmin (everything).
+
+    The one answer to "does this user hold that permission on THIS site": editing or adding a group, joining
+    or handing one out, adding a customer and redeeming an invite all compare against it. Two separate sets,
+    the permissions and the sites, answer a different question: a permission held for one site and access to
+    another would pass as that permission on both (OWASP Authorization Cheat Sheet, "Enforce Least Privileges").
+    """
+    pairs = held_pairs(user)
+    return None if pairs is None else pairs | {(HOST_GRANT, h) for h in admin_website_hosts(user)}
 
 
 def reachable_site_ids(user):

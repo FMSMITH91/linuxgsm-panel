@@ -8,9 +8,7 @@ from panel.core import (i18n)
 from panel.core.config import (encrypt_secret, load_config, update_config)
 from panel.core.clock import utcnow
 from panel.db.models import (Group, Invite, User, db)
-from panel.security.auth import (MANAGE_USERS, accessible_remote_ids, can_administer_user,
-                                 custom_command_ids,
-                                 get_user_permissions, get_user_servers,
+from panel.security.auth import (MANAGE_USERS, _group_within_reach, _my_group_reach, can_administer_user,
                                  grantable_groups, hash_password, log_action,
     permission_required, superadmin_required)
 from panel.services import (notifications)
@@ -938,24 +936,13 @@ def _invited_groups(inv):
 
 
 def _beyond_creator_reach(_creator, _groups):
-    """Whether any of an invite's groups grants more than its (non-superadmin) creator still may."""
+    """Whether any of an invite's groups grants more than its (non-superadmin) creator still may.
+
+    grantable_groups' own rule, asked about the creator, not a copy of it: the copy here had the permissions,
+    hosts, commands and servers but not the websites, so an invite into a customer's group still gave the
+    site away after its creator had lost it.
+    """
     if _creator is None or _creator.is_superadmin:
         return False
-    _mine = set(get_user_permissions(_creator))
-    _mine_remotes = set(accessible_remote_ids(_creator))
-    _mine_servers = {gs.id for gs in get_user_servers(_creator)}
-    _mine_commands = custom_command_ids(_creator)   # the fourth axis, as grantable_groups
-    reach = (_mine, _mine_remotes, _mine_commands, _mine_servers)
-    return any(_beyond_creator(g, reach) for g in _groups)
-
-
-def _beyond_creator(g, reach):
-    """Whether group `g` holds a permission, host, command or server outside `reach`."""
-    _mine, _mine_remotes, _mine_commands, _mine_servers = reach
-    if not set(g.get_permissions()) <= _mine:
-        return True
-    if not {r.id for r in (g.servers or [])} <= _mine_remotes:
-        return True
-    if not {c.id for c in (g.custom_commands or [])} <= _mine_commands:
-        return True
-    return not {s.id for s in (g.game_servers or [])} <= _mine_servers
+    reach = _my_group_reach(_creator)
+    return any(not _group_within_reach(g, reach) for g in _groups)
