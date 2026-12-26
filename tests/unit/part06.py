@@ -6866,8 +6866,10 @@ _rh_js = open(os.path.join(_root, "panel", "static", "js", "manage_remotes.js"),
 # find(), not index(): a renamed function or heading must fail the checks below by name.
 _rh_fn = _rh_js[_rh_js.find("function removeRemote(btn){"):] if "function removeRemote(btn){" in _rh_js else ""
 _rh_fn = _rh_fn[:_rh_fn.find("\n}\n")]
-_rh_note = ("Nothing on the host itself is changed: its game servers and their add-ons (B3, IW4MAdmin) keep "
-            "running, and the gamedig tool and weekly cron the panel installed there stay. Remove add-ons on the "
+_rh_note = ("Nothing on the host itself is changed: its game servers, their add-ons (B3, IW4MAdmin) and its websites "
+            "keep running, and the gamedig tool and weekly cron the panel installed there stay. Its websites stay "
+            "online but get no more updates or bans from the panel, which also forgets their database passwords: "
+            "delete them on the Websites page first if they should stop. Remove add-ons on the "
             "Add-ons tab of each server first if they should stop. The “Removing a host” section of the install "
             "guide (docs/install.md) says how to remove the rest.")
 _rh_readme = open(os.path.join(_root, "docs", "install.md"), encoding="utf-8").read()

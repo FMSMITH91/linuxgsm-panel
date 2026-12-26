@@ -450,6 +450,8 @@ fetches nothing while the tree is in place, so that part is root-owned, hash-loc
 **Tailscale, if the panel set it up there, is not inert:** the host stays in your tailnet until you
 log it out. Nor are add-ons (B3, IW4MAdmin): each keeps starting at boot as its game account, holding
 the game's RCON password and its database login, so remove them on the server's Add-ons tab first.
+**Nor are websites:** each site stays online behind the host's web proxy, with ports 80 and 443 open, and no panel
+updates it or manages its bans any more, so delete the sites on the Websites page first if they should stop.
 The fail2ban whitelist file and the auto-block firewall rules stay too.
 The install guide's [Removing a host](../docs/install.md#removing-a-host) lists each with the commands that remove it.
 

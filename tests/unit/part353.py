@@ -442,6 +442,18 @@ def _s353_nightly():
        (False, True))
 
 
+def _s353_delete_host():
+    said = _re353.findall(r"'(Nothing on the host itself is changed[^'\n]*)'",
+                          _doc353("panel", "static", "js", "manage_remotes.js"))
+    missing = [lang for lang in ("es", "fr") if not said or said[0] not in
+               _json353.loads(_doc353("panel", "translations", lang, "actions.json"))]
+    eq("Delete remote (the dialog): it says before the click that the host's websites stay online with no more updates "
+       "from the panel, in every language, and so do the two lists of what stays (install.md, SECURITY.md)",
+       (len(said), "websites stay online" in "".join(said), missing,
+        "**websites stay online.**" in _doc353("docs", "install.md"),
+        "**Nor are websites:**" in _doc353(".github", "SECURITY.md")), (1, True, [], True, True))
+
+
 _s353_schedules()
 if _sh353.which("git") and _sh353.which("ssh-keygen"):
     os.makedirs(_p293._TMP293, exist_ok=True)      # part293 removed its scratch folder when it ended
@@ -454,5 +466,5 @@ else:
 _s353_sources()
 _s353_review_lines()
 _run_app353()
-for _step353 in (_s353_app_updates, _s353_nightly,):
+for _step353 in (_s353_app_updates, _s353_nightly, _s353_delete_host,):
     _step353()
