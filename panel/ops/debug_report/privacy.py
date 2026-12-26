@@ -110,6 +110,7 @@ _HOST_WORDS = frozenset(word for host in _OPEN_HOSTS for word in host.split(".")
     "alert", "alerts", "assets", "cache", "files", "forum", "images", "media", "portal", "proxy", "secure", "static",
     "stats", "store", "support", "video"))
 _DOMAIN_RX = r"(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,63})(?!\.?[\w-])"
+_UNDER_DOMAIN_RE = re.compile(r"(?<![\w.-])(?:[A-Za-z0-9_-]{1,63}\.){1,8}(?=\[(?:other-)?domain-\d+\])")
 _URL_HOST_RE = re.compile(r"(?<=://)" + _DOMAIN_RX)
 _BARE_DOMAIN_RE = re.compile(r"(?<![\w./@<>\]-])" + _DOMAIN_RX)
 # A line about a website or the web proxy, past its logger's own dotted name: any domain there is a site's.
@@ -1000,9 +1001,12 @@ def _r18b_name_led(a, b, spans, text):
 
 
 def _names_pass(text, st, only=None):
-    """_known_names; when it fails, the failure is recorded and the generic rules still run."""
+    """_known_names; when it fails, the failure is recorded and the generic rules still run.
+
+    What stands before a domain's token is a subdomain of it ('old-shop.' of old-shop.[domain-3]) and goes too.
+    """
     try:
-        return _known_names(text, st, only)
+        return _UNDER_DOMAIN_RE.sub("", _known_names(text, st, only))
     except Exception as exc:  # noqa: BLE001 - the generic rules still run
         st.source_errors.append(("name matching", type(exc).__name__))
         return text

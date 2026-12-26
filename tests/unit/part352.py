@@ -384,14 +384,15 @@ def _daily352():
 # ── 4. what the debug report says ────────────────────────────────────────────────────────────────
 # One planted value per kind, each where the panel's log can print it.
 _PLANTED352 = ("zephyrclinic", "quillbakery", "Orla Fennimore", "918273645", "564738291", "ws920999", "ws4242",
-               "brambleshop.example.net", "registry.hollowpine.example", "gone-site.example.org")
+               "brambleshop", "hollowpine", "gone-site", "old-shelf")
 _LINES352 = (
     "WARNING panel.ssh: web proxy apply refused: valid=no | detail=ambiguous site definition: https://www.zephyrclinic.example.org",
-    "WARNING panel.ssh: web proxy apply refused: valid=no | detail=duplicate address gone-site.example.org in Caddyfile:12",
-    "WARNING panel.ssh: website 7: the app's build failed: > zephyrclinic@1.0.0 build | GET https://registry.hollowpine.example/x - 404",
+    "WARNING panel.ssh: web proxy apply refused: valid=no | detail=duplicate address gone-site.invalid in Caddyfile:12",
+    "WARNING panel.ssh: website 7: the app's build failed: > zephyrclinic@1.0.0 build | GET https://registry.hollowpine.test/x - 404",
     "WARNING panel.ssh: page cache purge refused: brambleshop.example.net",
     "ERROR panel.web: site Quillbakery of ws920999 could not start; ws4242 is still stopped",
     "WARNING panel.web: could not tell Orla Fennimore",
+    "WARNING panel.web: old-shelf.zephyrclinic.example.org answered from another address",
     "INFO panel.bots.telegram: telegram: ignoring a command from unauthorised chat 918273645",
     "INFO panel.bots.telegram: telegram: refused a command from user 564738291, who is not on the allowed list",
 )
