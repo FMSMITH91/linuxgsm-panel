@@ -6923,15 +6923,28 @@ def _run_installer_to(log, panel_dir, env):
     PANEL_DIR -- the one test that kept the two apart -- and root tar-copied that tree into
     PANEL_DIR, extracting through whatever directory links waited there. install.sh now also
     ignores its working directory whenever PANEL_SELF_UPDATE is set; `panel_dir` stays a
-    parameter only because it is what the callers already hold."""
+    parameter only because it is what the callers already hold.
+
+    At the 30-minute limit it is asked to stop (SIGTERM, to its whole process group) and given five
+    more minutes. The installer catches that while the panel is stopped, puts the version that ran
+    before back and starts the service, and finishes a rollback it has begun. It was killed outright,
+    which ran neither: a download stuck past the limit left the panel down with half its files."""
     try:
-        rc = subprocess.run([resolve("bash_installer"), INSTALLER_PATH],  # nosec B603 - fixed path
-                            cwd="/", env=env, stdout=log, stderr=subprocess.STDOUT,
-                            check=False, timeout=1800).returncode
-    except subprocess.TimeoutExpired:
-        return "124 (the installer was stopped after 30 minutes)"
+        proc = subprocess.Popen([resolve("bash_installer"), INSTALLER_PATH],  # nosec B603 - fixed path
+                                cwd="/", env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     except Exception as exc:
         return "127 (the installer could not be run: %s)" % type(exc).__name__
+    try:
+        rc = proc.wait(timeout=1800)
+    except subprocess.TimeoutExpired:
+        for signum, wait in ((signal.SIGTERM, 300), (signal.SIGKILL, 30)):
+            try:
+                os.killpg(proc.pid, signum)     # its own session, so its group is the installer's alone
+                proc.wait(timeout=wait)
+                break
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+        return "124 (the installer was stopped after 30 minutes)"
     # A negative status is the signal that ended it, which the shell reports as 128 + N.
     return str(rc if rc >= 0 else 128 - rc)
 

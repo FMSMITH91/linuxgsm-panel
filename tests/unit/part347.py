@@ -7,6 +7,7 @@
 2. install.sh's rollback after a failed health check: the service stops before anything is removed, a -wal or -shm
    that is not the snapshot's goes, a failing chown or a stop half-way does not leave the panel down.
 3. uninstall.sh on a machine that hosts websites: it says they stop working before it asks, and names what it leaves.
+4. The helper's 30-minute limit on the installer: it is asked to stop and gets to finish its own recovery.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -18,8 +19,11 @@ import pwd as _pwd347
 import shutil as _shutil347
 import subprocess as _sp347  # nosec B404 - bash over the repo's own scripts, in a throwaway folder
 import tempfile as _tf347
+import time as _time347
+from types import SimpleNamespace as _NS347
 
 from unit.part01 import _root, check
+from unit.part05 import _helper as _helper347
 
 _TMP347 = _tf347.mkdtemp(prefix="p347-")
 _atexit347.register(_shutil347.rmtree, _TMP347, True)
@@ -400,3 +404,50 @@ _MISSING347 = [p for p in _WEB_PATHS347 + _WEB_UNITS347
                for doc in (_fn347(_UNI347, "_web_parts"), _read347("docs", "install.md")) if p not in doc]
 check("uninstall.sh and docs/install.md name every folder, file and unit the helper makes for the websites",
       len(_WEB_PATHS347) == 8 and len(_WEB_UNITS347) == 4 and not _MISSING347, repr((_WEB_PATHS347, _MISSING347)))
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 4. panel-helper: the installer at the 30-minute limit
+# ════════════════════════════════════════════════════════════════════════════════════════════
+class _SlowInstaller347(_sp347.Popen):
+    """The helper's own child, whose 30 minutes are up as soon as it has started; the grace is real but short."""
+
+    waited = []
+
+    def wait(self, timeout=None):
+        type(self).waited.append(timeout)
+        if timeout != 1800:
+            return super().wait(timeout and min(timeout, 20))
+        for _ in range(400):                    # until the script has set its traps
+            if os.path.exists(os.path.join(self.args[1] + ".ready")):
+                break
+            _time347.sleep(0.05)
+        raise _sp347.TimeoutExpired(self.args, timeout)
+
+
+def _limit347(tag, body, slow=True):
+    """_run_installer_to over a stand-in installer; (its answer, what the installer wrote down)."""
+    path = os.path.join(_dir347(tag), "install.sh")
+    _put347(path, body, 0o700)
+    saved = _helper347.subprocess, _helper347.resolve, _helper347.INSTALLER_PATH
+    _SlowInstaller347.waited = []
+    try:
+        _helper347.subprocess = _NS347(Popen=_SlowInstaller347 if slow else _sp347.Popen, STDOUT=_sp347.STDOUT,
+                                       TimeoutExpired=_sp347.TimeoutExpired, DEVNULL=_sp347.DEVNULL)
+        _helper347.resolve, _helper347.INSTALLER_PATH = (lambda prog: "/bin/bash"), path
+        with open(path + ".out", "w", encoding="utf-8") as log:
+            got = _helper347._run_installer_to(log, "/", dict(os.environ))
+    finally:
+        _helper347.subprocess, _helper347.resolve, _helper347.INSTALLER_PATH = saved
+    return got, _text347(path + ".log")
+
+
+_l347 = _limit347("l-term", 'trap \'kill "$kid" 2>/dev/null; sleep 0.3; echo recovered >> "$0.log"; exit 143\' TERM\n'
+                  'sleep 60 & kid=$!\n: > "$0.ready"\nwait\n')
+check("helper self-update: an installer past its 30 minutes is asked to stop and gets to finish its own recovery",
+      _l347 == ("124 (the installer was stopped after 30 minutes)", "recovered"), repr(_l347))
+check("helper self-update: ...with minutes to do it in, before it is killed",
+      len(_SlowInstaller347.waited) == 2 and _SlowInstaller347.waited[1] >= 120, repr(_SlowInstaller347.waited))
+_l347 = _limit347("l-ok", 'echo ran >> "$0.log"; exit 3\n', slow=False)
+check("helper self-update: ...while one that ends in time is reported by its own exit status (control)",
+      _l347 == ("3", "ran"), repr(_l347))

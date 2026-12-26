@@ -3750,7 +3750,7 @@ else:
 _pb_seen = []
 _pb_sub_saved = _pbh.subprocess
 try:
-    _pbh.subprocess = NS(run=lambda argv, **k: (_pb_seen.append(k), NS(returncode=0))[1],
+    _pbh.subprocess = NS(Popen=lambda argv, **k: (_pb_seen.append(k), NS(wait=lambda timeout=None: 0))[1],
                          STDOUT=_pb_sp.STDOUT, TimeoutExpired=_pb_sp.TimeoutExpired)
     _pbh._run_installer_to(None, "/home/lgsmpanel/linuxgsm-panel", {})
 finally:

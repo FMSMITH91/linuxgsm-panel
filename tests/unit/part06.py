@@ -14085,7 +14085,7 @@ import types as _rit_types                                                      
 def _rit_outcome(run=None, resolve=None):
     _saved = (_helper.subprocess, _helper.resolve)
     _helper.subprocess = _rit_types.SimpleNamespace(
-        run=run, TimeoutExpired=_rit_sp.TimeoutExpired, STDOUT=_rit_sp.STDOUT)
+        Popen=run, TimeoutExpired=_rit_sp.TimeoutExpired, STDOUT=_rit_sp.STDOUT)
     _helper.resolve = resolve or (lambda prog: "/bin/bash")
     try:
         _line = "=== installer exit %s ===" % _helper._run_installer_to(None, "/", {})
@@ -14096,8 +14096,17 @@ def _rit_outcome(run=None, resolve=None):
     return dict(SO._update_log_outcome(["=== panel self-update ===", _line]), line=_line)
 
 
+class _RitSlow(_rit_sp.Popen):
+    """A real process that is still running when the helper's 30 minutes are up."""
+
+    def wait(self, timeout=None):
+        if timeout == 1800:
+            raise _rit_sp.TimeoutExpired(self.args, timeout)
+        return super().wait(timeout)
+
+
 def _rit_timeout(*a, **k):
-    raise _rit_sp.TimeoutExpired(["bash"], 1800)
+    return _RitSlow(["sleep", "60"], start_new_session=True)  # nosec B603 B607 - fixed argv
 
 
 def _rit_nobash(prog):
