@@ -203,10 +203,14 @@ function toggleEditCreds(select, id) {
 function checkTailscale(remoteId, name) {
   var html = '<div class="text-center py-4"><i class="bi bi-arrow-repeat"></i> ' + tfHtml('Checking Tailscale status on {name}...', {name: name}) + '</div>';
   showModal(tfHtml('Tailscale Setup: {name}', {name: name}), html);
+  // An answer is drawn only in the dialog that asked: every host's dialog has the same ids, so a slow
+  // host's form, bound to that host, would stand under another host's name.
+  var still = _mrSameDialog();
 
   fetch(MOUNT + '/api/remote/' + remoteId + '/tailscale-check')  // nosemgrep
     .then(r => r.json())
     .then(data => {
+      if (!still()) return;
       if (data.success) {
         renderTailscaleStatus(remoteId, name, data);
       } else {
@@ -214,7 +218,7 @@ function checkTailscale(remoteId, name) {
       }
     })
     .catch(function() {
-      setModalBody('<div class="text-danger">Connection failed. Is the remote reachable?</div>');
+      if (still()) setModalBody('<div class="text-danger">Connection failed. Is the remote reachable?</div>');
     });
 }
 
@@ -473,15 +477,17 @@ function _tsMigrateOffer(remoteId) {
 
 function migrateToTailscale(remoteId) {
   confirmDialog({title:'Migrate to Tailscale SSH', icon:'arrow-repeat', confirmClass:'btn-success', confirmLabel:'Migrate',
-    bodyText:'Switch this remote to use Tailscale SSH? The connection will be updated to use the Tailscale IP/DNS name.',
+    bodyText:tf('Switch {name} to use Tailscale SSH? The connection will be updated to use the Tailscale IP/DNS name.', {name: _mrHostName(remoteId)}),
     onConfirm:function(){ _mrStepUp(function(){ _migrateToTailscale(remoteId); }); }});
 }
 function _migrateToTailscale(remoteId) {
   setModalBody('<div class="text-center py-4"><i class="bi bi-arrow-repeat"></i> Migrating connection...</div>');
+  var still = _mrSameDialog();
 
   fetch(MOUNT + '/api/remote/' + remoteId + '/tailscale-migrate', {method: 'POST'})
     .then(r => r.json())
     .then(data => {
+      if (!still()) { _mrElsewhere(remoteId, data.message, data.success); return; }
       if (data.success) {
         setModalBody('<div class="text-success"><i class="bi bi-check-circle"></i> ' + escapeHtml(data.message) + '</div>'
           // Same provenance as renderTailscaleStatus: the addresses come back from the remote.
@@ -499,13 +505,14 @@ function _migrateToTailscale(remoteId) {
       }
     })
     .catch(function() {
-      setModalBody('<div class="text-danger">Migration failed</div>');
+      if (still()) setModalBody('<div class="text-danger">Migration failed</div>');
+      else _mrElsewhere(remoteId, 'Migration failed', false);
     });
 }
 
 function closePort22(remoteId) {
   confirmDialog({title:'Close public SSH', icon:'shield-lock', confirmClass:'btn-danger', confirmLabel:'Close public SSH',
-    bodyText:'Remove the public SSH rules from UFW? This disables public SSH access. Only do this if Tailscale SSH is working.',
+    bodyText:tf('Remove the public SSH rules from UFW on {name}? This disables public SSH access. Only do this if Tailscale SSH is working.', {name: _mrHostName(remoteId)}),
     // A step_up_required route: a stale sign-in confirms the password in a dialog first (step_up_form.js).
     onConfirm:function(){
       var go = function(){ _closePort22(remoteId); };
@@ -514,14 +521,17 @@ function closePort22(remoteId) {
 }
 function _closePort22(remoteId) {
   setModalBody('<div class="text-center py-4"><i class="bi bi-arrow-repeat"></i> Removing the public SSH rules...</div>');
+  var still = _mrSameDialog();
   fetch(MOUNT + '/api/remote/' + remoteId + '/close-port-22', {method: 'POST'})
     .then(r => r.json())
     .then(data => {
+      if (!still()) { _mrElsewhere(remoteId, data.message, data.success); return; }
       setModalBody('<div class="' + (data.success ? 'text-success' : 'text-danger') + '"><i class="bi bi-' + (data.success ? 'check-circle' : 'x-circle') + '"></i> ' + escapeHtml(data.message) + '</div>'
         + '<button class="btn btn-primary btn-sm mt-2"' + _da('refreshRemotesAndClose') + '><i class="bi bi-check-lg"></i> Done</button>');
     })
     .catch(function() {
-      setModalBody('<div class="text-danger"><i class="bi bi-x-circle"></i> Failed to close public SSH</div>');
+      if (still()) setModalBody('<div class="text-danger"><i class="bi bi-x-circle"></i> Failed to close public SSH</div>');
+      else _mrElsewhere(remoteId, 'Failed to close public SSH', false);
     });
 }
 
@@ -590,6 +600,8 @@ function _runBootstrapNow(remoteId) {
   var logEl = document.getElementById('bootstrap-log');
   logEl.style.display = 'block';
   logEl.textContent = '';
+  var stepEl = document.getElementById('bootstrap-step');   // this dialog's: another host's has the same id
+  var still = _mrSameDialog();
 
   fetch(MOUNT + '/api/remote/' + remoteId + '/bootstrap', {
     method: 'POST',
@@ -599,15 +611,15 @@ function _runBootstrapNow(remoteId) {
   .then(r => r.json())
   .then(data => {
     if (!data.success) {
-      document.getElementById('bootstrap-step').innerHTML = '<span class="text-danger">' + escapeHtml(data.message || 'Failed to start') + '</span>';  // nosemgrep
+      stepEl.innerHTML = '<span class="text-danger">' + escapeHtml(data.message || 'Failed to start') + '</span>';  // nosemgrep
       if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-rocket-takeoff"></i> Prepare &amp; Secure Server'; }
       return;
     }
-    pollBootstrap(remoteId, btn);
+    if (still()) pollBootstrap(remoteId, btn);
     watchBootstrap(remoteId);  // also show it on the card so it survives closing the modal
   })
   .catch(function() {
-    document.getElementById('bootstrap-step').innerHTML = '<span class="text-danger">Connection failed starting bootstrap</span>';
+    stepEl.innerHTML = '<span class="text-danger">Connection failed starting bootstrap</span>';
     if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-rocket-takeoff"></i> Prepare &amp; Secure Server'; }
   });
 }
@@ -708,6 +720,17 @@ function showModal(title, body) {
 function setModalBody(html) {
   var el = document.getElementById('ts-modal-body');
   if (el) el.innerHTML = html;  // nosemgrep
+}
+// Whether the dialog on screen is still the one this was asked in (showModal builds a new one per host).
+function _mrSameDialog() { return window.stillOn(function() { return document.getElementById('ts-modal'); }); }
+// A host's name as its card's buttons carry it, for a confirmation or a message that must say which host.
+function _mrHostName(remoteId) {
+  var b = document.querySelector('[data-remote-id="' + Number(remoteId) + '"][data-remote-name]');
+  return (b && b.getAttribute('data-remote-name')) || String(remoteId);
+}
+// How a change to a host ended once its dialog is gone: said beside the page, with the host's name.
+function _mrElsewhere(remoteId, message, ok) {
+  if (window.toast) window.toast(_mrHostName(remoteId) + ': ' + t(message || 'Failed'), ok ? 'success' : 'danger');
 }
 
 // Close the action modal and pull the fresh remote list into #remotes-list in place — replaces the

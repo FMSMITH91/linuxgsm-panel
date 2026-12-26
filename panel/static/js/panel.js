@@ -941,6 +941,11 @@ window.makeSortable = function(container, opts){
   container.addEventListener('pointerdown', onDown);
 };
 
+// An answer that comes back after the page moved on (another host's dialog, another range, another
+// database) belongs to what was there when it was asked. `read` answers what the page is on now; take
+// the guard before the request and drop, or say elsewhere, an answer it no longer holds for.
+window.stillOn = function(read){ var was = read(); return function(){ return read() === was; }; };
+
 window.copyText = function(text, label){
   function done(){ window.cursorFlash('✓ ' + (label || 'Copied'), 'success'); }
   function fallback(){ try { var ta=document.createElement('textarea'); ta.value=text; ta.className='copy-offscreen'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } catch(e){} }
