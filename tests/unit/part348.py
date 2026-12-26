@@ -15,6 +15,7 @@
    in memory, and one is unpacked at a time.
 7. A customer's site quota holds when two adds overlap, for a plain site and an app.
 8. Only a superadmin is told the customers' names.
+9. An app install whose database write fails ends failed, and the site can be deleted.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -24,6 +25,7 @@ import os
 import shutil as _sh348
 import subprocess as _sp348  # nosec B404 - bash runs the panel's own shell text over a scratch home
 import tempfile as _tmp348
+import threading as _th348
 import time as _time348
 from types import SimpleNamespace as _NS348
 
@@ -766,6 +768,44 @@ def _s8_names(host, su):
        (False, True, True))
 
 
+# ── 9. an install job the database fails ────────────────────────────────────────────────────────
+def _s9_job(host, su):
+    import sqlite3
+    from sqlalchemy import event
+    from panel.routes import websites_apps as wa
+    _p9_patch(wa, "_steps", lambda site: [])
+    _p9_patch(_sw348, "remove", lambda remote, site: (True, "gone"))
+    broken = {"left": 0}
+
+    def fail(_conn, _cursor, statement, _params, _context, _many):
+        if statement.startswith("UPDATE website SET") and broken["left"]:
+            broken["left"] -= 1
+            raise sqlite3.OperationalError("database is locked")
+    event.listen(_db348.engine, "before_cursor_execute", fail)
+    got = {}
+    try:
+        for what, times in (("once", 1), ("every write", 99)):
+            site = _site348(host, "p348-job%d" % times, state="creating", app_recipe="demo", install_steps_done="[]")
+            sid, name = site.id, site.name
+            wa._job(sid, state="running", step="account", error="", uid=su.id, gone=False)
+            broken["left"] = times
+            worker = _th348.Thread(target=wa._worker, args=(_p9, sid, su.id, {}))
+            worker.start()
+            worker.join(60)
+            broken["left"] = 0
+            _db348.session.expire_all()
+            job = wa.job_status(sid, su)
+            code = _post348(su.id, "/websites/%d/delete" % sid, {"confirm": name}).status_code
+            _db348.session.expire_all()
+            got[what] = (job["state"], bool(job["error"]), _db348.session.get(_Site348, sid) is None,
+                         code != 409)
+    finally:
+        event.remove(_db348.engine, "before_cursor_execute", fail)
+    eq("install job (websites_apps._worker, then POST /websites/<id>/delete): a database that refuses a write, once or every "
+       "time, ends the job failed with its reason, and the site is gone or can be deleted", got,
+       {"once": ("failed", True, True, True), "every write": ("failed", True, True, True)})
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -800,7 +840,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota, _s8_names):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota, _s8_names, _s9_job):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

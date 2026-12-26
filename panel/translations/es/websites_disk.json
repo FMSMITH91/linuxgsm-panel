@@ -20,5 +20,6 @@
   "This website is being changed right now. Try again when that has finished.": "Este sitio web se está modificando ahora mismo. Vuelve a intentarlo cuando termine.",
   "This website is being backed up right now. Try again when that has finished.": "Se está haciendo una copia de seguridad de este sitio web ahora mismo. Vuelve a intentarlo cuando termine.",
   "The archive expands far more than real files do. Nothing was unpacked.": "El archivo comprimido se expande mucho más que unos archivos reales. No se descomprimió nada.",
-  "Another archive is being unpacked right now. Try again in a moment.": "Se está descomprimiendo otro archivo ahora mismo. Vuelve a intentarlo en un momento."
+  "Another archive is being unpacked right now. Try again in a moment.": "Se está descomprimiendo otro archivo ahora mismo. Vuelve a intentarlo en un momento.",
+  "The install failed and the panel could not record how. Delete the website, then add it again.": "La instalación falló y el panel no pudo registrar cómo. Elimina el sitio web y vuelve a añadirlo."
 }

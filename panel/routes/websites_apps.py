@@ -39,6 +39,7 @@ DB_STEP = "create-database"
 S_DB_LEFT = ("The database {name} could not be removed ({why}), so it is still on the database server; delete the "
              "website to try again.")
 S_ALL_UNDONE = "Every step was undone."
+S_LOST = "The install failed and the panel could not record how. Delete the website, then add it again."
 # The install steps in plain words, by the recipe engine's step type (websites_catalog.STEP_TYPES), and a plain
 # site's parts (ssh_manager.websites.INSTALL_PARTS): the dialog, a failure and the audit name a step by these, never
 # by its id (create-database-0). A type a recipe uses more than once is numbered (S_STEP_PART).
@@ -203,20 +204,35 @@ def _install(site, secret_vals):
 
 
 def _worker(app, site_id, uid, secret_vals):
-    """The app install job's thread: the site held as its "install" for the whole job (services/website_claims)."""
-    from panel.db.models import User
+    """The app install job's thread: the site held as its "install" for the whole job (services/website_claims).
+
+    However it ends, the job ends: one left "running" would refuse the site's Delete until the panel restarts.
+    """
     from panel.services import website_claims as _claims
     with app.app_context(), _claims.site_claim(site_id, "install") as other:
-        site, user = db.session.get(Website, site_id), db.session.get(User, uid)
         try:
-            if other is not None:       # another action holds the site: nothing is installed, nothing to undo
-                ok, step, said, steps = False, "account", _claims.busy_sentence(other), []
-            else:
-                ok, step, said, steps = _install(site, secret_vals)
-        except Exception:  # noqa: BLE001 - any failure is undone, never left half-done
-            _w._log.warning("app install raised", exc_info=True)
-            ok, step, said, steps = False, site.install_step or "account", _w.S_UNREACHABLE, _safe_steps(site)
-        _finish(site, user, ok, step, said, steps)
+            _work(site_id, uid, secret_vals, other)
+        except Exception:  # noqa: BLE001 - the outcome could not be stored: the site stays, to be deleted
+            _w._log.warning("app install could not record its outcome", exc_info=True)
+            db.session.rollback()
+            _job(site_id, state="failed", error=i18n.tr(S_LOST))
+
+
+def _work(site_id, uid, secret_vals, other):
+    """The job: install the site (not when `other` holds it), then record how it ended (_finish)."""
+    from panel.db.models import User
+    from panel.services import website_claims as _claims
+    site = db.session.get(Website, site_id)
+    try:
+        if other is not None:       # another action holds the site: nothing is installed, nothing to undo
+            ok, step, said, steps = False, "account", _claims.busy_sentence(other), []
+        else:
+            ok, step, said, steps = _install(site, secret_vals)
+    except Exception:  # noqa: BLE001 - any failure is undone, never left half-done
+        _w._log.warning("app install raised", exc_info=True)
+        db.session.rollback()           # after a failed write the session answers nothing until this
+        ok, step, said, steps = False, site.install_step or "account", _w.S_UNREACHABLE, _safe_steps(site)
+    _finish(site, db.session.get(User, uid), ok, step, said, steps)
 
 
 def _safe_steps(site):
