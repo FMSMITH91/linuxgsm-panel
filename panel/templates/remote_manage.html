@@ -1117,8 +1117,8 @@
             {# connect_address brackets an IPv6 host, as the dashboard and the Join link do:
                `2001:db8::5:27015` gives no way to tell where the address ends. #}
             {% set shown = gs.connect_address(addr) %}
-            <code class="text-info copy-addr cursor-pointer fs-r80" title="{{ t('Click to copy') }}" data-i18n-title="Click to copy"
-                  data-copy="{{ shown }}">{{ shown }}</code>
+            <button type="button" class="copy-btn copy-addr font-monospace text-info fs-r80" title="{{ t('Click to copy') }}" data-i18n-title="Click to copy"
+                    data-copy="{{ shown }}" data-no-i18n>{{ shown }}</button>
             {% set join_url = gs.connect_uri(addr) %}
             {% if join_url %}
             <a class="btn btn-success btn-sm py-0 px-1 ms-1 join-link fs-r70" rel="noopener"

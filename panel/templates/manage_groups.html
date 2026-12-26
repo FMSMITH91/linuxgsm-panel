@@ -104,8 +104,8 @@
             data-confirm-title="Delete Group" data-confirm-class="btn-danger"
             data-confirm-label="Delete" data-confirm-icon="trash"
             data-step-up data-step-up-totp="{{ '1' if current_user.totp_enabled else '0' }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-outline-danger btn-sm">
-          <i class="bi bi-trash"></i>
+        <button type="submit" class="btn btn-outline-danger btn-sm" title="Delete Group" aria-label="Delete Group">
+          <i class="bi bi-trash" aria-hidden="true"></i>
         </button>
       </form>
       {% endif %}
