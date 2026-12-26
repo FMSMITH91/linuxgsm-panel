@@ -70,7 +70,7 @@
               <label for="ws-add-host-id" class="form-label small mb-1">Host</label>
               <select id="ws-add-host-id" class="form-select form-select-sm" data-no-i18n></select>
             </div>
-            {% if site_admin|default(false) %}
+            {% if current_user.is_superadmin %}{# naming a customer is a superadmin's (routes/websites._customer_group) #}
             <div class="col-sm-6" id="ws-add-customer" hidden>
               <label for="ws-add-customer-id" class="form-label small mb-1">Customer</label>
               <select id="ws-add-customer-id" class="form-select form-select-sm"></select>
