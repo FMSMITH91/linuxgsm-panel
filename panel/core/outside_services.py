@@ -2,7 +2,8 @@
 
 Every service here is ON by default (a missing key is on) and OFF only when config.json holds the
 key as exactly `false`, so an older install, a hand-edited file or a key nobody has saved yet keeps
-the behaviour it always had. Settings -> Outside services shows one switch per row of SERVICES, the
+the behaviour it always had; while config.json cannot be read, every one is off (enabled).
+Settings -> Outside services shows one switch per row of SERVICES, the
 note beside it saying what stops working when it is off and what the panel uses instead.
 
 The switch is enforced where the request is made (the one function in each service module that
@@ -13,7 +14,7 @@ OWASP User Privacy Protection Cheat Sheet, "Prevent IP Address Leakage" (let the
 third-party requests) and "Honesty & Transparency"; OWASP Top 10 Privacy Risks P5 (non-transparent
 policies) and P10 (collection of data not required for the purpose).
 """
-from panel.core.config import config_value
+from panel.core.config import config_unreadable, config_value
 
 UPDATE_CHECK = "outside_update_check"
 LGSM_GITHUB = "outside_lgsm_github"
@@ -93,8 +94,15 @@ def is_on(value):
 
 
 def enabled(key):
-    """Whether the outside service `key` may be called now (one stat of config.json, no full load)."""
-    return is_on(config_value(key, True))
+    """Whether the outside service `key` may be called now (one stat of config.json, no full load).
+
+    A config.json that is there but cannot be read (a stray comma, a permission) says nothing about what was
+    switched off, so nothing is called until it can be read again; no file at all is a new install, where
+    every service is on. config_value answers its default for all three, so only a key with no stored value
+    costs that second look.
+    """
+    value = config_value(key)
+    return not config_unreadable() if value is None else is_on(value)
 
 
 def form_rows(cfg):
