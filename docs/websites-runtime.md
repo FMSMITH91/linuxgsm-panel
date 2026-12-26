@@ -329,9 +329,10 @@ the signed catalog alone.
 
 Daily, CI resolves the same tracks with the panels' own code (`.github/workflows/site-app-versions.yml`,
 `.github/scripts/site_app_versions.py check`), downloads each newer app archive to check its checksum and the
-folder its recipe unpacks, and fails when a source stops answering as the code expects; it writes nothing.
-The daily image scan (`.github/workflows/addon-images.yml`) scans what panels resolve, as a warning: a finding
-there cannot hold panels back, since they take upstream releases on their own after the release age.
+folder its recipe unpacks, and warns when a source stops answering as the code expects; it writes nothing.
+The daily image scan (`.github/workflows/addon-images.yml`) scans what panels resolve, as a warning. Neither can
+hold a panel's update back: a finding fails its step and puts a warning on the run, while the job's check, which
+lands on main's newest commit, passes (panels take upstream releases on their own after the release age).
 
 The CDN network lists used by the "restricted" exposure mode (Cloudflare's and Fastly's presets) are also
 part of the catalog. A daily CI job (`.github/workflows/cdn-ranges.yml`, `.github/scripts/cdn_ranges.py`)

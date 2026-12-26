@@ -449,11 +449,14 @@ def _s314_gate():
     with open(os.path.join(_root, ".github", "required-checks.txt"), encoding="utf-8") as fh:
         required = fh.read()
     eq("image scan (gate): a required check that builds and scans a pull request changing the catalog; its daily run "
-       "lays the releases panels resolve over the catalog before it scans, and is a warning only on that run",
+       "lays the releases panels resolve over the catalog before it scans, and warns only on a run of main (its steps' "
+       "continue-on-error, never the job's: part353)",
        ("github-actions | Add-on images (Trivy, hadolint)" in required.splitlines(), "    name: Add-on images (Trivy, hadolint)"
         in scan, "              'panel/addon_images/**'" in scan,
-        "continue-on-error: ${{ github.event_name == 'schedule' }}" in scan,
+        "      WARN_ONLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && "
+        "github.ref == 'refs/heads/main') }}\n" in scan,
         "if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'\n"
+        "        id: apply\n        continue-on-error: ${{ env.WARN_ONLY == 'true' }}\n"
         "        env:\n          GITHUB_TOKEN: ${{ github.token }}   # api.github.com only: its unsigned limit is per "
         "shared address\n"
         "        run: python3 -I .github/scripts/site_app_versions.py apply panel/addon_images/catalog.json" in scan),
