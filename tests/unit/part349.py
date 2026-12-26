@@ -4,18 +4,25 @@
    underscored chunk size, or an odd Content-Length, ends the answer (it once looped for ever without a read,
    and every other request of the panel's one process waited); real chunked pages still come through. Deeply
    nested JSON from an add-on is an unreadable document, never an exception.
+2. The upstream resolver: a pin in use never goes back, a withdrawn image or release is never taken, a release
+   moves with its images or not at all, and a source that fails changes nothing (200 days of daily passes).
 
 HOW IT RUNS. Routes on part12's app with part289's link, host read and scripted tunnel. Nothing reaches a host,
 the network or data/.
 """
+import hashlib as _hl349
 import itertools as _it349
+import json as _json349
+import random as _rnd349
 
+from unit import part343 as _up343
 from unit.part01 import check, eq
 from unit.part12 import _p9_patch, _p9_restore_all
 from unit.part279 import _open_answer279
 from unit.part289 import _harness289, _teardown289
-from panel.services import addon_web_http as _ht349, addons as _ad349
+from panel.services import addon_web_http as _ht349, addons as _ad349, addons_catalog as _cat349
 from panel.services import b3_control as _b3c349, b3_events as _b3e349
+from panel.services import upstream_sources as _src349, upstream_versions as _upv349, websites_catalog as _wc349
 
 
 # ── 1. lengths the add-on sends ─────────────────────────────────────────────────────────────────
@@ -107,3 +114,358 @@ eq("add-on JSON nested too deep to read (health, events, a command's answer, the
    "exception: an events line after it is still read",
    _nested349(), {"health": None, "events": [{"schema": 1, "event": "ban"}], "command": None, "reload": False,
                   "record": {}})
+
+
+# ── 2. the upstream resolver: the pins in use only ever move forward ────────────────────────────
+_FLOOR349 = _up343._FLOOR343
+_PHP349 = "docker.io/library/php@"
+_REG349 = "https://registry-1.docker.io/v2/library/%s/manifests/%s"
+_WPAPI349 = _src349.WP_CHECK
+_CADDY_API349 = "https://api.github.com/repos/caddyserver/caddy/releases?per_page=10"
+_WPTAGS349 = ("php8.3-apache", "php8.4-apache", "php8.5-apache")
+
+
+def _sha349(label):
+    return "sha256:" + _hl349.sha256(label.encode()).hexdigest()
+
+
+def _heads349(repo, tags):
+    """The registry's answers for `repo`: {tag: label}, each label standing for one digest."""
+    up = {}
+    for tag, label in tags.items():
+        up.update(_up343._head343("library/" + repo, tag, _sha349(label)))
+    return up
+
+
+def _wp349(version, build="1"):
+    """The WordPress version check naming `version`, with that version's images on Docker Hub."""
+    up = {_WPAPI349: _json349.dumps({"offers": [{"response": "upgrade", "current": version}]}).encode()}
+    up.update(_heads349("wordpress", {"%s-%s" % (version, t): "wp %s %s b%s" % (version, t, build) for t in _WPTAGS349}))
+    return up
+
+
+def _day349(n, *ups, **kw):
+    """One daily pass on day `n` with the publishers `ups` over nothing but tokens."""
+    merged = {}
+    for up in ups:
+        merged.update(up)
+    return _up343._run343(_up343._pubs343(merged), _up343._T0343 + n * _up343._DAY343, **kw)
+
+
+def _php349():
+    return _wc349.pins("php")["8.3"]["image"]
+
+
+def _wpstate349():
+    """(WordPress's version in use, its PHP 8.3 image's digest)."""
+    w = _wc349.section()[0]["wordpress"]
+    return w["version"], w["php"]["8.3"]["image"].split("@")[1]
+
+
+def _signed349(change):
+    """A newer signed catalog in use: the floor after `change(doc)`."""
+    signed = _json349.loads(_json349.dumps(_FLOOR349))
+    change(signed)
+    signed.update(seq=(_cat349.FLOOR_SEQ or 1) + 1000, issued=_up343._iso343(_up343._T0343),
+                  expires=_up343._iso343(4_000_000_000))
+    _p9_patch(_cat349, "_state", dict(_cat349._state, stored=signed, loaded=True))
+
+
+def _clean349(step):
+    """Run `step` with a result file of its own, and leave no trace of it."""
+    try:
+        _up343._fresh343()
+        return step()
+    finally:
+        _p9_restore_all()
+        _upv349._state.update(loaded=False, data=None)
+        _upv349._state["version"] += 1
+        _cat349.refresh_pins()
+
+
+def _php_up349(label):
+    return _heads349("php", {"8.3-apache": label})
+
+
+def _unrelated349(doc):
+    doc["sites"]["static"]["image"] = doc["sites"]["static"]["image"].split("@")[0] + "@" + _sha349("another static")
+
+
+def _s349_many_rebuilds():
+    """Forty rebuilds of a tag, each held nine days: the pin after each pass, then over a changed catalog."""
+    got, want = [], []
+    for n in range(40):
+        for day in (n * 9, n * 9 + 7):
+            _day349(day, _php_up349("php %d" % n))
+            got.append(_php349())
+            taken = n if day % 9 else n - 1
+            want.append(_PHP349 + _sha349("php %d" % taken) if taken >= 0 else _up343._PHP83)
+    _signed349(_unrelated349)
+    over = _php349()
+    return got == want, over == _PHP349 + _sha349("php 39")
+
+
+def _s349_withdrawn():
+    """A digest withdrawn after a day, by going back or by a fixed one; the pin on every later day."""
+    out = []
+    for after in ("back", "fixed"):
+        _up343._fresh343()
+        _day349(0, _php_up349("good"))
+        _day349(7, _php_up349("good"))
+        _day349(20, _php_up349("bad"))
+        used = []
+        for day in range(21, 41):
+            _day349(day, _php_up349("good" if after == "back" else "fixed"))
+            used.append(_php349())
+        out.append([used.count(_PHP349 + _sha349(x)) for x in ("good", "bad", "fixed")])
+    return out
+
+
+def _s349_returns():
+    """A digest seen a day, gone ten days, back again: its week starts again."""
+    _day349(0, _php_up349("good"))
+    _day349(7, _php_up349("good"))
+    _day349(8, _php_up349("new"))
+    _day349(9, _php_up349("good"))
+    out = []
+    for day in (19, 25, 26):
+        _day349(day, _php_up349("new"))
+        out.append(_php349() == _PHP349 + _sha349("new"))
+    return out
+
+
+def _caddy_up349(version, published):
+    up = {_CADDY_API349: _json349.dumps([_up343._caddy_rel343(version, published)] if version else []).encode()}
+    if version:
+        up.update(_heads349("caddy", {version: "caddy " + version, version + "-builder": "builder " + version}))
+    return up
+
+
+def _s349_release_gone():
+    """A Caddy release listed for a day, then gone; one that stays (control)."""
+    t0, out = _up343._T0343, []
+    for later in ("", "2.11.98"):
+        _up343._fresh343()
+        _day349(1, _caddy_up349("2.11.98", t0 + _up343._DAY343))
+        for day in (2, 8, 9):
+            _day349(day, _caddy_up349(later, t0 + _up343._DAY343))
+        out.append(_wc349.pins("caddy")["version"] == "2.11.98")
+    return out
+
+
+def _s349_source_down():
+    """Release 99.1 of WordPress in use over the catalog's, then its version check down, then the registry, then both back."""
+    _day349(0, _wp349("99.1"))
+    first = _wpstate349()
+    _day349(7, _wp349("99.1"))
+    states = [first == _wpstate349(), _wpstate349()]
+    old = {"%s-%s" % (_FLOOR349["sites"]["wordpress"]["version"], t): "old line, rebuilt " + t for t in _WPTAGS349}
+    down = {**_wp349("99.1", "2"), **_heads349("wordpress", old), _WPAPI349: OSError("unreachable")}
+    for day in range(8, 18):
+        _day349(day, down)
+        states.append(_wpstate349())
+    registry = {k: OSError("unreachable") for k in _wp349("99.2") if k != _WPAPI349}
+    _day349(18, {**registry, _WPAPI349: _wp349("99.2")[_WPAPI349]})
+    states.append(_wpstate349())
+    return states
+
+
+def _s349_files_changed():
+    """(IW4MAdmin's tag in use) for a release out a year whose file is 2 days old, and one whose file is as old."""
+    out, old = [], _up343._T0343 - 365 * _up343._DAY343
+    for file_age in (2, 365):
+        _up343._fresh343()
+        rel = {"tag_name": "2099.1.1.1", "prerelease": False, "draft": False, "published_at": _up343._iso343(old),
+               "html_url": "", "assets": [{"name": "IW4MAdmin-2099.1.1.1.zip", "digest": "sha256:" + "c" * 64,
+                                           "updated_at": _up343._iso343(_up343._T0343 - file_age * _up343._DAY343)}]}
+        _day349(0, {"https://api.github.com/repos/RaidMax/IW4M-Admin/releases?per_page=10": _json349.dumps([rel]).encode()})
+        out.append(_ad349.PINS["iw4madmin"]["tag"] == "2099.1.1.1")
+    return out
+
+
+def _s349_new_images():
+    """An archive of phpBB replaced under the same version on day 5: when it is taken, and with which checksum."""
+    url = "https://download.phpbb.com/pub/release/3.3/3.3.99/phpBB-3.3.99.zip"
+    api = {"https://version.phpbb.com/phpbb/versions.json": _json349.dumps({"stable": {"3.3": {"current": "3.3.99"}}}).encode()}
+    out = []
+    for day, char in ((0, "d"), (5, "e"), (8, "e"), (12, "e")):
+        _day349(day, {**api, url + ".sha256": ("%s  phpBB-3.3.99.zip\n" % (char * 64)).encode()})
+        out.append(_wc349.recipe("phpbb")["sha256"][:1] if _wc349.recipe("phpbb")["version"] == "3.3.99" else "")
+    return out
+
+
+def _s349_wp_images_at_take():
+    """The WordPress image rebuilt while the release waits: the release is taken with the digest its tag has then."""
+    _day349(0, _wp349("99.1", "1"))
+    _day349(6, _wp349("99.1", "2"))
+    _day349(7, _wp349("99.1", "3"))
+    return _wpstate349()
+
+
+# A result kept by release 2026.12.19: plain sets by root, "seen" with a release's images among its sets.
+def _legacy349(mixed):
+    """Write that release's result file: PHP two digests on, WordPress 99.1 in use (`mixed`: with the old line's image)."""
+    base = _upv349._base()
+    upstream = _upv349.tracks()
+    t0, day = _up343._T0343, _up343._DAY343
+    own = [[["sites", "wordpress", "version"], "99.1"], [["sites", "recipes", "wordpress", "version"], "99.1"]]
+    images = [[["sites", "wordpress", "php", t[3:6], "image"], "docker.io/library/wordpress@" + _sha349("wp 99.1 %s b1" % t)]
+              for t in _WPTAGS349]
+    php = [_up343._PHP83] + [_PHP349 + _sha349("php %d" % n) for n in range(3)]
+    seen = {"release:wordpress": [{"v": "99.1", "at": t0 - 20 * day, "sets": own + images}],
+            "image:sites/php/8.3/image:8.3-apache": [{"v": v, "at": t0 + (n * 8 - 27) * day} for n, v in enumerate(php)]}
+    used = [[p, "docker.io/library/wordpress@" + _sha349("old line")] for p, _v in images] if mixed else images
+    sets = own + used + [[["sites", "php", "8.3", "image"], php[2]]]
+    roots = {r: {"basis": _upv349.basis(r, base[r], upstream), "sets": sets if r == "sites" else []} for r in ("addons", "sites")}
+    with open(_upv349.STORE_FILE, "w", encoding="utf-8") as fh:
+        _json349.dump({"at": "2026-12-23T00:00:00Z", "checked": t0 - day, "seen": seen, "refused": [], "roots": roots}, fh)
+    _upv349._state.update(loaded=False, data=None)
+    _upv349._state["version"] += 1
+
+
+def _s349_migrated():
+    """[pins read before a pass, over a changed catalog, after a pass, five days on] from that file, coherent and mixed."""
+    out = []
+    for mixed in (False, True):
+        states = []
+        _up343._fresh343()
+        _legacy349(mixed)
+        up = {**_php_up349("php 2"), **_wp349("99.1")}
+        states.append((_php349(), _wpstate349()))
+        _signed349(_unrelated349)
+        states.append((_php349(), _wpstate349()))
+        for day in (0, 3, 4):
+            _day349(day, up)
+            states.append((_php349(), _wpstate349()))
+        _p9_restore_all()
+        out.append(states)
+    return out
+
+
+# Two hundred days of daily passes: what each publisher holds on each day, with rebuilds, withdrawals and failures.
+_DAYS349 = 200
+
+
+def _php_days349(rnd):
+    """The PHP tag on each day: rebuilt now and then, a bad build up for one, two or five days."""
+    n, bad, out = 0, 0, []
+    for day in range(_DAYS349):
+        n += rnd.random() < 0.12
+        bad = bad - 1 if bad else (rnd.choice((1, 2, 5)) if rnd.random() < 0.06 else 0)
+        out.append("php %d" % n if not bad else "php bad" if bad == 1 else "php bad %d" % day)
+    return out + ["php %d" % n] * 12
+
+
+def _released349(fmt, bad, on, bad_on):
+    """A project's newest version on each day: the next one from each day of `on`, `bad` listed on the days `bad_on`."""
+    return [bad if day in bad_on else fmt % (1 + sum(day >= d for d in on)) for day in range(_DAYS349 + 12)]
+
+
+def _world349():
+    """[(PHP's label, WordPress's version, its image build, Caddy's version, what is down)] for each day."""
+    rnd = _rnd349.Random(1224)  # nosec B311 - a seeded, reproducible history, not a secret
+    php = _php_days349(rnd)
+    wp = _released349("99.%d", "99.66", (30, 75, 76, 140), (50, 51, 110))
+    caddy = _released349("2.50.%d", "2.66.0", (20, 90, 150, 153), (60, 61, 62, 120))
+    build, out = 1, []
+    for day, label in enumerate(php):
+        noisy = day < _DAYS349
+        build += noisy and rnd.random() < 0.10
+        down = {s for s in ("hub", "wp", "github") if noisy and rnd.random() < 0.12}
+        out.append((label, wp[day], build, caddy[day], down))
+    return out
+
+
+def _world_up349(world, day):
+    """The publishers' answers on `day`; a source that is down raises."""
+    php, wp, build, caddy, down = world[day]
+    first = min(d for d in range(day + 1) if world[d][3] == caddy)
+    up = {**_php_up349(php), **_wp349(wp, str(build)), **_caddy_up349(caddy, _up343._T0343 + first * _up343._DAY343)}
+    for source, test in (("wp", lambda u: u == _WPAPI349), ("github", lambda u: "api.github.com" in u),
+                         ("hub", lambda u: "registry-1.docker.io" in u)):
+        if source in down:
+            up.update({u: OSError("down") for u in up if test(u)})
+    return up
+
+
+def _simulate349():
+    """(what broke a rule, how many times each pin moved, the pins at the end) of the two hundred days."""
+    world, broke, moves = _world349(), [], {"php": 0, "wp": 0, "caddy": 0}
+    labels = {_sha349(w[0]): w[0] for w in world}
+    prev = (_php349(), _wpstate349(), _wc349.pins("caddy")["version"], _up343._caddy_state343())
+    past_php = []
+    for day in range(len(world)):
+        _day349(day, _world_up349(world, day))
+        now = (_php349(), _wpstate349(), _wc349.pins("caddy")["version"], _up343._caddy_state343())
+        broke += _broken349(world, day, prev, now, (labels, past_php))
+        for i, name in enumerate(("php", "wp", "caddy")):
+            moves[name] += now[i] != prev[i]
+        prev = now
+    return broke, moves, (labels.get(prev[0].split("@")[1]), prev[1][0], prev[2]), world[-1]
+
+
+def _broken_php349(world, day, label, past):
+    """The rules PHP's move to `label` on `day` broke; `past` are the labels it had."""
+    held = [world[d][0] for d in range(max(0, day - 7), day + 1) if "hub" not in world[d][4]]
+    broke = {"%d php %s not the tag's for a week" % (day, label): day < 7 or set(held) != {label},
+             "%d php back to %s" % (day, label): label in past,
+             "%d php moved while its registry was down" % day: "hub" in world[day][4]}
+    past.append(label)
+    return [why for why, so in broke.items() if so]
+
+
+def _broken349(world, day, prev, now, seen):
+    """The rules `now` broke on `day`, coming from `prev`."""
+    labels, past_php = seen
+    down = world[day][4]
+    out = _broken_php349(world, day, labels.get(now[0].split("@")[1]), past_php) if now[0] != prev[0] else []
+    version, digest = now[1]
+    built = {_sha349("wp %s php8.3-apache b%d" % (version, w[2])) for w in world}
+    if version != _FLOOR349["sites"]["wordpress"]["version"] and digest not in built:
+        out.append("%d WordPress %s with another version's image" % (day, version))
+    for i, source in ((1, "wp"), (2, "github")):
+        old, new = (prev[1][0], version) if i == 1 else (prev[2], now[2])
+        out += ["%d %s back from %s to %s" % (day, source, old, new)] * (_src349.key(new) < _src349.key(old))
+        out += ["%d %s moved while down" % (day, source)] * (new != old and source in down)
+        out += ["%d %s took the withdrawn %s" % (day, source, new)] * (".66" in new)
+    if now[2].startswith("2.50") and now[3][3:] != (_sha349("caddy " + now[2])[7:15], _sha349("builder " + now[2])[7:15]):
+        out.append("%d Caddy %s with other images" % (day, now[2]))
+    return out
+
+
+_many349 = _clean349(_s349_many_rebuilds)
+eq("resolver: a tag rebuilt forty times moves the pin forward each time, never back to the catalog's old digest, and a "
+   "catalog changed elsewhere keeps the pin in use", _many349, (True, True))
+eq("resolver: an image digest withdrawn after a day is never taken, whether the tag goes back or a fixed one replaces "
+   "it, and the fixed one is taken only after its own week",
+   _clean349(_s349_withdrawn), [[20, 0, 0], [7, 0, 13]])
+eq("resolver: a digest that left the tag and came back counts its week from its return",
+   _clean349(_s349_returns), [False, False, True])
+eq("resolver: a release its source no longer lists is not taken a week later; one still listed is (control)",
+   _clean349(_s349_release_gone), [False, True])
+_down349 = _clean349(_s349_source_down)
+_b1_349, _b2_349 = ("99.1", _sha349("wp 99.1 php8.3-apache b1")), ("99.1", _sha349("wp 99.1 php8.3-apache b2"))
+eq("resolver: WordPress's version and image move together and stay together while its version check is down (its own "
+   "image still followed, a week later) or while the registry is", _down349,
+   [False, _b1_349] + [_b1_349] * 7 + [_b2_349] * 4)
+eq("resolver: a release counts its age from its newest file (one replaced 2 days ago on a year-old release waits)",
+   _clean349(_s349_files_changed), [False, True])
+eq("resolver: an archive replaced under the same version starts its age again and is taken with its new checksum",
+   _clean349(_s349_new_images), ["", "", "", "e"])
+eq("resolver: a release is taken with the images its tags have on that day, not the ones first seen",
+   _clean349(_s349_wp_images_at_take), ("99.1", _sha349("wp 99.1 php8.3-apache b3")))
+_moved349 = _clean349(_s349_migrated)
+_old349, _mix349 = _moved349[0], _moved349[1]
+_was349 = (_PHP349 + _sha349("php 1"), _b1_349)
+eq("resolver: a result kept by release 2026.12.19 is read on: no pin moves at the next pass or under a changed catalog, "
+   "and the digest it was waiting for is taken when its week is over",
+   _old349, [_was349] * 4 + [(_PHP349 + _sha349("php 2"), _b1_349)])
+eq("resolver: one that kept the older version's image beside WordPress's new version gets that version's own image back",
+   _mix349[2:], [_was349, _was349, (_PHP349 + _sha349("php 2"), _b1_349)])
+_sim349 = _clean349(_simulate349)
+eq("resolver: over 200 days of daily passes with rebuilds, withdrawals and sources down, no pin goes back, takes a "
+   "withdrawn value, moves while its source is down or is split from its version's images", _sim349[0], [])
+check("resolver: ...and every pin still moves (at least five PHP digests, every WordPress and Caddy release that "
+      "stayed), ending on what its publisher holds",
+      _sim349[1]["php"] >= 5 and _sim349[1]["wp"] >= 4 and _sim349[1]["caddy"] >= 3
+      and _sim349[2] == (_sim349[3][0], _sim349[3][1], _sim349[3][3]), repr(_sim349[1:]))
