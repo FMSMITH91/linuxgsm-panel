@@ -2048,8 +2048,10 @@ var _histRange = '24h';
 // A reply that is not a reading: none at all, or an error body (`error`, on every one since #435).
 function _r25c_histUnread(d){ return !d || !!d.error; }
 window.loadHistory = function(){
+  var still = window.stillOn(function(){ return _histRange; });   // another range picked meanwhile
   fetch(MOUNT + '/api/server/' + serverId + '/history?range=' + encodeURIComponent(_histRange))
     .then(function(r){ return r.json(); })
+    .then(function(d){ return still() ? d : null; })
     .then(function(d){
       // An error reply is not "No history yet": keep what is shown, as a failed request does.
       if(_r25c_histUnread(d)) return;

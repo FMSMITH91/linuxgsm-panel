@@ -2146,32 +2146,36 @@ _r16d_wrap_ts_handles()
 # part325 (the part clock, shard weights, test impact selection, CI's use of it) imports part01, 06. part326: 01, 12. part327: 01, 29.
 # part328 (Updates rows): 01, 12, 301, 322. part329: 01, 12, 301. part330: 01, 12, 208, 301. part333: 01, 12. part334: 01, 12, 47.
 # part335: 01, 12. part336: 01, 12. part337: 01, 12. part338 (folder sites on a proven domain, honest refusals, install steps): 01, 12, 301. part339: 01, 12.
-# part340 (PHP verifies TLS, allow_url_fopen switch, each app's own update hosts): 01, 12, 301.
-# part342 (a website's Update now runs in the background, followed by the pages): 01, 12. part343 (upstream releases): 01, 12.
-_PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", "part08", "part09", "part10", "part11", "part12", "part13", "part14", "part16",
-    "part17", "part18", "part19", "part20", "part21", "part22", "part23", "part24", "part25", "part26", "part27", "part28", "part29", "part30", "part31",
-    "part32", "part33", "part34", "part35", "part36", "part37", "part38", "part39", "part40", "part41", "part42", "part43", "part44", "part47", "part49",
-    "part50", "part51", "part52", "part53", "part54", "part55", "part56", "part57", "part58", "part59", "part60", "part61", "part62", "part63", "part64",
-    "part65", "part66", "part67", "part68", "part69", "part70", "part71", "part72", "part73", "part74", "part75", "part76", "part77", "part78", "part79",
-    "part80", "part81", "part82", "part83", "part84", "part85", "part86", "part87", "part88", "part89", "part90", "part91", "part92", "part93", "part94",
-    "part95", "part96", "part97", "part98", "part99", "part100", "part101", "part102", "part103", "part104", "part105", "part106", "part107", "part108",
-    "part109", "part110", "part111", "part112", "part113", "part114", "part115", "part116", "part117", "part118", "part119", "part120", "part121", "part122",
-    "part123", "part124", "part125", "part126", "part127", "part128", "part129", "part130", "part131", "part132", "part133", "part134", "part135", "part136",
-    "part137", "part138", "part140", "part141", "part142", "part143", "part144", "part145", "part146", "part147", "part148", "part149", "part150", "part151",
-    "part152", "part153", "part154", "part155", "part156", "part157", "part158", "part159", "part160", "part161", "part162", "part163", "part164", "part165",
-    "part166", "part167", "part168", "part169", "part170", "part171", "part172", "part173", "part174", "part175", "part176", "part177", "part178", "part179",
-    "part180", "part181", "part182", "part183", "part184", "part185", "part186", "part187", "part188", "part189", "part191", "part192", "part193", "part194",
-    "part195", "part190", "part196", "part199", "part197", "part200", "part198", "part201", "part205", "part202", "part204", "part206", "part203", "part207",
-    "part208", "part209", "part210", "part211", "part212", "part213", "part214", "part215", "part216", "part217", "part218", "part219", "part220", "part221",
-    "part222", "part223", "part224", "part225", "part226", "part227", "part228", "part229", "part230", "part231", "part232", "part233", "part234", "part235",
-    "part236", "part237", "part238", "part239", "part240", "part241", "part242", "part243", "part244", "part245", "part246", "part247", "part248", "part249",
-    "part250", "part251", "part252", "part253", "part254", "part255", "part256", "part257", "part258", "part259", "part260", "part261", "part262", "part263",
-    "part264", "part265", "part267", "part268", "part269", "part270", "part271", "part274", "part275", "part272", "part273", "part276", "part277", "part278",
-    "part279", "part281", "part280", "part282", "part284", "part285", "part286", "part287", "part288", "part289", "part290", "part291", "part292", "part293",
-    "part298", "part299", "part300", "part301", "part302", "part305", "part306", "part294", "part297", "part296", "part295", "part303", "part307", "part308",
-    "part309", "part310", "part311", "part317", "part313", "part314", "part315", "part316", "part318", "part319", "part320", "part321", "part322", "part323",
-    "part324", "part325", "part326", "part327", "part328", "part329", "part330", "part331", "part332", "part333", "part334", "part335", "part336", "part337",
-    "part338", "part339", "part340", "part341", "part342", "part343", "part15")
+# part340 (PHP verifies TLS, allow_url_fopen switch, each app's own update hosts): 01, 12, 301. part342 (a website's Update now runs in the
+# background, followed by the pages): 01, 12. part343 (upstream releases): 01, 12. part344 (root helper, hosts): 01, 12. part345 (sign-in races): 01, 12.
+# part346 (file and crontab operations): 01, 12. part347 (the installer, update and uninstaller where the panel's account owns the folder): 01.
+# part348 (site disk, backups): 01, 12. part349 (page lengths, resolver, SFTP): 01, 12, 279, 289, 343. part350, part351, part352: see each file.
+# part353 (CI, signing, access-log days): 01, 12, 29, 293, 302.
+_PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", "part08", "part09", "part10", "part11", "part12", "part13", "part14",
+    "part16", "part17", "part18", "part19", "part20", "part21", "part22", "part23", "part24", "part25", "part26", "part27", "part28", "part29", "part30",
+    "part31", "part32", "part33", "part34", "part35", "part36", "part37", "part38", "part39", "part40", "part41", "part42", "part43", "part44", "part47",
+    "part49", "part50", "part51", "part52", "part53", "part54", "part55", "part56", "part57", "part58", "part59", "part60", "part61", "part62", "part63",
+    "part64", "part65", "part66", "part67", "part68", "part69", "part70", "part71", "part72", "part73", "part74", "part75", "part76", "part77", "part78",
+    "part79", "part80", "part81", "part82", "part83", "part84", "part85", "part86", "part87", "part88", "part89", "part90", "part91", "part92", "part93",
+    "part94", "part95", "part96", "part97", "part98", "part99", "part100", "part101", "part102", "part103", "part104", "part105", "part106", "part107",
+    "part108", "part109", "part110", "part111", "part112", "part113", "part114", "part115", "part116", "part117", "part118", "part119", "part120", "part121",
+    "part122", "part123", "part124", "part125", "part126", "part127", "part128", "part129", "part130", "part131", "part132", "part133", "part134", "part135",
+    "part136", "part137", "part138", "part140", "part141", "part142", "part143", "part144", "part145", "part146", "part147", "part148", "part149", "part150",
+    "part151", "part152", "part153", "part154", "part155", "part156", "part157", "part158", "part159", "part160", "part161", "part162", "part163", "part164",
+    "part165", "part166", "part167", "part168", "part169", "part170", "part171", "part172", "part173", "part174", "part175", "part176", "part177", "part178",
+    "part179", "part180", "part181", "part182", "part183", "part184", "part185", "part186", "part187", "part188", "part189", "part191", "part192", "part193",
+    "part194", "part195", "part190", "part196", "part199", "part197", "part200", "part198", "part201", "part205", "part202", "part204", "part206", "part203",
+    "part207", "part208", "part209", "part210", "part211", "part212", "part213", "part214", "part215", "part216", "part217", "part218", "part219", "part220",
+    "part221", "part222", "part223", "part224", "part225", "part226", "part227", "part228", "part229", "part230", "part231", "part232", "part233", "part234",
+    "part235", "part236", "part237", "part238", "part239", "part240", "part241", "part242", "part243", "part244", "part245", "part246", "part247", "part248",
+    "part249", "part250", "part251", "part252", "part253", "part254", "part255", "part256", "part257", "part258", "part259", "part260", "part261", "part262",
+    "part263", "part264", "part265", "part267", "part268", "part269", "part270", "part271", "part274", "part275", "part272", "part273", "part276", "part277",
+    "part278", "part279", "part281", "part280", "part282", "part284", "part285", "part286", "part287", "part288", "part289", "part290", "part291", "part292",
+    "part293", "part298", "part299", "part300", "part301", "part302", "part305", "part306", "part294", "part297", "part296", "part295", "part303", "part307",
+    "part308", "part309", "part310", "part311", "part317", "part313", "part314", "part315", "part316", "part318", "part319", "part320", "part321", "part322",
+    "part323", "part324", "part325", "part326", "part327", "part328", "part329", "part330", "part331", "part332", "part333", "part334", "part335", "part336",
+    "part337", "part338", "part339", "part340", "part341", "part342", "part343", "part347", "part344", "part345", "part350", "part352", "part351", "part348",
+    "part346", "part349", "part353", "part15")
 
 
 # ── what each part leaves in the eventlet hub ────────────────────────────────────────────────────
@@ -2203,11 +2207,10 @@ def _hub_leftovers():
         code = getattr(f, "f_code", None)
         return "a greenthread running %s" % (getattr(fn, "__qualname__", None) or getattr(code, "co_qualname", None)
                                              or getattr(code, "co_name", "?"))
-    left =["%s listener on fd %d, for %s" % (ev, fd, _whose(ls))
+    left = ["%s listener on fd %d, for %s" % (ev, fd, _whose(ls))
             for ev, bucket in hub.listeners.items() for fd, ls in bucket.items() if fd != tpool_fd]
     left += ["%s secondary listener on fd %d, for %s" % (ev, fd, _whose(ls))
-             for ev, bucket in hub.secondaries.items() for fd, waiting in bucket.items()
-             for ls in waiting]
+             for ev, bucket in hub.secondaries.items() for fd, waiting in bucket.items() for ls in waiting]
     left += ["IOClosed queued for fd %d, for %s" % (ls.fileno, _whose(ls)) for ls in hub.closed]
     return left
 

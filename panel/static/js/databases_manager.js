@@ -84,6 +84,11 @@ function dbmEditorField(c, cell, isNew) {
   return row;
 }
 
+// Showing or resetting the password, starting a dump upload, restore and delete are routes that ask a sign-in past the
+// confirmation window for the password again: asked here in a dialog over the manager (step_up_form.js's
+// window.stepUpThen), so what was chosen and typed stays; a bare request would leave for the confirm page.
+function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
+
 (function () {
   'use strict';
   var MOUNT_ = window.MOUNT || '';
@@ -123,6 +128,7 @@ function dbmEditorField(c, cell, isNew) {
     asked.tables++;
     forgetRows();
     el('dbm-title').textContent = name;
+    if (el('dbm-sql-out')) el('dbm-sql-out').textContent = '';     // the last database's rows (no SQL tab: none)
     say('');
     drawConn();
     window.dbmTab('conn');
@@ -175,9 +181,18 @@ function dbmEditorField(c, cell, isNew) {
   }
   function password() {
     if (st.pw) return Promise.resolve(st.pw);
-    return postJson(api('/reveal'), {}).then(function (res) {
-      if (!res.ok || !res.d.password) throw new Error(res.d.message || T('Failed'));
-      return res.d.password;
+    // Another database opened before the answer (or during the password check): this one's password is
+    // neither shown nor copied under its name.
+    var still = window.stillOn(function () { return st.db; });
+    return new Promise(function (resolve, reject) {
+      dbmStepUp(function () {
+        if (!still()) return;
+        postJson(api('/reveal'), {}).then(function (res) {
+          if (!still()) return new Promise(function () { /* nobody is waiting for it any more */ });
+          if (!res.ok || !res.d.password) throw new Error(res.d.message || T('Failed'));
+          return res.d.password;
+        }).then(resolve, reject);
+      }, function () { reject(new Error(T('Cancelled'))); });
     });
   }
   // A shown password is masked again by itself after 30 seconds and when the tab is hidden (secret_field.js).
@@ -345,9 +360,13 @@ function dbmEditorField(c, cell, isNew) {
       var tr = node('tr');
       if (edit) {
         var td = node('td', 'text-nowrap');
-        td.appendChild(button(T('Edit'), 'btn-outline-secondary py-0', 'dbmEditRow', [ri]));
-        td.appendChild(document.createTextNode(' '));
-        td.appendChild(button(T('Delete'), 'btn-outline-danger py-0', 'dbmDeleteRow', [ri]));
+        [button(T('Edit'), 'btn-outline-secondary py-0', 'dbmEditRow', [ri]),
+          button(T('Delete'), 'btn-outline-danger py-0', 'dbmDeleteRow', [ri])].forEach(function (b, i) {
+          if (i) td.appendChild(document.createTextNode(' '));
+          b.disabled = !r.key;
+          td.appendChild(b);
+        });
+        if (!r.key) td.title = T('The key of this row holds a line-ending or NUL character the editor cannot send back (shown as ␍ or ␀): use the SQL box.');
         tr.appendChild(td);
       }
       r.cells.forEach(function (cell, ci) { tr.appendChild(cellNode(t.columns[ci], cell, ri, ci, !!r.key)); });
@@ -486,8 +505,10 @@ function dbmEditorField(c, cell, isNew) {
   function sendSql(sql, token) {
     st.busy = true;
     say(T('Running…'));
+    var still = window.stillOn(function () { return st.db; });
     return postJson(api('/sql'), token ? {sql: sql, confirm: token} : {sql: sql}).then(function (res) {
       st.busy = false;
+      if (!still()) return;
       if (res.status === 409 && res.d.needs_confirm) { say(''); confirmSql(res.d); return; }
       if (!res.ok) { say(failText(res), 'text-danger'); return; }
       say('');
@@ -520,10 +541,6 @@ function dbmEditorField(c, cell, isNew) {
   var T = dbmT, node = dbmNode, readJson = dbmReadJson, failText = dbmFailText;
   function TF(s, v) { return window.tf ? window.tf(s, v) : s; }
   function el(id) { return document.getElementById(id); }
-  // Starting a dump upload, and the password reset, restore and delete below, are routes that ask a sign-in
-  // past the confirmation window for the password again: asked here in a dialog over the manager (step_up_form.js's
-  // window.stepUpThen), so the chosen file and the typed name stay; a bare request would leave for the confirm page.
-  function stepUp(go) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true); else go(); }
 
   // ── dumps ───────────────────────────────────────────────────────────────────────────────────────
   window.dbmDump = function () {
@@ -628,14 +645,14 @@ function dbmEditorField(c, cell, isNew) {
     window.confirmDialog({title: T('Restore from a dump file'), icon: 'upload', confirmClass: 'btn-warning', confirmLabel: T('Upload and restore'),
       bodyText: TF('Replace the contents of {name} with {file}?', {name: st.db.name, file: f.name}),
       requireText: st.db.name, requireLabel: TF('Type the database name ({name}) to confirm:', {name: st.db.name}),
-      onConfirm: function () { stepUp(function () { upload(f); }); }});
+      onConfirm: function () { dbmStepUp(function () { upload(f); }); }});
   };
 
   // ── password and delete (the Databases tab's own routes) ────────────────────────────────────────
   function act(tail, body, busyText, after) {
     if (st.busy) return;
     var url = api('/' + tail);           // the database the dialog was confirmed for, whatever is opened meanwhile
-    stepUp(function () {
+    dbmStepUp(function () {
       if (st.busy) return;
       st.busy = true;
       say(busyText);

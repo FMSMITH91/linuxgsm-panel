@@ -7,6 +7,11 @@ Usage:
       catalog to publish on stdout and what changed on stderr; exit 3 means nothing is due (the
       published catalog says the same and is more than REFRESH_DAYS from expiring, in auto mode);
       exit 1 refuses, saying why on stderr.
+  addon_catalog.py sources
+      The same stdin as build. Prints one line for each place the commit's catalog takes something from that
+      the published one does not take it from there: `source TAB field TAB the source published there`. A
+      source is an image's registry and repository, the site a download comes from (on github.com, with its
+      repository), or the repository a release is followed in. Nothing when no catalog is published yet.
   addon_catalog.py seq
       Stdin is a published catalog; prints its seq.
   addon_catalog.py checks
@@ -28,12 +33,14 @@ the version number and expiry The Update Framework gives its metadata against ro
 attacks. Panels refuse a catalog whose seq is not above the last one they accepted, or that expired.
 """
 import calendar
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import sys
 import time
+import urllib.parse
 
 SCHEMA = 1
 NAMESPACE = "linuxgsm-panel-addons"
@@ -184,22 +191,73 @@ def core(obj):
     return {k: v for k, v in obj.items() if k not in _PUBLISHED_KEYS}
 
 
+def _leaves(node, path=()):
+    """[(path, value)] of every value in `node`; a list of plain values is one value."""
+    if isinstance(node, dict) and node:
+        items = sorted(node.items())
+    elif isinstance(node, list) and any(isinstance(v, (dict, list)) for v in node):
+        items = list(enumerate(node))
+    else:
+        return [(path, node)]
+    return [leaf for k, v in items for leaf in _leaves(v, path + (str(k),))]
+
+
+def _shown(value):
+    """`value` on one line of printable ASCII; a long one is its start and its SHA-256."""
+    text = value if isinstance(value, str) and value.isascii() and value.isprintable() else json.dumps(value)
+    if len(text) <= 200:
+        return text
+    return "%s... (%d characters, sha256 %s)" % (text[:80], len(text), hashlib.sha256(text.encode()).hexdigest())
+
+
+def _without(word, vals, others):
+    """["<word> <each of `vals` that is not in `others`>"], or [] when there is none."""
+    only = [_shown(v) for v in vals if v not in others]
+    return ["%s %s" % (word, ", ".join(only))] if only else []
+
+
+def _change(path, old, new):
+    """The review's line for one value that differs: what a list gained and lost, else the old and new value."""
+    said = []
+    if isinstance(old, list) and isinstance(new, list):
+        said = _without("removed", old, new) + _without("added", new, old)
+    return "  %s: %s" % (_shown(".".join(path)), "; ".join(said) or "%s -> %s" % (_shown(old), _shown(new)))
+
+
 def changes(before, after):
-    """Lines naming each field that differs between two catalog sources."""
-    old, new = (before or {}).get("addons") or {}, after["addons"]
-    lines = []
-    for name in sorted(set(old) | set(new)):
-        a, b = old.get(name) or {}, new.get(name) or {}
-        lines += ["  %s.%s: %s -> %s" % (name, k, a.get(k, "(none)"), b.get(k, "(none)"))
-                  for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
-    return lines + _sites_changes(before, after)
+    """Lines naming every value that differs between two catalog sources, with the old and the new one."""
+    old, new = dict(_leaves(before or {})), dict(_leaves(after))
+    return [_change(p, old.get(p, "(none)"), new.get(p, "(none)")) for p in sorted(set(old) | set(new))
+            if p and (p not in old or p not in new or old[p] != new[p])]
 
 
-def _sites_changes(before, after):
-    """Lines naming each part of the `sites` section that differs."""
-    olds, news = (before or {}).get("sites") or {}, after.get("sites") or {}
-    lines = ["  sites.%s: changed" % k for k in sorted(set(olds) | set(news)) if olds.get(k) != news.get(k)]
-    return lines + ["  %s: changed" % k for k in _OPTIONAL if (before or {}).get(k) != after.get(k)]
+def _source_name(path, value):
+    """Where the catalog's `value` at `path` is taken from (see `sources` in the module docstring); "" for no source."""
+    if not isinstance(value, str):
+        return ""
+    if _IMAGE_RE.match(value):
+        return value.split("@", 1)[0]
+    if path[:2] == ("upstream", "releases") or path == ("sites", "caddy_cache", "module"):
+        return value
+    if not value.startswith("https://"):
+        return ""
+    url = urllib.parse.urlsplit(value)
+    return "/".join([url.netloc] + (url.path.split("/")[1:3] if url.netloc == "github.com" else []))
+
+
+def new_sources(before, after):
+    """[(source, field, the source published there or "(none)")] of each source `after` takes that `before` did not.
+
+    A field that is new takes a source the published catalog already uses without being listed (another PHP
+    version's image); a field that is there may not move to another source, known or not. [] with nothing
+    published: there is nothing to differ from.
+    """
+    if not before:
+        return []
+    old, new = ({p: s for p, v in _leaves(c) for s in [_source_name(p, v)] if s} for c in (before, after))
+    known = set(old.values())
+    return [(s, ".".join(p), old.get(p, "(none)")) for p, s in sorted(new.items())
+            if old.get(p) != s and (p in old or s not in known)]
 
 
 def _loaded(text, check):
@@ -289,6 +347,17 @@ def _cmd_build(argv, text):
     return rc
 
 
+def _cmd_sources(text):
+    source, _, latest = text.partition("\0")
+    src, why = _loaded(source, source_problems)
+    prev, bad = _loaded(latest, previous_problems) if latest.strip() else (None, "")
+    if why or bad:
+        sys.stderr.write("addon_catalog.py: %s\n" % (why or bad))
+        return 1
+    sys.stdout.write("".join("%s\n" % "\t".join(map(_shown, row)) for row in new_sources(prev and core(prev), src)))
+    return 0
+
+
 def _cmd_seq(text):
     obj, why = _loaded(text, published_problems)
     if why:
@@ -310,6 +379,8 @@ def main(argv, stdin=None):
     text = (stdin or sys.stdin.buffer).read().decode("utf-8", "replace")
     if argv[1:2] == ["build"] and len(argv) == 4 and argv[2].isdecimal() and argv[3] in ("auto", "refresh"):
         return _cmd_build(argv, text)
+    if argv[1:] == ["sources"]:
+        return _cmd_sources(text)
     if argv[1:] == ["seq"]:
         return _cmd_seq(text)
     if argv[1:] == ["checks"]:

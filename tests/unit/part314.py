@@ -396,6 +396,34 @@ def _s314_fetch():
 
 
 # ── 3. the workflows ────────────────────────────────────────────────────────────────────────────
+def _sent314(token, url, headers=None):
+    """The request headers site_app_versions.fetch hands the resolver's fetch for `url`, GITHUB_TOKEN set to `token`."""
+    real, saved, got = _SAV314.SRC.fetch, os.environ.pop("GITHUB_TOKEN", None), []
+    _SAV314.SRC.fetch = lambda _u, _limit, sent, _method, run=None: got.append(sent)
+    try:
+        if token:
+            os.environ["GITHUB_TOKEN"] = token
+        _SAV314.fetch(url, headers=headers)
+    finally:
+        _SAV314.SRC.fetch = real
+        os.environ.pop("GITHUB_TOKEN", None)
+        if saved is not None:
+            os.environ["GITHUB_TOKEN"] = saved
+    return got[0]
+
+
+def _s314_token():
+    api = "https://api.github.com/repos/o/r/releases"
+    others = ["https://github.com/o/r", "https://api.github.com.evil.example/x", "https://auth.docker.io/token",
+              "https://codeload.github.com/o/r"]
+    eq("site app versions (token): the job's token goes to api.github.com, beside a request's own headers, and to no "
+       "other host; without one, requests are sent as they were",
+       (_sent314("t0", api), _sent314("t0", api, {"Accept": "a"}), [_sent314("t0", u) for u in others],
+        _sent314("t0", others[2], {"Authorization": "Basic b"}), _sent314("", api)),
+       ({"Authorization": "Bearer t0"}, {"Accept": "a", "Authorization": "Bearer t0"}, [None] * 4,
+        {"Authorization": "Basic b"}, None))
+
+
 def _s314_workflow():
     text = _wf29("site-app-versions.yml")
     code, job = _code29(text), _job29(text, "versions")
@@ -410,9 +438,10 @@ def _s314_workflow():
         sorted(hosts), "persist-credentials: false" in steps[1],
         "python3 -I .github/scripts/site_app_versions.py check" in steps[2],
         [w for w in ("gh issue", "gh pr", "git/refs", "contents/") if w in code],
-        sorted(set(_re314.findall(r"secrets\.[A-Za-z0-9_]+", code)))),
+        sorted(set(_re314.findall(r"secrets\.[A-Za-z0-9_]+", code))),
+        "        env:\n          GITHUB_TOKEN: ${{ github.token }}\n" in steps[2], code.count("github.token")),
        (["schedule", "workflow_dispatch"], True, [("contents", "read")], "Harden Runner", "block",
-        sorted(h + ":443" for h in _SRC314.HOSTS), True, True, [], []))
+        sorted(h + ":443" for h in _SRC314.HOSTS), True, True, [], [], True, 1))
 
 
 def _s314_gate():
@@ -420,15 +449,21 @@ def _s314_gate():
     with open(os.path.join(_root, ".github", "required-checks.txt"), encoding="utf-8") as fh:
         required = fh.read()
     eq("image scan (gate): a required check that builds and scans a pull request changing the catalog; its daily run "
-       "lays the releases panels resolve over the catalog before it scans, and is a warning only on that run",
+       "lays the releases panels resolve over the catalog before it scans, and warns only on a run of main (its steps' "
+       "continue-on-error, never the job's: part353)",
        ("github-actions | Add-on images (Trivy, hadolint)" in required.splitlines(), "    name: Add-on images (Trivy, hadolint)"
         in scan, "              'panel/addon_images/**'" in scan,
-        "continue-on-error: ${{ github.event_name == 'schedule' }}" in scan,
+        "      WARN_ONLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && "
+        "github.ref == 'refs/heads/main') }}\n" in scan,
         "if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'\n"
+        "        id: apply\n        continue-on-error: ${{ env.WARN_ONLY == 'true' }}\n"
+        "        env:\n          GITHUB_TOKEN: ${{ github.token }}   # api.github.com only: its unsigned limit is per "
+        "shared address\n"
         "        run: python3 -I .github/scripts/site_app_versions.py apply panel/addon_images/catalog.json" in scan),
        (True, True, True, True, True))
 
 
-for _step314 in (_s314_shape, _s314_check, _s314_apply, _s314_refuses, _s314_fetch, _s314_workflow, _s314_gate):
+for _step314 in (_s314_shape, _s314_check, _s314_apply, _s314_refuses, _s314_fetch, _s314_token,
+                 _s314_workflow, _s314_gate):
     _step314()
 _sh314.rmtree(_TMP314, ignore_errors=True)

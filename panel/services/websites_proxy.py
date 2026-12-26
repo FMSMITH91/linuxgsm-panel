@@ -652,6 +652,16 @@ def _site_blocks(sites, opts, proxy, mode, secret_of):
     return lines
 
 
+def _log_days_line(opts):
+    """The configuration's second line: how long the access logs are kept, "" for the default 7 days.
+
+    A comment to Caddy; the root helper reads it (website-proxy-apply) and writes the proxy's journal settings from it.
+    In the text rather than beside it, so a host whose helper is older applies the configuration and keeps 7 days.
+    """
+    days = opts["access_log_days"]
+    return "# access-log-days %d" % days if 1 <= days <= 90 and days != DEFAULTS["access_log_days"] else ""
+
+
 def render(sites, proxy=None, opts=None, secret_of=None):
     """The proxy configuration text for `sites` (enabled, with verified domains) under `proxy`'s settings.
 
@@ -663,7 +673,8 @@ def render(sites, proxy=None, opts=None, secret_of=None):
     secret_of = secret_of or _secret_of
     mode = proxy.exposure_mode if proxy is not None else "public"
     trusted = {"restricted": trusted_list(proxy), "tunnel": ["127.0.0.1/32", "::1/128"]}.get(mode, [])
-    lines = ["# Written by linuxgsm-panel from its database: the panel rewrites this file; edits are lost.", ""]
+    lines = ["# Written by linuxgsm-panel from its database: the panel rewrites this file; edits are lost.",
+             _log_days_line(opts)]
     lines += _global(mode, opts, proxy, trusted)
     lines += _site_blocks(sites, opts, proxy, mode, secret_of)
     quiet = ["\tlog_skip"] if _wg.enabled(proxy) else []      # the guard's loggers never see a catch-all's request

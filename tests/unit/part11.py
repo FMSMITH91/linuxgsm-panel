@@ -2132,12 +2132,17 @@ try:
 
     def _bs_wire(verbs=None, cmds=None):
         v = {"dpkg-lock-held": ("", "", 1), "apt-full-upgrade": ("l1\nl2\nUpgrade done", "", 0),
-             "sshd-effective-config": (_SSHD_T_OK, "", 0), "gamedig-install": ("gamedig ok", "", 0)}
+             # A stock host until the hardening is written: a value already in place is not written again.
+             "sshd-effective-config": lambda _a: (_SSHD_T_OK if w.verbs_called("sshd-set-directive")
+                                                  else "port 22\nport 2222\npermitrootlogin yes\n"
+                                                       "passwordauthentication yes\n", "", 0),
+             "gamedig-install": ("gamedig ok", "", 0)}
         v.update(verbs or {})
         c = list(cmds or []) + [("node -v", ("v22.1.0", "", 0)), ("command -v npm", ("/usr/bin/npm", "", 0)),
                                 ("swapon", ("0", "", 0)), ("echo 'EXISTS'", ("NOTEXISTS", "", 0)),
                                 ("reboot-required", ("NO", "", 0)), ("pgrep -x 'tmux: server", ("NO", "", 0))]
-        return _wire(verbs=v, cmds=c)
+        w = _wire(verbs=v, cmds=c)
+        return w
 
     def _bs_idx(w, verb, args=None):
         for i, c in enumerate(w.calls):
@@ -3594,7 +3599,7 @@ try:
     # 1015d: a partial copy was left as .paneltmp).
     _r25d_fl_one = _r25d_fl_cmds[0] if _r25d_fl_cmds else ""
     check("file write (large): ...the command removes its staged copy when the decode fails",
-          'base64 -d > "$p".paneltmp || { rm -f "$p".paneltmp; false; }' in _r25d_fl_one,
+          "trap " in _r25d_fl_one and 'rm -f -- "$s"' in _r25d_fl_one and "base64 -d >&9 &&" in _r25d_fl_one,
           repr(_r25d_fl_cmds[:1])[:300])
 
     # ── LinuxGSM config read ───────────────────────────────────────────────────────────────────
@@ -3618,7 +3623,7 @@ try:
 
     # ── LinuxGSM config write: an invalid key never becomes a line ──────────────────────────────
     _written = []
-    _F._write_file_as_user = lambda server, user, ap, data, selfname=None: (_written.append((ap, data)), (True, ""))[1]
+    _F._write_file_as_user = lambda server, user, ap, data, selfname=None, before="": (_written.append((ap, data)), (True, ""))[1]
     _fl_rc(("__NOFILE__", "", 0))
     eq("lgsm config write: a key that is not an identifier is skipped; a fresh instance cfg is "
        "just the valid updates",

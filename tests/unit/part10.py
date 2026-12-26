@@ -937,8 +937,8 @@ def _bk7_daily_backup_tick():
         del _dt_calls[:]
         _dt_next[0] = (False, "disk full")
         _dt_fail = _p7_call(_bk7.daily_backup_tick)
-        check("backup/tick: a failed backup is reported False and prunes nothing",
-              _dt_fail is False and _dt_calls == [("create", "daily")],
+        check("backup/tick: a failed backup raises with create_backup's reason and prunes nothing",
+              str(_dt_fail).startswith("raised DailyBackupFailed: disk full") and _dt_calls == [("create", "daily")],
               "res=%r calls=%r" % (_dt_fail, _dt_calls))
         del _dt_calls[:]
         _fresh = _bk7.BACKUP_DIR / ("panel-backup-%s-daily.tar.gz" % _p7_time.strftime("%Y%m%d-%H%M%S"))

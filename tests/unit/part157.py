@@ -44,7 +44,7 @@ from panel.services import wipe_schedule as _ws157
 # Mods tab (always there) showed the card again with "Loading mods…", and nothing replaced it.
 _name157 = "mods: a game with no LinuxGSM mods"
 _out157 = _js99(_name157, (
-    "var serverId = 1; function _tr(s){ return s; } function esc(s){ return escapeHtml(s); }\n"
+    "var serverId = 1, SF_CAN = {mods: true}; function _tr(s){ return s; } function esc(s){ return escapeHtml(s); }\n"
     "function modsMsg(){}\n"), ("function modLabel(", "function modRow(", "function _r26c_modsDraw(",
                                 "function loadMods("), (
     "  const out = {}, card = document.getElementById('mods-card');\n"

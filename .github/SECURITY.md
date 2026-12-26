@@ -122,8 +122,10 @@ reach panels without a panel update. Its signature uses its own namespace, `linu
 never stand in for a release signature, nor the reverse. The panel checks it with the key it already holds for
 its update check before reading a byte of it, and refuses a catalog whose sequence number is not above the last
 one it accepted (rollback), one that has expired (freeze), and one that leaves out a known add-on or pins one by
-anything but a full sha256 digest (an add-on it does not know yet is skipped). A newer catalog only offers an add-on's Update button; nothing is installed until
-someone with Manage add-ons presses it (docs/addons.md, "New add-on versions without a panel update").
+anything but a full sha256 digest (an add-on it does not know yet is skipped). A newer catalog is installed without anyone pressing a button: automatic
+updates are on by default for add-ons and websites, and the nightly window installs what the catalog names
+([updates.md](../docs/updates.md)). With automatic updates turned off, a newer catalog only offers an Update
+button (docs/addons.md, "New add-on versions without a panel update").
 
 A third-party release (an image's new digest, a new Caddy, B3, IW4MAdmin or web-app release) does not wait
 for a signed catalog: each panel resolves the catalog's `upstream` tracks from the publishers itself, once a
@@ -194,9 +196,13 @@ pin) are a catalog panels fetch and verify, so a new add-on image needs no panel
 `panel/addon_images/catalog.json` on the catalog's own branch, `catalog` (main plus catalog changes), so
 a new app version needs no commit on `main` and no release either. A pull request into `catalog` must
 change that file alone and pass the panels' own catalog check (`.github/workflows/catalog.yml`) and the
-"Add-on images" scan (Trivy and hadolint over exactly what the catalog names); `main`'s copy is the
-floor each panel ships. `tools/sign-catalog.sh` (run after a catalog pull request is merged, and by
-`tools/sign-release.sh` for every `main` commit it signs, which then merges `main` into `catalog`)
+"Add-on images" scan (Trivy and hadolint over exactly what the catalog names); GitHub's ruleset on the branch
+refuses, for everyone, a direct or force push, an unsigned commit and a pull request without both checks passed.
+`main`'s copy is the floor each panel ships. `tools/sign-catalog.sh` (run after a catalog pull request is merged, and by
+`tools/sign-release.sh` for every `main` commit it signs, which then opens the pull request that brings `main` into `catalog`)
+prints every value that differs from the published catalog before it asks for the confirmation, signs exactly
+the commit it showed, and refuses an image, a download or a followed release that comes from another registry,
+site or repository than the published one until the signer names it (`--allow-source`). It
 signs it with the release key
 in its own namespace, `linuxgsm-panel-addons`, so a catalog signature never passes as a release
 signature, nor the reverse, and publishes it on `release-signatures` as `catalog/<seq>.json` and
@@ -309,7 +315,7 @@ a game server's MariaDB/MySQL databases, the panel's own Let's Encrypt certifica
 owner's root cron page, readying a game account for add-on containers, websites' accounts and their
 web proxy, the websites' blocked visitors (fail2ban's ban, its growing ban's new end, unban and flush, run by its
 action as root, and the panel's list and its two Unblocks: the operator's, and a tenant's that lifts only the ban
-it checked), and more — 156 verbs.
+it checked), and more — 157 verbs.
 The narrowing is in the argument types:
 
 - The systemd verbs take a unit from an **exhaustive list** (`ssh`, `sshd`, `fail2ban`,
@@ -444,6 +450,8 @@ fetches nothing while the tree is in place, so that part is root-owned, hash-loc
 **Tailscale, if the panel set it up there, is not inert:** the host stays in your tailnet until you
 log it out. Nor are add-ons (B3, IW4MAdmin): each keeps starting at boot as its game account, holding
 the game's RCON password and its database login, so remove them on the server's Add-ons tab first.
+**Nor are websites:** each site stays online behind the host's web proxy, with ports 80 and 443 open, and no panel
+updates it or manages its bans any more, so delete the sites on the Websites page first if they should stop.
 The fail2ban whitelist file and the auto-block firewall rules stay too.
 The install guide's [Removing a host](../docs/install.md#removing-a-host) lists each with the commands that remove it.
 

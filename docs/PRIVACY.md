@@ -24,6 +24,7 @@ run yourself: there is no service behind it, no account to make, and nothing is 
 | Remote hosts: address, SSH user, SSH password or key **path**, pinned host key | Managing them over SSH | Encrypted; an SSH key file stays where you keep it |
 | Game servers, their settings and stats history (CPU, memory, players; a host's CPU, memory, disk and network traffic) | The dashboard and the History charts | Per-minute stats older than 14 days are deleted; hourly summaries older than a year are deleted; both go when you delete the server or host |
 | Database logins for game databases | The Databases page | Encrypted |
+| Kept copies of databases (made before a game server's or a website's database is deleted) | Getting a deleted database back | On the database's own host, readable by root only; removed after 30 days (checked daily) |
 | Alert devices (browser push subscriptions) and linked Telegram chats | Sending you your alerts | Encrypted; removed when you remove the device, unlink, or the account is deleted |
 | Alert channel tokens (Telegram, Discord, ntfy) | Sending alerts | Encrypted |
 | API tokens, 2FA backup codes, invite links | Signing in, inviting people | Stored only as hashes |
@@ -31,7 +32,7 @@ run yourself: there is no service behind it, no account to make, and nothing is 
 | The SFTP service's host key | Proving the SFTP service is this panel's | Encrypted in `config.json` (AES-256-GCM); never leaves the server |
 | The HTTPS certificate and its private key (`data/ssl`), your own or a Let's Encrypt one if you put one in | Serving HTTPS | The key is readable by the panel's account only (mode 0600); it never leaves the server and is not in the audit log, which records the certificate's name, issuer, expiry and fingerprint |
 | Websites: each site's name, kind, domains, limits and settings; who it is granted to | Running the sites on the Websites page | Each site's proxy token, object-cache password and app environment variables, an operator's own certificate key and a host's tunnel token are encrypted (AES-256-GCM); the site's files and database stay on its host, in the site's own account |
-| Websites' visitor logs | Only when you turn a site's access log on (off by default) | Kept in the host's journal 7 days, with each visitor's address reduced to its network (/24, /48) |
+| Websites' visitor logs | Only when you turn a site's access log on (off by default) | Kept in the host's journal for the days set in the websites' Security settings (7 by default, 1 to 90), with each visitor's address reduced to its network (/24, /48) |
 | Websites' blocked visitors | While a host's blocking is on (on by default): only sign-in attempts, requests for paths only scanners ask for, and the refused requests of an address while it is blocked, never other visits | The web proxy's security log, root only, kept two days: the time, the visitor's full address (a ban needs it), the method, the site's name and the status, no path, query, header or cookie. A blocked address, why and until when, is kept on the host while it is blocked; every ban and its end is in the audit log |
 | Panel backups | Restoring the panel | Kept 14 days by default (1–365, Panel Server → Panel → Backups); can be encrypted with a passphrase |
 

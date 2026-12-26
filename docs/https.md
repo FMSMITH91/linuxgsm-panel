@@ -110,9 +110,9 @@ certificate from a real certificate authority into the panel's built-in HTTPS, i
   "Load a renewed certificate automatically" on (the default), the panel copies the files again once
   a day and, when certbot has renewed the certificate (a later expiry date), loads it and restarts.
   This needs the helper, so install.sh must have been run as root, and the helper copies only a
-  certificate opened to the panel at install: run the installer once with
-  `sudo PANEL_TLS_LE_NAMES=panel.example.com bash install.sh` (a comma-separated list; `none` closes
-  it; an update keeps it). Any other certificate on the host, a mail server's or a website's, keeps
+  certificate opened to the panel at install: run the installer's root-owned copy once with
+  `cd / && sudo PANEL_TLS_LE_NAMES=panel.example.com bash /usr/local/lib/linuxgsm-panel/install.sh` (a
+  comma-separated list; `none` closes it; an update keeps it). Any other certificate on the host, a mail server's or a website's, keeps
   its private key root's alone.
 - **Paste a certificate.** The certificate with its full chain, and its private key without a
   passphrase, both PEM.
@@ -141,7 +141,8 @@ hand), then two years. A self-signed certificate never gets it.
 **Do not let it expire.** With HSTS, browsers refuse an expired certificate outright, with no
 "continue anyway"; the same goes for going back to the built-in certificate after HSTS was sent.
 The panel and the host's shell keep working. The "TLS certificate expiring" alert warns from 30
-days before the end; for Let's Encrypt it points at `sudo certbot renew --dry-run`.
+days before the end. For a Let's Encrypt certificate the panel reloads by itself it warns when the renewal is
+late (a quarter of the certificate's lifetime left: 22 days of 90), and points at `sudo certbot renew --dry-run`.
 
 ## Bans and blocks behind a proxy or tunnel
 

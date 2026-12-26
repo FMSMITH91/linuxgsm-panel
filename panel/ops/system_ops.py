@@ -2165,6 +2165,48 @@ def _update_touches_runtime(target_ref):
     return any(_is_runtime_path(f, rules) for f in files)
 
 
+# How far down the branch one status check looks, and how many of the releases there it asks GitHub about
+# (one anonymous request each, 60 an hour per address). Only the requests are few: commits that are no
+# release of their own cost a local look-up, and 25 of those above a waiting release hid it.
+_WALK_COMMITS = 200
+_WALK_REQUESTS = 25
+
+
+def _walk_to_verified(commits, signed, maintenance, contains_head):
+    """Find the newest release in `commits` (newest first) that has passed CI.
+
+    `asked` holds the commits GitHub was asked about, `newest` the first one's state ("unsigned" when
+    there was none), `target` the passing one and `above` its place in `commits`, `unread` and `why`
+    that the checks could not be read.
+
+    Asked in this order, the GitHub request last, since after a foxtrot push the walk is the other
+    branch's whole line and asking about each commit of it on every recheck spent the hour's limit:
+    a commit signed as maintenance (main/<sha>.inherit: tooling only, or nothing new in the CHANGELOG)
+    is no release of its own and never offered by itself, as it carries the previous release's name
+    ("Installed: 2026.12.19.2 · Available: 2026.12.19.2"), and its code reaches panels with the next
+    release; one that does not contain HEAD is no update to it; and the installer holds on one that is
+    not signed (see _release_gate_for).
+    """
+    out = {"asked": [], "newest": "unsigned", "target": None, "above": 0, "unread": False, "why": ""}
+    for idx, sha in enumerate(commits):
+        if len(out["asked"]) >= _WALK_REQUESTS:
+            break
+        if sha in maintenance or not contains_head(sha) or not signed(sha):
+            continue
+        _ci_unknown_why["reason"] = ""
+        state = _remote_ci_state(sha)
+        if not out["asked"]:
+            out["newest"] = state
+        out["asked"].append(sha)
+        if state == "passing":
+            out.update(target=sha, above=idx)
+            break       # anything above it is still unverified
+        if state == "unknown":
+            out.update(unread=True, why=_ci_unknown_why["reason"])
+            break       # the checks cannot be read: nothing below can be verified either
+    return out
+
+
 def _no_runtime_update(base, target_sha, ci_state, behind, behind_tip):
     """The status for a checkout that is behind only by docs, CI, test or tooling commits.
 
@@ -2575,17 +2617,13 @@ def _compute_update_status():
     # one whose origin _repo_slug did not recognise, which was that way permanently and silently.
     # The walk stops rather than going on down: whatever stopped one read stops the next (another
     # 8-second timeout each, up to 25 of them), and the card says why instead (below).
-    revs, _, rrc = _git(["rev-list", "--first-parent", "-n", "25", "HEAD.." + ref])
+    revs, _, rrc = _git(["rev-list", "--first-parent", "-n", str(_WALK_COMMITS), "HEAD.." + ref])
     commits = [c for c in (revs or "").split() if c]
     # behind_n > 0 here, so an empty walk is a failed read, not "nothing to offer": it fell
     # through to the silent up-to-date line with no reason at all.
     if rrc != 0 or not commits:
         return _r17a_unread_status(cur_ver, cur_sha, branch)
-    _ci_unknown_why["reason"] = ""
     walk_started = time.time()
-    # An unsigned tip is never a candidate (below), so GitHub is not asked about it.
-    tip_state = _remote_ci_state(commits[0]) if signed(commits[0]) else "unsigned"
-    unknown_why = _ci_unknown_why["reason"] if tip_state == "unknown" else ""
     # Only a commit that CONTAINS this checkout is an update to it, while the checkout is on the
     # branch — install.sh moves such a checkout only forward, and holds rather than move it
     # sideways (see _choose_update_target). After a foxtrot push (main fast-forwarded onto a branch
@@ -2607,38 +2645,17 @@ def _compute_update_status():
         _, _, arc = _git(["merge-base", "--is-ancestor", "HEAD", sha])
         return arc == 0
 
-    # Asked BEFORE the check-runs call, which is one anonymous GitHub request (60 an hour per IP)
-    # per commit: after a foxtrot push the walk is the other branch's whole line, and asking
-    # about each of them on every recheck while the merge was in CI spent the hour's limit, which
-    # then read as "pending" for the merge itself once it had passed.
-    target_sha, target_state, newer_unverified = None, tip_state, 0
-    unreadable = False
-    # A commit signed as maintenance (main/<sha>.inherit: tooling only, or nothing new in the
-    # CHANGELOG, so no release of its own) is never offered by itself: it carries the previous
-    # release's name, and the card read "Installed: 2026.12.19.2 · Available: 2026.12.19.2" for a
-    # one-comment change. Its code reaches panels with the next release, which contains it.
     maintenance = _saved_release_names()[1]
-    for idx, sha in enumerate(commits):
-        if not _contains_head(sha):
-            continue
-        # Only a signed release is a candidate: the installer holds on any other (see
-        # _release_gate_for). Asked before the CI state, which costs a GitHub request.
-        if not signed(sha) or sha in maintenance:
-            continue
-        if idx == 0:
-            st = tip_state
-        else:
-            _ci_unknown_why["reason"] = ""
-            st = _remote_ci_state(sha)
-            if st == "unknown":
-                unknown_why = _ci_unknown_why["reason"]
-        if st == "passing":
-            target_sha, target_state, newer_unverified = sha, st, idx
-            break   # newest verified commit — anything above it is still unverified
-        if st == "unknown":
-            unreadable = True
-            break   # the checks cannot be read: nothing below can be verified either
-    _ci_note_walk(walk_started, commits, target_sha)
+    if maintenance.issuperset(commits):
+        # Maintenance commits only: no release is waiting, and nothing to ask GitHub about.
+        return _no_runtime_update(base, commits[0], "passing", behind_n, behind_n)
+    walk = _walk_to_verified(commits, signed, maintenance, _contains_head)
+    target_sha, newer_unverified = walk["target"], walk["above"]
+    tip_state = target_state = walk["newest"]
+    if target_sha:
+        target_state = "passing"
+    unreadable, unknown_why = walk["unread"], walk["why"]
+    _ci_note_walk(walk_started, walk["asked"], target_sha)
 
     if not target_sha:
         # Nothing in range has cleared CI. Do NOT offer an update here, because the installer will
@@ -2689,7 +2706,7 @@ def _compute_update_status():
     if stop_sha is None:
         # Held by the stop: the walk's verified commit is not offered, and the status names the
         # stop and why (the debug report's Updates section reads it).
-        _ci_note_walk(walk_started, commits, None)
+        _ci_note_walk(walk_started, walk["asked"], None)
         return {**base, "update_available": False, "ci_state": target_state, "behind": behind_n,
                 "behind_tip": behind_n, "target_sha": target_sha,
                 "held_by_stop": {"sha": stop, "state": target_state},
@@ -2698,7 +2715,7 @@ def _compute_update_status():
     after_stop = {}
     if stop_sha != target_sha:
         # Offered: the stop, with the walk's verified commit after it (recorded as what was offered).
-        _ci_note_walk(walk_started, commits, stop_sha)
+        _ci_note_walk(walk_started, walk["asked"], stop_sha)
         after_stop = {"stop_sha": stop_sha, "stop_final": target_sha}
         target_sha, behind_target = stop_sha, stop_behind or behind_target
     # Don't nag if everything between here and the verified target is docs/CI/tests only — those

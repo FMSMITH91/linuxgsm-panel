@@ -535,7 +535,11 @@ def _write_archive(tmp, dest, passphrase):
     """Stage the members in the temp dir `tmp` and write the archive to the claimed `dest`.
 
     Encrypted under `passphrase` when it is set. Raises on any failure; create_backup cleans up.
+    The packing is seconds of compression on a large history, so it runs on a worker thread
+    (run_off_hub) and the panel keeps answering. The copy comes first and stays here, so the key
+    ring's lock is never held while a thread is waited for.
     """
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
     # Under the key ring's lock: a rotation or the removal of a retired key between the database
     # copy and the key copy would pair panel.db with a ring missing a key its values need.
     with cred_key_lock():
@@ -544,6 +548,11 @@ def _write_archive(tmp, dest, passphrase):
                             (CRED_KEY_FILE, "cred_key")):
             if os.path.exists(src):
                 shutil.copy2(src, os.path.join(tmp, member))
+    run_off_hub(_pack_archive, tmp, dest, passphrase)
+
+
+def _pack_archive(tmp, dest, passphrase):
+    """The archive of the members staged in `tmp`, compressed (and encrypted) to `dest`."""
     # Built inside the temp dir when encrypting, so a plaintext archive never exists in
     # data/backups even briefly — a crash mid-encrypt must not leave an unencrypted skeleton
     # key sitting in the directory the user thinks is encrypted.
@@ -611,13 +620,18 @@ def prune_backups(keep_days=None):
     return removed
 
 
+class DailyBackupFailed(RuntimeError):
+    """A daily panel backup was due and none was made; str() is create_backup's reason."""
+
+
 def daily_backup_tick():
     """Take a daily backup when one is due; called periodically by the panel's background thread.
 
     If daily backups are enabled and the newest daily one is >~24h old (or none exists), make one
     and prune old dailies. With a time of day set (Settings > Schedules), one is taken at the first
     pass after that time once the newest daily backup is older than it; the backup ticker passes
-    hourly, so within the hour after. Cheap no-op otherwise. Returns True if a backup was taken.
+    hourly, so within the hour after. Cheap no-op otherwise. True when a backup was taken, False
+    when none was due; one that was due and failed raises DailyBackupFailed.
     """
     from panel.services import schedules as _sched   # lazy: services import ops, not the reverse
     cfg = load_config()
@@ -631,10 +645,37 @@ def daily_backup_tick():
             return False
     elif time.time() - newest < 23 * 3600:      # ~daily, with slack so a slightly-early tick is fine
         return False
-    ok, _ = create_backup("daily")
-    if ok:
-        prune_backups()
-    return ok
+    ok, why = create_backup("daily")
+    if not ok:
+        raise DailyBackupFailed(why)
+    prune_backups()
+    return True
+
+
+# When the running streak of failed daily panel backups began, kept in config.json so a restart (the
+# panel restarts daily on a self-update) does not start it over; in memory too, for when config.json
+# refuses the write.
+_DAILY_FAILING = "daily_backup_failing_since"
+_daily_failing = [0]
+
+
+def daily_failure_is_news():
+    """Note a failed daily backup; True only for the first since the last one that worked."""
+    if _daily_failing[0] or _r15a_cfg_int(load_config().get(_DAILY_FAILING, 0), 0):
+        return False
+    now = _daily_failing[0] = int(time.time())
+    try:
+        update_config(lambda cfg: cfg.update({_DAILY_FAILING: now}))
+    except Exception:  # noqa: BLE001 - the mark in memory stands
+        _log.warning("could not save that the daily backup is failing", exc_info=True)
+    return True
+
+
+def daily_worked():
+    """No daily backup is owed: a streak of failures is over, so the next failure is news again."""
+    _daily_failing[0] = 0
+    if load_config().get(_DAILY_FAILING):
+        update_config(lambda cfg: cfg.pop(_DAILY_FAILING, None))
 
 
 def _service_restart_launcher(script_path):
@@ -809,7 +850,7 @@ def _archive_members_refusal(src):
     regular file.
     """
     try:
-        with tarfile.open(src, "r:gz") as tar:
+        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
             members = tar.getmembers()
         names = [m.name for m in members]
         # Every member a REGULAR file, too. The extraction in _restore_validated copies only
@@ -913,6 +954,31 @@ _R30_PAST_FREE = ("The archive says it unpacks to more than the free disk space 
                   "it was not restored. Nothing on this panel was changed.")
 
 
+# A tar record that describes the next member (its long name, its pax values) and its largest size here.
+# The panel's own archives hold pax records of some 30 bytes (a member's time).
+_TAR_NOTES = frozenset((tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                        tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK))
+_TAR_NOTE_MAX = 64 * 1024
+
+
+class _ArchiveMember(tarfile.TarInfo):
+    """A member of an archive someone may have made by hand: what tarfile reads whole is bounded.
+
+    tarfile reads a describing record into memory before it hands out any member, so no check of the
+    members sees it: a 300 KB archive with one of 300 MB of zeros took 600 MB. _proc_member is the
+    method tarfile gives subclasses for this. A sparse member's map is read the same way, and the
+    panel writes none.
+    """
+
+    def _proc_member(self, *args):
+        if self.type == tarfile.GNUTYPE_SPARSE or (self.type in _TAR_NOTES and self.size > _TAR_NOTE_MAX):
+            raise tarfile.ReadError("a record no panel backup holds")
+        return super()._proc_member(*args)
+
+    def _proc_gnusparse_10(self, *_args):
+        raise tarfile.ReadError("a sparse member")
+
+
 def _upload_bomb_refusal(path, bound=None):
     """Why the plain tar.gz at `path` is not shaped like a panel backup, read one header at a time, or "".
 
@@ -930,7 +996,7 @@ def _upload_bomb_refusal(path, bound=None):
         bound = os.path.getsize(path) * _UPLOAD_RATIO + _UPLOAD_SLACK
         past = "The archive says it unpacks to far more than a panel backup does, so it was not read further."
     try:
-        with tarfile.open(str(path), "r:gz") as tar:
+        with tarfile.open(str(path), "r:gz", tarinfo=_ArchiveMember) as tar:
             declared = seen = 0
             for member in tar:
                 declared += max(0, member.size)
@@ -1110,9 +1176,15 @@ _SHAPE_OBJECTS = {"TRIGGER": i18n.Sentence("a trigger"), "VIEW": i18n.Sentence("
                   "VIRTUAL": i18n.Sentence("a virtual table")}
 
 
+def _integrity_rows(con):
+    """Every page of the database checked by SQLite itself, which takes a worker thread on a large one."""
+    return con.execute("PRAGMA integrity_check").fetchall()
+
+
 def _schema_refusal(con):
     """Why the schema of the database on `con` could change or hide a value, or None."""
-    ok = [r[0] for r in con.execute("PRAGMA integrity_check").fetchall()]
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
+    ok = [r[0] for r in run_off_hub(_integrity_rows, con)]
     if ok != ["ok"]:
         # An index is a SECOND copy of the values it covers, and SQLite answers a query from it
         # whenever it covers every column asked for — measured: with an index whose entries
@@ -1289,7 +1361,8 @@ def _restore_bad_rows(db_path, fernet):
     # cannot vouch for. Raises sqlite3.Error for a file SQLite cannot read.
     #
     # Read-only: nothing in the archive's database runs or changes while it is being checked.
-    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(db_path), uri=True)
+    # check_same_thread off: _schema_refusal hands the connection to a worker thread and waits for it.
+    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(db_path), uri=True, check_same_thread=False)
     try:
         found, shape_problem = _restore_shape(con)
         if shape_problem:
@@ -1310,7 +1383,7 @@ def _restore_db_refusal(src):
     """
     tmpd = tempfile.mkdtemp(prefix="lgsm-bk-chk-")
     try:
-        with tarfile.open(src, "r:gz") as tar:
+        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
             names = tar.getnames()
             if "panel.db" not in names:
                 return ""        # nothing replaces panel.db, so the live rows stay as they are
@@ -1445,7 +1518,7 @@ def _stage_archive(src):
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage, mode=0o700, exist_ok=True)
     try:
-        with tarfile.open(src, "r:gz") as tar:
+        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
             for m in tar.getmembers():
                 if m.name in _MEMBERS and m.isfile():
                     tar.extract(m, stage)   # names already whitelisted: _archive_members_refusal
@@ -1784,6 +1857,9 @@ def remove_game_schedule(sid):
         wipes = cfg.get("wipe_schedules")      # the scheduled Rust wipe, which is per server too
         if isinstance(wipes, dict):
             wipes.pop(str(sid), None)
+        stopped = cfg.get("stopped_by_job")    # a job had stopped it (services/stopped_servers)
+        if isinstance(stopped, dict):
+            stopped.pop(str(sid), None)
     update_config(_mut)
 
 

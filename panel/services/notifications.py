@@ -26,7 +26,7 @@ import urllib.request
 from panel.core import i18n
 from panel.core import runtime_stats
 from panel.core.config import load_config, update_config, encrypt_secret, decrypt_secret
-from panel.services import chat_privacy
+from panel.services import alert_retry, chat_privacy
 
 _log = logging.getLogger("notifications")
 
@@ -46,6 +46,7 @@ EVENTS = {
     "backup_failed":      ("A backup fails", True),
     "update_available":   ("A panel update is available", True),
     "os_updates":         ("A host has OS package updates waiting (security ones called out)", True),
+    "website_disk":       ("A website nears its disk limit, or is stopped for passing it", True),
     "auto_update_failed": ("An automatic update fails (the item is put back on what it ran before)", True),
     "cert_expiring":      ("A TLS certificate is expiring soon: the panel's, or one you gave a website", True),
     "admin_login":        ("A super admin signs in", True),
@@ -697,7 +698,7 @@ def _post(url, data, headers, allow_configured_host=False, provider="?", private
                      _PROVIDER_LABELS.get(provider, "?"), _code)
         # For the debug report (R63): the provider's int status, never anything read off the body.
         runtime_stats.put("notify", "%s|last_http" % _PROVIDER_LABELS.get(provider, "?"), _code)
-        return False, "rejected"
+        return False, alert_retry.refused("rejected", _code)
     except (urllib.error.URLError, OSError, ValueError) as e:
         return False, _not_sent_reason(e, provider)
 
@@ -718,7 +719,9 @@ def _not_sent_reason(e, provider):
     # name is a stdlib literal and says the same thing at this level (cannot resolve /
     # refused / timed out / TLS), which is all a debug line here needs.
     _log.debug("notification POST failed (%s)", e.__class__.__name__)
-    return "unreachable"
+    # urllib wraps what fails while connecting or sending in a URLError; what fails while the answer
+    # is awaited is raised as it is, and the message may have been taken then (alert_retry).
+    return alert_retry.NotTaken("unreachable") if isinstance(e, urllib.error.URLError) else "unreachable"
 
 
 def send_telegram(token, chat_id, text):
@@ -739,10 +742,12 @@ def send_telegram(token, chat_id, text):
     if ok:
         return True, ""
     if reason == "unreachable":
-        return False, "couldn't reach api.telegram.org — check the host's outbound network / firewall."
-    return False, ("Telegram rejected it — the bot token or chat ID is wrong, or you haven't messaged "
-                   "the bot yet. Re-copy the token from @BotFather, use your numeric ID from "
-                   "@userinfobot, and press Start in the bot's chat.")
+        return False, alert_retry.like(
+            reason, "couldn't reach api.telegram.org — check the host's outbound network / firewall.")
+    return False, alert_retry.like(reason, (
+        "Telegram rejected it — the bot token or chat ID is wrong, or you haven't messaged "
+        "the bot yet. Re-copy the token from @BotFather, use your numeric ID from "
+        "@userinfobot, and press Start in the bot's chat."))
 
 
 def telegram_typing(token, chat_id):
@@ -756,6 +761,11 @@ def telegram_typing(token, chat_id):
     body = urllib.parse.urlencode({"chat_id": chat_id, "action": "typing"}).encode()
     return _post(url, body, {"Content-Type": "application/x-www-form-urlencoded"},
                  provider="telegram")[0]
+
+
+# What one getUpdates answer may hold: 100 messages of 4,096 characters, each written as a \uXXXX escape,
+# are over 2 MB before their entities; cut short, the answer is no JSON and none of it is ever read.
+_UPDATES_MAX = 8_000_000
 
 
 def telegram_get_updates(token, offset=None, timeout=25):
@@ -784,7 +794,7 @@ def telegram_get_updates(token, offset=None, timeout=25):
         # asked — the one thing _post's comment above says no provider needs. A 3xx is now an
         # HTTPError, a URLError, so this answers None like any other failed poll.
         with _OPENER.open(req, timeout=timeout + 5) as resp:  # nosec B310 - https, host-literal, no redirects
-            data = json.loads(resp.read(2_000_000).decode("utf-8", "replace"))
+            data = json.loads(resp.read(_UPDATES_MAX).decode("utf-8", "replace"))
         # A reply that is not an object (a list, a bare number) raised AttributeError here, out of
         # a function that promises never to raise; a `result` that is not a list is no updates.
         if not isinstance(data, dict):
@@ -951,8 +961,8 @@ def send_discord(webhook, text):
     if ok:
         return True, ""
     if reason == "unreachable":
-        return False, "couldn't reach discord.com — check the host's outbound network."
-    return False, "Discord rejected it — the webhook URL is wrong or was deleted."
+        return False, alert_retry.like(reason, "couldn't reach discord.com — check the host's outbound network.")
+    return False, alert_retry.like(reason, "Discord rejected it — the webhook URL is wrong or was deleted.")
 
 
 # send_ntfy's answer for each reason _post gives for a message it did not send.
@@ -999,7 +1009,7 @@ def send_ntfy(server, topic, token, text, private_network=None):
                        allow_configured_host=True, provider="ntfy", private_ok=bool(private_network))
     if ok:
         return True, ""
-    return False, _NTFY_NOT_SENT.get(reason, _NTFY_REJECTED)
+    return False, alert_retry.like(reason, _NTFY_NOT_SENT.get(reason, _NTFY_REJECTED))
 
 
 # ── Discord command bot (Gateway) ──────────────────────────────
@@ -1318,31 +1328,48 @@ def _alert_messages(items):
 
 
 def _deliver_alerts(items):
-    """Send queued alerts to every enabled channel, CHECKING each result. Never raises.
+    """Send queued alerts to every enabled channel; what a provider did not take is tried once more."""
+    missed = [m for keys, text in _alert_messages(items) for m in _send_to_channels(keys, text)]
+    if missed and alert_retry.later(_second_try, missed):
+        for name, _keys, _text in missed:
+            runtime_stats.bump("notify", "%s|retried" % name)
+
+
+def _second_try(missed):
+    """alert_retry's callback: each message a channel did not take, to that channel alone, never a third time."""
+    for name, keys, text in missed:
+        _send_to_channels(keys, text, only=name)
+
+
+def _send_to_channels(keys, text, only=None):
+    """Send one message to every enabled channel (or `only` one), CHECKING each result. Never raises.
 
     The channel settings are read here, at send time: an alert queued a moment before a channel
-    was switched off is not sent to it.
+    was switched off is not sent to it. -> [(channel, keys, text)] of those that did not take it.
     """
     cfg = _cfg()
     tg = cfg.get("telegram") or {}
     dc = cfg.get("discord") or {}
     nt = cfg.get("ntfy") or {}
-    for keys, text in _alert_messages(items):
-        for _name, _enabled, _send in _channel_senders(tg, dc, nt, text):
-            if not _enabled:
-                continue
-            # Each result is CHECKED. They were called as bare statements, so a provider that
-            # refused every message left no trace at all — see _post's HTTPError branch. And each
-            # channel on its own: one sender that raises no longer stops the others.
-            try:
-                _ok, _why = _send()
-            except Exception:
-                _log.debug("notify send to %s failed", _name, exc_info=True)
-                runtime_stats.bump("notify", "%s|error" % _name)
-                continue
-            _count_delivery(_name, _ok, _why)
-            if not _ok:
-                _log.warning("notification to %s failed (%s): %s", _name, keys, _why)
+    missed = []
+    for _name, _enabled, _send in _channel_senders(tg, dc, nt, text):
+        if not _enabled or only not in (None, _name):
+            continue
+        # Each result is CHECKED. They were called as bare statements, so a provider that
+        # refused every message left no trace at all — see _post's HTTPError branch. And each
+        # channel on its own: one sender that raises no longer stops the others.
+        try:
+            _ok, _why = _send()
+        except Exception:
+            _log.debug("notify send to %s failed", _name, exc_info=True)
+            runtime_stats.bump("notify", "%s|error" % _name)
+            continue
+        _count_delivery(_name, _ok, _why)
+        if not _ok:
+            _log.warning("notification to %s failed (%s): %s", _name, keys, _why)
+            if isinstance(_why, alert_retry.NotTaken):
+                missed.append((_name, keys, text))
+    return missed
 
 
 # What a sender's detail text says, as the fixed word the debug report counts (R63). The detail is a

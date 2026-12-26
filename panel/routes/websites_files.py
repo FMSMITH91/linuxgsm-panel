@@ -1,4 +1,4 @@
-"""A website's file manager: list, read, download, upload, save, new folder, rename, delete, unpack an archive.
+"""A website's file manager: list, read, download, upload, save, new folder or file, rename, delete, unpack an archive.
 
 EDIT_WEBSITE_FILES on the site (site_for, 404 otherwise): changing a PHP site's files runs code as
 that site, which is why it is its own permission. Every operation runs as the site's account (never
@@ -33,6 +33,8 @@ S_TOO_LARGE = "The file is larger than the {mb} MB this website has free."
 # The file layer answers a name already taken with an internal marker (files.CREATE_EXISTS, RENAME_EXISTS), never
 # meant for a page: each is said here as the game servers' file routes say it (OWASP Error Handling Cheat Sheet:
 # no internal value reaches the user).
+S_NOT_HELD = ("This host's kernel cannot keep changes inside this website's folder (it has no Landlock), so its files "
+              "are not opened here. Use the host's standard Ubuntu kernel.")
 S_CREATE_EXISTS = ("Something with that name already exists in this folder. "
                    "Nothing was created — choose another name.")
 S_RENAME_EXISTS = ("Something with that name already exists in this folder. "
@@ -109,13 +111,14 @@ def _read_routes(app):
             return refused
         with _files.confined_to(_wf.DOCROOT):
             info = _files.stat_path(site.remote, site.account, rel)
-        if not info:
-            return _w.say(404, "That file is not there, or the host did not answer.")
-        is_dir = info["type"] == "d"
+            if not info:
+                return _w.say(404, "That file is not there, or the host did not answer.")
+            is_dir = info["type"] == "d"
+            # Asked for in here: the download is read after this block, and keeps the folder it was asked in.
+            blocks = _files.stream_path(site.remote, site.account, info["rel"], as_tar=is_dir,
+                                        limit=None if is_dir else info["size"])
         _w.audit(site, "website_files_download", _wf.page_rel(rel) + (" (as .tar.gz)" if is_dir else ""))
-        resp = Response(_files.stream_path(site.remote, site.account, info["rel"], as_tar=is_dir,
-                                           limit=None if is_dir else info["size"]),
-                        mimetype="application/gzip" if is_dir else "application/octet-stream")
+        resp = Response(blocks, mimetype="application/gzip" if is_dir else "application/octet-stream")
         if not is_dir:
             resp.headers["Content-Length"] = str(info["size"])
         resp.headers["Content-Disposition"] = _attachment_header(info["name"] + (".tar.gz" if is_dir else ""))
@@ -170,12 +173,15 @@ def _path_routes(app):
         site = _wa.site_for(current_user, site_id, EDIT_WEBSITE_FILES)
         data = _w.body()
         rel, name = _rel(_w.field(data, "path")), _w.field(data, "name")
+        # An empty file too (kind "file"): create_path never replaces a name that is there, as a save would.
+        is_file = _w.field(data, "kind") == "file"
         refused = _w.say(400, S_BAD_PATH) if not rel else _account_refusal(site)
         if refused:
             return refused
         with _files.confined_to(_wf.DOCROOT):
-            ok, said = _files.create_path(site.remote, site.account, rel, name, "folder")
-        return _write_answer(site, "website_files_mkdir", ok, said, "%s/%s" % (_wf.page_rel(rel), name))
+            ok, said = _files.create_path(site.remote, site.account, rel, name, "file" if is_file else "folder")
+        return _write_answer(site, "website_files_create" if is_file else "website_files_mkdir", ok, said,
+                             "%s/%s" % (_wf.page_rel(rel), name))
 
     @app.route("/websites/<int:site_id>/files/rename", methods=["POST"])
     @login_required
@@ -213,7 +219,8 @@ def _extract_routes(app):
                    else _account_refusal(site))
         if refused:
             return refused
-        return _extract(site, rel, fs)
+        with _wf.one_unpack() as mine:
+            return _extract(site, rel, fs) if mine else _w.say(409, _wf.S_UNPACKING)
 
 
 def _extract(site, rel, fs):
@@ -235,6 +242,7 @@ def _extract(site, rel, fs):
 
 def register(app):
     """The file manager routes."""
+    app.register_error_handler(_files.FolderNotHeld, lambda _exc: _w.say(502, S_NOT_HELD))
     _read_routes(app)
     _write_routes(app)
     _path_routes(app)

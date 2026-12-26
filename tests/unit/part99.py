@@ -269,7 +269,7 @@ if _out99 is not None:
 # line, so the rows stayed as before the action and the pressed button kept its spinner for good.
 _name99 = "mods: a failed re-list after an action"
 _out99 = _js99(_name99, (
-    "var serverId = 1; function _tr(s){ return s; } function esc(s){ return escapeHtml(s); }\n"
+    "var serverId = 1, SF_CAN = {mods: true}; function _tr(s){ return s; } function esc(s){ return escapeHtml(s); }\n"
     "function modsMsg(t, cls){ const m = document.getElementById('mods-msg'); m.textContent = t || ''; }\n"
     "let queue = []; global.fetch = () => { const d = queue.shift();\n"
     "  return d === undefined ? Promise.reject(new Error('x'))\n"
