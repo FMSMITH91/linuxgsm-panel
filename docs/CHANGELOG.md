@@ -51,7 +51,8 @@ dated section below lists what that day's releases changed, newest first; the nu
 - **The file editors keep line endings.** Saving a file with Windows line endings no longer changes every
   line, and a file that is not UTF-8 text is refused instead of damaged by a save.
 - **A failed update rolls back more reliably.** The panel is stopped before the old version is put back and
-  always started again afterwards, and only one install or update runs at a time.
+  always started again afterwards, and only one install or update runs at a time. The update's log on the
+  host's page now also shows how a rolled-back update ended.
 - **App and image updates never go backwards.** The daily check skips a release its publisher took back, and
   moves a release together with its images.
 - **Other pages no longer wait while the panel sends alerts or makes its backup.** An alert that could not be

@@ -4653,8 +4653,10 @@ if [[ "${IS_UPDATE}" -eq 1 ]]; then
     if [[ -f "${BACKUP}/data.tgz" ]]; then
         # Not the breached-password list either: data.tgz leaves it out (the snapshot's comment),
         # so wiping it here would leave the panel without it until a later update fetched it.
-        ${TREE_SUDO:-} find "${PANEL_DIR}/data" -mindepth 1 -maxdepth 1 ! -name .backups ! -name common-passwords-100k.txt -exec rm -rf {} + 2>/dev/null || true
-        if ! ${TREE_SUDO:-} tar -C "${PANEL_DIR}/data" -xzf "${BACKUP}/data.tgz"; then
+        # Nor self-update.log: this very run writes it (the helper holds it open), and the snapshot has it
+        # as it was at [1/6]. Put back, the update card never saw how the update ended.
+        ${TREE_SUDO:-} find "${PANEL_DIR}/data" -mindepth 1 -maxdepth 1 ! -name .backups ! -name common-passwords-100k.txt ! -name self-update.log -exec rm -rf {} + 2>/dev/null || true
+        if ! ${TREE_SUDO:-} tar -C "${PANEL_DIR}/data" --exclude=./self-update.log -xzf "${BACKUP}/data.tgz"; then
             die "Update FAILED, and so did the rollback: the data snapshot could not be unpacked.
      ${PANEL_DIR}/data is INCOMPLETE — the database and encryption keys are missing. Restore by hand from:
        ${BACKUP}/data.tgz"

@@ -323,6 +323,11 @@ def _rollback347(tag, wal=False, chown_rc=0, late=""):
     _put347(os.path.join(pd, "data", "panel.db"), "NEW DB\n")
     _put347(os.path.join(pd, "data", "panel.db-wal"), "NEW WAL\n")
     os.makedirs(backup)
+    # The update's own log: as it was when the snapshot was taken, and still being written by the run's parent.
+    _put347(os.path.join(old, "data", "self-update.log"), "[1/6]\n")
+    held = open(os.path.join(pd, "data", "self-update.log"), "w", encoding="utf-8")  # noqa: SIM115
+    held.write("[1/6]\n[6/6]\n")
+    held.flush()
     rc, out = _bash347(
         "set -euo pipefail\nPANEL_DIR=%s\nBACKUP=%s\nPANEL_USER=%s\nRUN_AS_ROOT=1\nHEALTH_CODE=500\nFROM_VER=1\n"
         "TO_VER=2\nTREE_SUDO=''\n" % (pd, backup, _ME347) + _SAY347
@@ -332,6 +337,8 @@ def _rollback347(tag, wal=False, chown_rc=0, late=""):
         + "install_deps() { :; }\nensure_tree_modes() { :; }\nrestore_service_unit() { :; }\n"
         "_chown_panel_tree() { return %d; }\nhealth_check() { HEALTH_CODE=302; echo HEALTH >> \"$LOG\"; }\n" % chown_rc
         + _ROLLBACK347 + "\n", d, {"LOG": os.path.join(d, "log")})
+    held.write("=== installer exit 1 ===\n")
+    held.close()
     return rc, out, (_text347(d, "log") or "").splitlines(), pd
 
 
@@ -342,6 +349,9 @@ check("install.sh rollback: the service is stopped before the first file of the 
 check("install.sh rollback: ...and the old code and database are in place again (control)",
       _text347(_r347[3], "app.py") == "OLD" and _text347(_r347[3], "data", "panel.db") == "OLD DB"
       and "Rollback succeeded" in _r347[1], repr(_r347))
+check("install.sh rollback: the update's own log is not put back to what it was at the snapshot, and still takes the "
+      "line that says how the update ended",
+      _text347(_r347[3], "data", "self-update.log") == "[1/6]\n[6/6]\n=== installer exit 1 ===", repr(_ls347(_r347[3], "data")))
 _r347 = _rollback347("rb-late", late='echo LATE > "$PANEL_DIR/data/panel.db-wal"; echo x > "$PANEL_DIR/data/panel.db-shm"')
 check("install.sh rollback: a panel.db-wal or -shm that is not the snapshot's is not left beside the restored database",
       _text347(_r347[3], "data", "panel.db-wal") is None and _text347(_r347[3], "data", "panel.db-shm") is None
