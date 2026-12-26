@@ -7,7 +7,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@lhci/cli": "0.17.0",
-    "puppeteer-core": "26.1.0"
+    "@lhci/cli": "0.18.0",
+    "puppeteer-core": "26.3.0"
   }
 }

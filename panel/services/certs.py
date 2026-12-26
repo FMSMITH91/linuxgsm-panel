@@ -103,7 +103,7 @@ def _expiry_text(days, own, source=""):
             "new one." % days)
 
 
-# OWASP Transport Layer Security Cheat Sheet: ECDSA P-256 keys, SHA-256 signatures, and certificates
+# OWASP Transport Layer Security Cheat Sheet: ECDSA P-384 keys, SHA-256 signatures, and certificates
 # that do not live for years. 397 days is the longest validity browsers accept for any certificate;
 # a new one is made at start-up once fewer than 30 days remain (the expiry notice warns before that).
 _CERT_DAYS = 397

@@ -2733,8 +2733,14 @@ LogNamespace=lgsm-web-proxy
 [Install]
 WantedBy=multi-user.target
 """
-# Access logs (off unless a site turns them on) are kept 7 days in the proxy's own journal namespace.
-WEB_JOURNAL_TEXT = "# Written by linuxgsm-panel: the web proxy's own journal.\n[Journal]\nMaxRetentionSec=7day\n"
+# Access logs (off unless a site turns them on) are kept 7 days in the proxy's own journal namespace, or the days the
+# configuration names on its second line (websites_proxy._log_days_line). journald deletes whole files, and starts a
+# new one only once a month by itself: a file a day is what makes the days true.
+WEB_LOG_DAYS = 7
+WEB_JOURNAL_TEXT = ("# Written by linuxgsm-panel: the web proxy's own journal.\n[Journal]\nMaxRetentionSec=%dday\n"
+                    "MaxFileSec=1day\n")
+WEB_JOURNAL_UNIT = "systemd-journald@lgsm-web-proxy.service"
+_WEB_LOG_DAYS_RE = re.compile(r"[^\n]*\n# access-log-days ([1-9][0-9]?)\n")
 WEB_REBIND_UNIT_TEXT = """# Written by linuxgsm-panel: the web proxy's listen addresses, re-read (website-proxy-rebind).
 [Unit]
 Description=linuxgsm-panel web proxy listen addresses
@@ -3064,7 +3070,7 @@ def do_website_proxy_install(args, content):
     _web_write(WEB_PROXY_UNIT_FILE, WEB_PROXY_UNIT_TEXT.encode(), WEB_FILE_ROOT)
     _web_write(WEB_REBIND_UNIT_FILE, WEB_REBIND_UNIT_TEXT.encode(), WEB_FILE_ROOT)
     _web_write(WEB_REBIND_TIMER_FILE, WEB_REBIND_TIMER_TEXT.encode(), WEB_FILE_ROOT)
-    _web_write(WEB_JOURNAL_CONF, WEB_JOURNAL_TEXT.encode(), WEB_FILE_ROOT)
+    _web_write(WEB_JOURNAL_CONF, (WEB_JOURNAL_TEXT % WEB_LOG_DAYS).encode(), WEB_FILE_ROOT)
     if not os.path.exists(WEB_PROXY_CONF):
         empty = WEB_CONF_HEAD + ": no site yet.\n{\n\tadmin off\n\tpersist_config off\n}\nhttp:// {\n\tabort\n}\n"
         _web_write(WEB_PROXY_CONF, empty.encode(), WEB_FILE_PROXY, 0, pw.pw_gid)
@@ -3317,10 +3323,25 @@ def do_website_proxy_apply(args, content):
     sys.stdout.write("valid=yes\nbind=%s\n" % " ".join(binds))
     rc = _web_start(old, pw)
     if rc == 0:
+        _web_keep_logs(text)
         _web_prune_certs(files)
         if guard is not None:
             _web_guard_apply(guard, pw)       # its outcome is printed (guard=); the proxy runs either way
     return rc
+
+
+def _web_keep_logs(text):
+    """Keep the proxy's journal for the days the running configuration `text` names (WEB_LOG_DAYS when it names none).
+
+    journald reads its settings only when it starts, so its instance for the proxy is restarted when they changed; it
+    keeps the proxy's log stream across that (systemd's file descriptor store).
+    """
+    m = _WEB_LOG_DAYS_RE.match(text)
+    days = int(m.group(1)) if m and int(m.group(1)) <= 90 else WEB_LOG_DAYS
+    want = (WEB_JOURNAL_TEXT % days).encode()
+    if _web_read(WEB_JOURNAL_CONF) != want:
+        _web_write(WEB_JOURNAL_CONF, want, WEB_FILE_ROOT)
+        _run_quiet([resolve("systemctl"), "try-restart", WEB_JOURNAL_UNIT], timeout=60)
 
 
 def _web_log_dir_first(guard, pw):
@@ -3576,18 +3597,19 @@ FROM ${BUILDER_IMAGE} AS build
 # GOINSECURE), whatever the builder image sets: unset, Go checks every module. An empty GONOSUMDB is not enough, as
 # Go then falls back to GOPRIVATE. The module list is read from a file, not a pipe, so either command failing fails
 # the build without relying on the shell's pipefail.
-# golang.org/x/net/html at v0.62.0 or later: Caddy 2.11.9 asks for v0.60.0, whose HTML parser has a denial of service
-# (CVE-2026-78661) and is linked into the binary. Go builds with the highest version any module asks for, so this
-# only raises the floor: a later Caddy that needs a newer x/net still gets its own. It is a no-op once the catalog's
-# Caddy asks for v0.62.0 or later itself, and can then go. github.com/klauspost/compress at v1.20.2 or later, the
-# same way: Caddy 2.11.9 asks for v1.20.1, whose zstd decoder panics on a crafted frame (CVE-2026-116591).
+# golang.org/x/net/html at v0.64.0 or later: Caddy 2.11.9 asks for v0.60.0, whose HTML parser and HTTP/2 code have
+# denials of service (CVE-2026-78661, CVE-2026-97044) and are linked into the binary. Go builds with the highest
+# version any module asks for, so this only raises the floor: a later Caddy that needs a newer x/net still gets its
+# own. It is a no-op once the catalog's Caddy asks for v0.64.0 or later itself, and can then go.
+# github.com/klauspost/compress at v1.20.2 or later, the same way: Caddy 2.11.9 asks for v1.20.1, whose zstd decoder
+# panics on a crafted frame (CVE-2026-116591).
 ARG PANEL_CADDY_VERSION
 ARG CACHE_MODULE
 ARG CACHE_VERSION
 ENV GOFLAGS=-mod=mod GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org XCADDY_SETCAP=0
 RUN env -u GOPRIVATE -u GONOSUMDB -u GONOPROXY -u GOINSECURE \
         xcaddy build "v${PANEL_CADDY_VERSION}" --with "${CACHE_MODULE}@${CACHE_VERSION}" \
-        --with golang.org/x/net/html@v0.62.0 --with github.com/klauspost/compress@v1.20.5 \
+        --with golang.org/x/net/html@v0.64.0 --with github.com/klauspost/compress@v1.20.5 \
         --output /usr/bin/caddy-cache \
     && /usr/bin/caddy-cache list-modules > /tmp/caddy-modules \
     && grep -qx "http.handlers.cache" /tmp/caddy-modules
