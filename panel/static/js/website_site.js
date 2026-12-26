@@ -659,6 +659,18 @@
   };
 
   // ── settings (administrators) ──
+  // A field the person changed since it was last filled keeps what they typed: the page reads the site again after
+  // every action, and while it is being set up. `el._shown` is what the panel put there (or last saved).
+  function held(el) { return el.type === 'checkbox' ? el.checked : el.value; }
+  function fill(el, v) {
+    if (el._shown !== undefined && held(el) !== el._shown) return;
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+    el._shown = held(el);
+  }
+  function settingFields() {
+    return Array.prototype.slice.call(document.querySelectorAll('[data-limit]'))
+      .concat(['wset-log', 'wset-egress', 'wset-note'].map(WS.el).filter(Boolean));
+  }
   function renderSettings(s) {
     var b = WS.el('wset-online');
     if (!b) return;
@@ -668,12 +680,12 @@
     var l = s.limits || {};
     document.querySelectorAll('[data-limit]').forEach(function (inp) {
       var v = l[inp.getAttribute('data-limit')];
-      if (v != null) inp.value = String(v);
+      if (v != null) fill(inp, String(v));
     });
-    WS.el('wset-log').checked = !!s.access_log;
+    fill(WS.el('wset-log'), !!s.access_log);
     var eg = WS.el('wset-egress');      // read-only below a superadmin
-    if (eg) { eg.checked = !!s.full_egress; eg.disabled = !WS.can.sup; }
-    WS.el('wset-note').value = s.customer_note || '';
+    if (eg) { fill(eg, !!s.full_egress); eg.disabled = !WS.can.sup; }
+    fill(WS.el('wset-note'), s.customer_note || '');
     window.wsEgressCheck();
   }
   window.wsEgressCheck = function () { var e = WS.el('wset-egress'); WS.show('wset-egress-note', !!(e && e.checked)); };
@@ -690,7 +702,14 @@
     var body = {limits: limits, access_log: WS.el('wset-log').checked, customer_note: WS.el('wset-note').value};
     var eg = WS.el('wset-egress');
     if (eg && !eg.disabled) body.full_egress = eg.checked;
-    WS.stepUp(function () { WS.say('wset-msg', WS.T('Saving…')); WS.siteAct('settings', body, 'wset-msg'); });
+    var sent = settingFields().map(function (f) { return {field: f, value: held(f)}; });
+    WS.stepUp(function () {
+      WS.say('wset-msg', WS.T('Saving…'));
+      WS.siteAct('settings', body, 'wset-msg').then(function (d) {
+        // Saved: what was sent is what the panel holds, so the next read fills these fields again.
+        if (d && d.success) sent.forEach(function (x) { x.field._shown = x.value; });
+      });
+    });
   };
   // What Delete removes, the site's databases by name (the list the page last read), each kept as a 30-day copy.
   var siteDbs = null;
