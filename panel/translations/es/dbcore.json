@@ -6,6 +6,7 @@
   "Database {name} was created.": "Se creó la base de datos {name}.",
   "A database or account named {name} already exists on this host, and the panel never takes over one it did not make.": "Ya existe en este host una base de datos o cuenta llamada {name}, y el panel nunca se apropia de una que no creó.",
   "The database server refused to create {name}. Nothing was kept.": "El servidor de bases de datos se negó a crear {name}. No se conservó nada.",
+  "The database server refused to create {name}: the login the panel uses there has no right to make it. Run this statement on that server as its administrator, then try again: {grant}": "El servidor de bases de datos se negó a crear {name}: el inicio de sesión que usa el panel allí no tiene permiso para crearla. Ejecute esta instrucción en ese servidor como su administrador y vuelva a intentarlo: {grant}",
   "The password of database {name} was changed.": "Se cambió la contraseña de la base de datos {name}.",
   "The database server refused the new password of {name}; the old one still works.": "El servidor de bases de datos rechazó la nueva contraseña de {name}; la anterior sigue funcionando.",
   "The databases were saved into the server's files.": "Las bases de datos se guardaron en los archivos del servidor.",

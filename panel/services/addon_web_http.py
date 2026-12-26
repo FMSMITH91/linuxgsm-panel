@@ -4,13 +4,23 @@ One request per stream, `Connection: close`: nothing is pooled, so a stream neve
 The answer's head is read up to addon_web.MAX_HEAD; its body as Content-Length, chunked or up to the
 end of the stream, at most addon_web.MAX_RESPONSE_BODY, each read giving up after the stream's own
 timeout (OWASP Denial of Service Cheat Sheet: bounded sizes and timeouts on what the panel waits for).
+
+A length the add-on sends is matched whole against its grammar, digits only and few of them, before it is a
+number (OWASP Input Validation Cheat Sheet, "Regular Expressions"): int() also reads "-5", "+5", "0x5" and
+"1_0", and a negative chunk size once made a loop that never read, never ended and froze the whole panel.
 """
+import re
 import threading
 import time
 
 from panel.services import addon_web as _aw
 
 CHUNK = 64 * 1024
+# RFC 9112 section 7.1: chunk-size = 1*HEXDIG; RFC 9110 section 8.6: Content-Length = 1*DIGIT. The digit counts
+# hold more than any body allowed here.
+_CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]{1,8}")
+_LENGTH = re.compile(r"[0-9]{1,15}")
+_LINE_MAX = 4096
 
 
 class UpstreamError(ConnectionError):
@@ -78,6 +88,17 @@ def _has_body(method, status):
     return method != "HEAD" and status >= 200 and status not in (204, 304)
 
 
+def content_length(head):
+    """The answer's Content-Length, or None without one; UpstreamError when it is not one plain number."""
+    values = {v for k, v in head.headers if k.lower() == "content-length"}
+    if not values:
+        return None
+    value = values.pop()
+    if values or not _LENGTH.fullmatch(value):
+        raise UpstreamError("a malformed Content-Length")
+    return int(value)
+
+
 def body(stream, head, method, cap=None):
     """Yield the response body, de-chunked; UpstreamError past `cap` bytes or on a broken chunk."""
     cap = _aw.MAX_RESPONSE_BODY if cap is None else cap
@@ -86,11 +107,11 @@ def body(stream, head, method, cap=None):
     if "chunked" in head.get("Transfer-Encoding").lower():
         yield from _chunked(stream, head.rest, cap)
         return
-    length = head.get("Content-Length")
-    if length:
-        if not length.isdecimal() or int(length) > cap:
+    length = content_length(head)
+    if length is not None:
+        if length > cap:
             raise UpstreamError("the answer is too large")
-        yield from _counted(stream, head.rest, int(length))
+        yield from _counted(stream, head.rest, length)
         return
     yield from _to_end(stream, head.rest, cap)
 
@@ -126,49 +147,72 @@ class _Reader:
     """Buffered reads of a stream, for chunked framing."""
 
     def __init__(self, stream, rest):
-        self.stream, self.buf = stream, rest
+        self.stream, self.buf, self.at = stream, rest, 0
 
     def line(self):
-        while b"\r\n" not in self.buf:
-            if len(self.buf) > 4096:
+        """The bytes up to the next CRLF, at most _LINE_MAX of them."""
+        while True:
+            end = self.buf.find(b"\r\n", self.at)
+            if (end if end >= 0 else len(self.buf)) - self.at > _LINE_MAX:
                 raise UpstreamError("a chunk's size line is too long")
+            if end >= 0:
+                out, self.at = self.buf[self.at:end], end + 2
+                return out
             self._more()
-        out, self.buf = self.buf.split(b"\r\n", 1)
-        return out
 
-    def take(self, n):
-        while len(self.buf) < n:
+    def some(self, most):
+        """Between 1 and `most` bytes of a chunk's data."""
+        if self.at >= len(self.buf):
             self._more()
-        out, self.buf = self.buf[:n], self.buf[n:]
+        out = self.buf[self.at:self.at + most]
+        self.at += len(out)
         return out
 
     def _more(self):
         piece = self.stream.recv(CHUNK)
         if not piece:
             raise UpstreamError("the answer ended inside a chunk")
-        self.buf += piece
+        self.buf, self.at = self.buf[self.at:] + piece, 0
+        # An add-on that always has the next bytes ready never makes recv wait: tiny chunks would then
+        # keep every other request of the panel's one process waiting until the whole body had passed.
+        time.sleep(0)
+
+
+def _chunk_size(line):
+    """The size a chunk's first line gives (its extension dropped); UpstreamError for anything but hex digits."""
+    size = line.split(b";", 1)[0].rstrip(b" \t")
+    if not _CHUNK_SIZE.fullmatch(size):
+        raise UpstreamError("a malformed chunk size")
+    return int(size, 16)
 
 
 def _chunked(stream, rest, cap):
     r, total = _Reader(stream, rest), 0
     while True:
-        size = r.line().split(b";", 1)[0].strip()
-        try:
-            n = int(size, 16)
-        except ValueError:
-            raise UpstreamError("a malformed chunk size") from None
-        if n == 0:
-            while r.line():          # the trailer, up to its empty line
-                pass
+        left = _chunk_size(r.line())
+        if left == 0:
+            _skip_trailer(r)
             return
-        total += n
+        total += left
         if total > cap:
             raise UpstreamError("the answer is too large")
-        while n:
-            piece = r.take(min(n, CHUNK))
-            n -= len(piece)
+        while left > 0:
+            piece = r.some(min(left, CHUNK))
+            left -= len(piece)
             yield piece
-        r.take(2)
+        if r.line():
+            raise UpstreamError("a chunk longer than its size")
+
+
+def _skip_trailer(r):
+    """Read the trailer after the last chunk, up to its empty line, at most addon_web.MAX_HEAD bytes."""
+    left = _aw.MAX_HEAD
+    line = r.line()
+    while line:
+        left -= len(line) + 2
+        if left < 0:
+            raise UpstreamError("the answer's trailer is too long")
+        line = r.line()
 
 
 def exchange(stream, method, target, headers, req_body=b""):

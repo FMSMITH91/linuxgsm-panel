@@ -123,11 +123,11 @@
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="text-secondary small">Connect:</span>
-        <span class="connect-pill cursor-pointer" data-action="copyConnect" title="Click to copy address">
-          <i class="bi bi-controller text-info"></i>
+        <button type="button" class="connect-pill" data-action="copyConnect" title="Click to copy address">
+          <i class="bi bi-controller text-info" aria-hidden="true"></i>
           <span id="connect-addr" class="text-info">resolving…</span>
-          <i class="bi bi-clipboard text-secondary"></i>
-        </span>
+          <i class="bi bi-clipboard text-secondary" aria-hidden="true"></i>
+        </button>
         <a id="connect-join" class="btn btn-sm btn-success" data-start-hidden rel="noopener"
            title="Launch the game and join this server">
           <i class="bi bi-box-arrow-in-right"></i> Join
@@ -798,7 +798,8 @@
                page and the live address above do: spliced as host ~ ':' ~ port, an IPv6-only host's
                row read "2001:db8::5:27015", and click-to-copy put that on the clipboard. #}
             <td class="text-end">{% set caddr = server.connect_address(public_host) if public_host else (':' ~ server.port) %}
-              <code class="text-info{% if public_host %} copy-addr cursor-pointer{% endif %}"{% if public_host %} title="{{ t('Click to copy') }}" data-i18n-title="Click to copy" data-copy="{{ caddr }}"{% endif %}>{{ caddr }}</code></td>
+              {% if public_host %}<button type="button" class="copy-btn copy-addr font-monospace text-info" title="{{ t('Click to copy') }}" data-i18n-title="Click to copy" data-copy="{{ caddr }}" data-no-i18n>{{ caddr }}</button>
+              {%- else %}<code class="text-info">{{ caddr }}</code>{% endif %}</td>
           </tr>
         </table>
       </div>

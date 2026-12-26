@@ -4,7 +4,7 @@ A customer is an ordinary panel account whose only group is a customer group (Gr
 it holds website permissions only (auth.CUSTOMER_PERMS, cut by websites_access.customer_grantable)
 and reaches only the sites in the group (group_websites). Whoever adds one needs MANAGE_WEBSITES on
 EVERY site they grant (site_for each, 404 otherwise) and a recent sign-in proof (step-up); they can
-grant no permission they lack themselves, and no host or game server (OWASP Authorization Cheat
+grant no permission they lack themselves on any of those sites, and no host or game server (OWASP Authorization Cheat
 Sheet, "Enforce Least Privileges", "Deny by Default"). The invite carries no credential: the customer
 opens it once and chooses their own name and password, as every invite does (Invite.mint); the link
 and its second code are shown once and only their hashes are stored. One audit row per site granted.
@@ -27,6 +27,8 @@ DEFAULT_PERMS = (VIEW_WEBSITES, EDIT_WEBSITE_FILES, MANAGE_WEBSITE)
 S_NAME = "A customer name is 1 to 32 lowercase letters, digits and hyphens."
 S_TAKEN = "A group with that name already exists."
 S_NO_SITES = "Choose at least one website for the customer."
+S_NO_PERMS = ("You hold none of those permissions on every website chosen, so you can't give them to a customer. "
+              "Ask a superadmin, or choose other websites.")
 S_TOO_MANY_INVITES = "There are already {n} invite links that still work. Revoke some before making another."
 
 
@@ -42,11 +44,22 @@ def _site_ids(data):
     return sorted(set(out))
 
 
-def _perms(data):
+def _perms(data, sites):
+    """(the permissions the customer group gets, whether any of those asked for was refused).
+
+    A permission is given only when whoever adds the customer holds it on EVERY site of the group
+    (websites_access.held_grants): MANAGE_WEBSITES on a site does not include editing its files, and holding
+    that for some other site says nothing about this one. CREATE_WEBSITES is about no site in particular.
+    """
     asked = data.get("permissions")
     asked = asked if isinstance(asked, list) else list(DEFAULT_PERMS)
     keep = _wa.customer_grantable(p for p in asked if isinstance(p, str))
-    return sorted(p for p in keep if current_user.is_superadmin or has_permission(current_user, p))
+    if current_user.is_superadmin:
+        return sorted(keep), False
+    held = _wa.held_grants(current_user)
+    mine = sorted(p for p in keep if (has_permission(current_user, p) if p == CREATE_WEBSITES
+                                      else all((p, site.id) in held for site in sites)))
+    return mine, len(mine) < len(keep)
 
 
 def _max_sites(data, held, perms):
@@ -134,11 +147,13 @@ def register(app):
             return _w.say(400, S_NO_SITES)
         if Group.query.filter_by(name=_wa.CUSTOMER_GROUP_PREFIX + name).first() is not None:
             return _w.say(409, S_TAKEN)
+        perms, cut = _perms(data, sites)
+        if cut and not perms:
+            return _w.say(403, S_NO_PERMS)
         live = Invite.query.filter(Invite.used_at.is_(None), Invite.revoked_at.is_(None),
                                    Invite.expires_at > utcnow()).count()
         if live >= Invite.MAX_LIVE:
             return _w.say(409, i18n.Sentence(S_TOO_MANY_INVITES, n=live))
-        perms = _perms(data)
         made = _make(name, perms, sites, _max_sites(data, len(sites), perms))
         if made is None:
             return _w.say(409, S_TAKEN)

@@ -369,6 +369,7 @@ console.log(JSON.stringify({held: held, sent: sent, asked: calls}));
 _JS_EXTRA221 = r"""
 var IS_LOCAL = false, location = {href: 'https://panel.example/tailscale'}; document.querySelector = function(){ return el(); };
 function setModalBody(){} function toast(){} function _da(){ return ''; } function tfHtml(s){ return s; }
+function tf(s){ return s; } function _mrSameDialog(){ return function(){ return true; }; } function _mrHostName(){ return 'h'; }
 function secBase(){ return MOUNT + '/api/remote/' + REMOTE_ID + '/security'; }
 """
 

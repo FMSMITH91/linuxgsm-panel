@@ -16,6 +16,7 @@ from panel.core import i18n
 from panel.core.config import load_config
 from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db
 from panel.security.auth import EDIT_WEBSITE_FILES, MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES
+from panel.services import website_disk
 from panel.services import websites_access as _wa
 
 # Global website settings (config.json websites_<key>): default, low, high (None for text and switches).
@@ -212,7 +213,14 @@ def _hosts():
     if not current_user.is_superadmin:
         rows = rows.filter(RemoteServer.id.in_(sorted(_wa.admin_website_hosts(current_user)) or [0]))
     local = db.or_(RemoteServer.is_local.is_(True), RemoteServer.auth_method == "local")
-    return [{"id": r.id, "name": r.name} for r in rows.order_by(db.case((local, 0), else_=1), RemoteServer.id).all()]
+    modes = _exposures()
+    return [{"id": r.id, "name": r.name, "exposure": modes.get(r.id, "public")}
+            for r in rows.order_by(db.case((local, 0), else_=1), RemoteServer.id).all()]
+
+
+def _exposures():
+    """{host id: how visitors reach its sites (public, restricted or tunnel)}, for each host with a web proxy row."""
+    return {p.remote_id: p.exposure_mode for p in WebsiteProxy.query.all()}
 
 
 def _quota():
@@ -229,15 +237,20 @@ def _apps():
 
 
 def _admin_parts(out, sites, admin):
-    """Add what only administrators read: ports (site admins), hosts and customers (who add as one)."""
+    """Add what only administrators read: ports (site admins), hosts (who add as one), customers (superadmins).
+
+    The customers are named to superadmins alone, who are the only ones to give a new site to one (websites.
+    _customer_group): a group administrator is a tenant too, and never learns the others' names (OWASP Multi
+    Tenant Security Cheat Sheet, "Preventing Cross-Tenant Data Access").
+    """
     from panel.routes.websites import creates_as_admin
     if admin:
         out["ports"] = _ports(sites)
     if creates_as_admin(current_user):
         out["hosts"] = _hosts()
-        out["customers"] = [{"id": g.id, "name": g.name} for g in Group.query.filter_by(is_customer=True).order_by(Group.name)]
         out["customer_max_sites"] = options()["max_sites"]      # the Add a customer card's default
     if current_user.is_superadmin:
+        out["customers"] = [{"id": g.id, "name": g.name} for g in Group.query.filter_by(is_customer=True).order_by(Group.name)]
         rows = {p.remote_id: p for p in WebsiteProxy.query.all()}
         out["proxies"] = [_proxy_json(r, rows.get(r.id)) for r in RemoteServer.query.order_by(RemoteServer.id)]
         out["options"] = options()
@@ -447,7 +460,9 @@ def _site_block(site, admin, probe):
            "app": site.app_recipe or "", "app_version": site.app_version or "", "php_version": site.php_version or "",
            "runtime_version": site.runtime_version or "", "last_backup": _last_backup(probe), "usage": _usage(probe),
            "setup_unfinished": _setup_unfinished(site), "config_note": config_note(site)}
+    out["disk_note"] = website_disk.note(site)
     if admin:
+        out["quota_note"] = website_disk.quota_note(site)
         out["limits"] = {k: getattr(site, k) for k in ("mem_mb", "cpu_milli", "pids", "disk_mb", "max_body_mb", "backup_keep")}
         out.update(access_log=bool(site.access_log), full_egress=bool(site.full_egress), customer_note=site.customer_note or "")
     return out
@@ -559,6 +574,7 @@ def site_answer(site, probe, install):
     tunnel = tunnel_mode(site.remote_id)
     out = {"success": True, "site": _site_block(site, admin, probe), "install": install, "logs": _failed_logs(site),
            "domains": [domain_json(site, d, tunnel) for d in site.domains], "tunnel": _tunnel_part(tunnel),
+           "exposure": _exposures().get(site.remote_id, "public"),
            "site_cert": site_cert_json(site),
            "dns": {"a": [v for t, v in records if t == "A"], "aaaa": [v for t, v in records if t == "AAAA"]},
            "can": {"manage": manage, "files": _holds(site, EDIT_WEBSITE_FILES), "admin": admin}}

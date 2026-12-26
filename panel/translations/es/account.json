@@ -10,7 +10,7 @@
   "Shown only for accounts you can administer": "Solo se muestra para las cuentas que puedes administrar",
   "Account type": "Tipo de cuenta",
   "Active Sessions": "Sesiones activas",
-  "Add a second step to your login — a 6-digit code from an authenticator app (Google Authenticator, Authy, 1Password, etc.). Strongly recommended if the panel is reachable over the public internet.": "Añade un segundo paso al inicio de sesión: un código de 6 dígitos de una app de autenticación (Google Authenticator, Authy, 1Password, etc.). Muy recomendable si el panel es accesible desde Internet.",
+  "Add a second step to your login — a 6-digit code from an authenticator app (Aegis, Ente Auth or any other). Strongly recommended if the panel is reachable over the public internet.": "Añade un segundo paso al inicio de sesión: un código de 6 dígitos de una app de autenticación (Aegis, Ente Auth o cualquier otra). Muy recomendable si el panel es accesible desde Internet.",
   "Anyone who opens the link becomes a superadmin. Only send it to someone you would grant that to directly.": "Cualquiera que abra el enlace se convierte en superadministrador. Envíalo solo a alguien a quien le concederías ese permiso directamente.",
   "Arrange your own layout first": "Primero organiza tu propia disposición",
   "As a superadmin you can publish your arrangement as this panel's default, so new accounts — and anyone who resets — start from it instead of the built-in order.": "Como superadministrador puedes publicar tu disposición como la predeterminada de este panel, para que las cuentas nuevas —y quien restablezca— partan de ella en lugar del orden integrado.",

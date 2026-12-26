@@ -1048,3 +1048,33 @@ ee903465 Panel libraries updated.
 419bc8ff App updates arrive without a panel release.
 cf036699 App updates come straight from their publishers.
 a865f73f Panel updates are offered only for releases.
+d7e0342e Stronger separation between the panel and root.
+d50a5b20 Website files stay inside the website's folder.
+06528667 Game servers and add-ons can no longer freeze the panel.
+bbed26b4 Password resets end sign-ins that are still in progress.
+66c18499 Website permissions are handed on only for sites where you hold them.
+3c52b219 Two-factor sign-in accepts the current code and the previous one.
+68f3d8e0 Game database passwords ask for your own password before they are shown.
+3efac107 Alert settings are saved exactly as typed.
+8832e6ab Debug reports leave out website names and domains.
+424829b6 A stricter SSH root login setting is kept.
+3f8e6d03 A website's disk limit is watched while it runs.
+4546324d Website archives must be zip or tar.gz.
+a72e2b83 Copies kept of deleted databases are removed after 30 days.
+3ec9485f Controls your permissions do not cover are no longer offered.
+ad5b3d81 More of the panel works from the keyboard.
+31e7d586 A game server stopped for a wipe or a nightly update always comes back.
+65584a3a A failed daily backup of the panel now sends an alert.
+85759540 Every kept website backup can be restored.
+d2ed2e32 A stopped website stays stopped.
+bf0b43ab The host page no longer lists a website's database as left over.
+057a7acb Website uploads stay in the folder you started them in.
+dd330edf Dialogs never show another host's answer.
+453275c1 Settings you are typing are no longer overwritten.
+31b71849 The file editors keep line endings.
+e00cc287 A failed update rolls back more reliably.
+694e79f9 App and image updates never go backwards.
+361ab4e4 Other pages no longer wait while the panel sends alerts or makes its backup.
+9a895b1c The uninstaller warns about hosted websites.
+e3724cf2 "Keep access logs (days)" now decides how long a website's access logs are kept.
+b5d390ad Deleting a host says that its websites stay online.

@@ -484,9 +484,9 @@ def _s293_catalog_branch():
     r3 = _run293(["bash", os.path.join(_root, "tools", "sign-release.sh"), "--yes", rel], cwd=rig["dev"],
                  env=_env293(rig), input="")
     gh3 = _read293(log)[len(before):]
-    check("sign-release: with a catalog branch, a main release merges main into it through GitHub's merges API "
-          "(base catalog, head the release) and publishes nothing new from main's own catalog",
-          r3.returncode == 0 and "merges -f base=catalog -f head=%s" % rel in gh3
+    check("sign-release: with a catalog branch, a main release is merged into the branch of a pull request into it "
+          "through GitHub's merges API, and publishes nothing new from main's own catalog",
+          r3.returncode == 0 and "merges -f base=catalog-sync -f head=%s" % rel in gh3
           and _json293.loads(_blob293(rig, "catalog/latest.json") or "{}").get("seq") == 1, gh3[-400:] + r3.stderr[-300:])
 
 

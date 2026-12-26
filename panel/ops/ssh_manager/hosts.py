@@ -249,8 +249,8 @@ def pro_service(server, service, action):
     out, err, rc = _core.run_privileged(server, "pro-service", [action, service], timeout=300)
     blob = (out or "") + " " + (err or "")
     low = blob.lower()
-    if rc == 0 or "is already enabled" in low or "is already disabled" in low \
-            or "now enabled" in low or "updating package lists" in low:
+    # Not "updating package lists": the client prints it before apt runs, so a failed update carries it too.
+    if rc == 0 or "is already enabled" in low or "is already disabled" in low or "now enabled" in low:
         return True, _pro_trim(blob) or (i18n.Sentence("{service} enabled", service=service)
                                           if action == "enable" else
                                           i18n.Sentence("{service} disabled", service=service))
@@ -1753,24 +1753,41 @@ LGSM_COMMON_DEPS = (
 # silently drops the rest. The game server then fails to start on a missing library with nothing
 # in the log pointing at why, for the life of the process.
 _OS_SLUG_CACHE = _core.register_remote_cache({})
+# How long a host's specs and distribution are taken as read. A managed host is resized, given a new kernel or
+# moved to a new Ubuntu release while the panel keeps running, and its games install by that release.
+HOST_FACTS_SECONDS = 3600
+_fact_read_at = _core.register_remote_cache({})   # (remote id, the fact's name) -> when it was read
+
+
+def host_fact(cache, name, key):
+    """What `cache` holds for host `key`, or None once it was read more than HOST_FACTS_SECONDS ago."""
+    read_at = _fact_read_at.get((key, name))
+    return cache.get(key) if read_at is not None and time.monotonic() - read_at < HOST_FACTS_SECONDS else None
+
+
+def remember_host_fact(cache, name, key, value):
+    """Keep `value`, read just now, in `cache` for host `key` (host_fact gives it back)."""
+    cache[key] = value
+    _fact_read_at[(key, name)] = time.monotonic()
 
 
 def host_os_slug(server):
     """The host's '<id>-<version>' from /etc/os-release ('ubuntu-22.04', 'debian-12'), or None.
 
     LinuxGSM names its package lists exactly this way, so the slug IS the filename. Cached per
-    host: a box does not change release between two package installs, and this would otherwise be
-    an extra SSH round trip on every install.
+    host for HOST_FACTS_SECONDS (an SSH round trip on every install otherwise), and no longer: a
+    host moved to a new release went on installing the old one's packages. A host that does not answer
+    then keeps the release read last.
     """
     key = _pro_key(server)
     # `.get()`, not `key in` — a membership test made a FAILED read a cache HIT. The read below is
     # guarded (`rc == 0 and 3 < len(cand) < 24`), so a timed-out /etc/os-release leaves slug None —
-    # and this then stored that None in a cache with no TTL, so it was returned for the life of the
+    # and this then stored that None in a cache that had no TTL, so it was returned for the life of the
     # process and nothing but deleting the host cleared it. None flows to deps_for_game →
     # _load_deps_csv → lgsm_data.deps_name(None), which falls back to ubuntu-24.04.csv: a Debian 12
     # box got Ubuntu's package list, and apt-get install is atomic, so one nonexistent package
     # aborted the whole batch on every install from then on.
-    cached = _OS_SLUG_CACHE.get(key)
+    cached = host_fact(_OS_SLUG_CACHE, "os", key)
     if cached:
         return cached
     slug = None
@@ -1785,8 +1802,9 @@ def host_os_slug(server):
             slug = cand
     except Exception:
         _core._log.debug("could not read the host's os-release", exc_info=True)
-    if slug:      # never memoise a failed read — a retry must be able to win
-        _OS_SLUG_CACHE[key] = slug
+    if not slug:      # never memoise a failed read — a retry must be able to win
+        return _OS_SLUG_CACHE.get(key)
+    remember_host_fact(_OS_SLUG_CACHE, "os", key, slug)
     return slug
 
 
@@ -2703,6 +2721,39 @@ def _r11a_step_failed(note, not_done, res, what):
     return True
 
 
+def _sshd_hardening_to_write(server, hardening, note):
+    """(the (key, value) pairs of `hardening` to write, those to check afterwards).
+
+    A setting sshd already uses at least as strictly is left alone: writing prohibit-password over a host's
+    `PermitRootLogin no` opened the root key login its administrator had turned off. So PermitRootLogin is
+    written only over a value that was read, and one that could not be read is a NOT DONE note; the other
+    settings have no stricter value to lose.
+    """
+    unapplied, readable = _sshd_unapplied_directives(server, hardening)
+    to_write = [(key, want) for key, want, _got in unapplied] if readable else hardening
+    root_read = readable and ("PermitRootLogin", "") not in [(key, got) for key, _want, got in unapplied]
+    if root_read or "PermitRootLogin" not in dict(hardening):
+        return to_write, hardening
+    msg = i18n.Sentence("the SSH root login setting (PermitRootLogin) could not be read, so it was left as it is")
+    note(i18n.Sentence("NOT DONE: {why}.", why=msg))
+    return tuple([pair for pair in pairs if pair[0] != "PermitRootLogin"] for pairs in (to_write, hardening))
+
+
+def _sshd_hardening_restart(server, note, not_done):
+    """Restart sshd on the hardened configuration, only when `sshd -t` accepts it; a failure is a NOT DONE note.
+
+    A restart stops the running daemon before the new one starts: on a configuration sshd refuses, nobody gets
+    in over SSH again.
+    """
+    if _r34j_sshd_config_ok(server):
+        _r11a_step_failed(note, not_done, _core._restart_sshd(server, timeout=15),
+                          "the SSH service was not restarted, so the SSH settings are not in effect yet")
+        return
+    msg = i18n.Sentence("the SSH service was not restarted, because sshd -t did not accept the host's SSH configuration")
+    not_done.append(msg)
+    note(i18n.Sentence("NOT DONE: {why}.", why=msg))
+
+
 def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lgsm_deps=True,
                            username="", install_fail2ban=True, do_reboot=True,
                            progress=None):
@@ -2871,7 +2922,8 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
         # key or Tailscale. NEVER touch these on a password-auth remote or the reboot
         # would lock everyone (including you via PuTTY) out of the box.
         hardening += [("PermitRootLogin", "prohibit-password"), ("PasswordAuthentication", "no")]
-    for _key, _val in hardening:
+    _to_write, hardening = _sshd_hardening_to_write(server, hardening, note)
+    for _key, _val in _to_write:
         _core.run_privileged(server, "sshd-set-directive", [_key, _val], timeout=20, merge_stderr=False)
     # The write is not the result. Ubuntu's sshd_config Includes sshd_config.d/*.conf at its top
     # and sshd keeps the FIRST value it reads, so on a cloud image whose 50-cloud-init.conf says
@@ -2882,7 +2934,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     hardening_failed = []
     _unapplied, _readable = _sshd_unapplied_directives(server, hardening)
     # Unknown is not "applied": the final message carries it, rather than a bare "complete".
-    hardening_unverified = (not _readable) and server.auth_method != "password"
+    hardening_unverified = server.auth_method != "password" and not (_readable and "PermitRootLogin" in dict(hardening))
     if not _readable:
         note("Could not read sshd's effective configuration to confirm the SSH hardening took "
              "effect — check `sshd -T` on the host.")
@@ -2895,7 +2947,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     if any(k == "PasswordAuthentication" for k, _ in hardening_failed):
         note("Password SSH login is still ENABLED on this host.")
     if server.auth_method != "password":
-        _core._restart_sshd(server, timeout=15)
+        _sshd_hardening_restart(server, note, not_done)
     else:
         note("Password + root-password SSH login left ENABLED — this remote authenticates with a password, so SSH access was not restricted.")
 

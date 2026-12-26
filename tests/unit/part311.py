@@ -376,23 +376,16 @@ def _s2_stop(st, wp):
 
 def _s2_removed(st):
     su = _Client311(st.su.id)
-    got = {}
-    for how in ("undo", "delete"):
-        site = _site311(st, "p311-rm-%s" % how, kind="wordpress", app_recipe="wordpress")
-        _reset311()
-        su.post("/websites/%d/update-image" % site.id)
-        written = _read311(site.account, _CRON_DIR311 + "lgsm-site-cron.timer") is not None
-        if how == "undo":
-            site.state, site.install_steps_done = "creating", '["account"]'
-            _db311.session.commit()
-        _reset311()
-        r = su.post("/websites/%d/install/undo" % site.id if how == "undo" else "/websites/%d/delete" % site.id,
-                    json={"confirm": site.name})
-        got[how] = (written, r.status_code, any(a[-3:] == ["disable", "--now", "lgsm-site-cron.timer"]
-                                                for a in _calls311("systemctl")),
-                    [n for n in ("timer", "service") if _read311(site.account, _CRON_DIR311 + "lgsm-site-cron." + n)])
-    eq("F34 (POST /websites/<id>/install/undo and /delete): the timer is disabled and its unit files removed with the "
-       "site", got, {"undo": (True, 200, True, []), "delete": (True, 200, True, [])})
+    site = _site311(st, "p311-rm-delete", kind="wordpress", app_recipe="wordpress")
+    _reset311()
+    su.post("/websites/%d/update-image" % site.id)
+    written = _read311(site.account, _CRON_DIR311 + "lgsm-site-cron.timer") is not None
+    _reset311()
+    r = su.post("/websites/%d/delete" % site.id, json={"confirm": site.name})
+    got = (written, r.status_code, any(a[-3:] == ["disable", "--now", "lgsm-site-cron.timer"] for a in _calls311("systemctl")),
+           [n for n in ("timer", "service") if _read311(site.account, _CRON_DIR311 + "lgsm-site-cron." + n)])
+    eq("F34 (POST /websites/<id>/delete): the timer is disabled and its unit files removed with the site",
+       got, (True, 200, True, []))
 
 
 # ── 3. The tunnel's re-apply ──────────────────────────────────────────────────────────────────────

@@ -139,27 +139,39 @@ def _cmpd_day_matches(spec, day):
     return dom_ok or dow_ok
 
 
+_WALK_DAYS = 8 * 366
+
+
 def next_after(spec, after, tz_name):
     """The first fire time strictly after epoch `after`, as an epoch, in zone `tz_name`; None if none.
 
-    Walked a day at a time (at most 400 days, so an impossible date such as 31 February ends), and
-    within a matching day only the listed hours and minutes. A wall time that does not exist on a
-    DST day is taken as zoneinfo resolves it.
+    Walked a day at a time, whole months the schedule leaves out at once, for at most _WALK_DAYS (a 29
+    February is up to eight years away; an impossible date such as 31 February ends there), and within a
+    matching day only the listed hours and minutes. A wall time that does not exist on a DST day is
+    taken as zoneinfo resolves it.
     """
     try:
         tz = zoneinfo.ZoneInfo(tz_name) if tz_name else datetime.timezone.utc
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):
         tz = datetime.timezone.utc
     start = datetime.datetime.fromtimestamp(after, tz)
-    for offset in range(400):
-        day = start.date() + datetime.timedelta(days=offset)
-        if not _cmpd_day_matches(spec, day):
-            continue
-        for hour in sorted(spec["hour"]):
-            for minute in sorted(spec["minute"]):
-                at = datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz).timestamp()
-                if at > after:
-                    return at
+    day, last = start.date(), start.date() + datetime.timedelta(days=_WALK_DAYS)
+    while day <= last:
+        at = _cmpd_first_of_day(spec, day, after, tz) if _cmpd_day_matches(spec, day) else None
+        if at is not None:
+            return at
+        day = (day + datetime.timedelta(days=1) if day.month in spec["month"]
+               else (day.replace(day=1) + datetime.timedelta(days=32)).replace(day=1))
+    return None
+
+
+def _cmpd_first_of_day(spec, day, after, tz):
+    """The schedule's first time on `day` after epoch `after`, or None."""
+    for hour in sorted(spec["hour"]):
+        for minute in sorted(spec["minute"]):
+            at = datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz).timestamp()
+            if at > after:
+                return at
     return None
 
 

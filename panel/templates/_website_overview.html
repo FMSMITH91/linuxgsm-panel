@@ -12,7 +12,8 @@
       <span>An administrator of this website can put it online.</span>
       {% endif %}
     </div>
-    <div class="form-text mt-1">Putting it online opens ports 80 and 443 to the internet and gets a certificate for its domains. Each domain must point at this host first.</div>
+    {# What that does depends on how visitors reach this host: WS.onlineNote (js/websites_common.js). #}
+    <div id="ws-offline-note" class="form-text mt-1"></div>
     <div id="ws-offline-msg" class="small" role="status"></div>
   </div>
   <div class="ws-grid">

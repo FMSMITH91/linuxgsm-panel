@@ -722,7 +722,7 @@ def parse_status(out):
             continue
         try:
             meta = json.loads(_unb64(kv["meta." + k]) or "{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             meta = {}
         state = kv.get("state." + k, "")
         disk, threads = kv.get("disk." + k, ""), kv.get("threads." + k, "")

@@ -31,9 +31,13 @@ name: Add-on images
 # panels take today: `catalog`'s pins with the newer releases panels resolve from their publishers
 # (panel/services/upstream_versions.py) laid over them, resolved here with the panels' own code
 # (.github/scripts/site_app_versions.py apply, no release age: the newest, which panels take once it is old
-# enough). That run is a warning only (continue-on-error): panels take upstream releases with no change here,
-# so a finding there cannot hold them back; it is for the operator to read, and an accepted finding is still
-# an entry in .github/trivyignore.yaml.
+# enough). That run is a warning only: panels take upstream releases with no change here, so a finding there
+# must not hold them back; it is for the operator to read, and an accepted finding is still an entry in
+# .github/trivyignore.yaml. The warning is on the STEPS (continue-on-error), never on the job: a job's
+# continue-on-error turns only the workflow run green, while its check run still concludes `failure` on main's
+# newest commit, where the panels' update gate (system_ops._remote_ci_state) and deploy.yml read it as a
+# broken release. A manual run on main lands on the same commit, so it warns as well; one on another branch
+# fails as a pull request's does, since tools/sign-catalog.sh reads this check on `catalog`'s commits.
 #
 # No secret and a read-only token: every image is public, so pulls are anonymous, and nothing is
 # pushed or uploaded. The scanners run from images pinned by tag and digest (Renovate proposes new
@@ -61,8 +65,6 @@ jobs:
     name: Add-on images (Trivy, hadolint)
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    # The daily run scans upstream releases panels take on their own: a warning, never a block (above).
-    continue-on-error: ${{ github.event_name == 'schedule' }}
     permissions:
       contents: read   # checks out the Containerfiles and the pins; nothing is written
       pull-requests: read   # the scope step lists the pull request's files
@@ -72,9 +74,11 @@ jobs:
       TRIVY_IMAGE: 'aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb'
       # renovate: datasource=docker
       HADOLINT_IMAGE: 'hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d'
+      # "true" on a run whose check lands on main's newest commit: its findings warn (TRIGGERS above).
+      WARN_ONLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # A pull request that changes none of `scope` passes here without pulling, building or
@@ -122,14 +126,28 @@ jobs:
         with:
           # The daily run scans the `catalog` branch: its pins are what panels fetch.
           ref: ${{ github.event_name == 'schedule' && 'catalog' || '' }}
-          # The scan reads the tree; no step here needs the job token.
+          # The scan reads the tree; the checkout keeps no token (a step that needs it names it in its env).
           persist-credentials: false
       - name: Lay the releases panels resolve from their publishers over the catalog (daily run)
         if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'
+        id: apply
+        continue-on-error: ${{ env.WARN_ONLY == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # api.github.com only: its unsigned limit is per shared address
         run: python3 -I .github/scripts/site_app_versions.py apply panel/addon_images/catalog.json
       - name: What will be scanned
         if: steps.scope.outputs.run == 'true'
+        id: plan
+        continue-on-error: ${{ env.WARN_ONLY == 'true' }}
         run: python3 .github/scripts/addon_images.py plan
       - name: Pull, build, scan and lint
         if: steps.scope.outputs.run == 'true'
+        id: scan
+        # Shorter than the job's: a job that times out is a failed check whatever its steps allow.
+        timeout-minutes: 35
+        continue-on-error: ${{ env.WARN_ONLY == 'true' }}
         run: python3 .github/scripts/addon_images.py scan
+      - name: Say what the scan of main found (a warning)
+        if: env.WARN_ONLY == 'true' && contains(steps.*.outcome, 'failure')
+        run: |
+          echo "::warning title=Add-on images::The scan found something, or could not finish: read this run's failed step. It holds no update back."

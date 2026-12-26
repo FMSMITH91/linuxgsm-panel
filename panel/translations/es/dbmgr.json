@@ -78,6 +78,7 @@
   "This database's server is not set up in the panel any more.": "El servidor de esta base de datos ya no está configurado en el panel.",
   "This host has no database client (mariadb or mysql), so the panel can't open the database.": "Este host no tiene cliente de bases de datos (mariadb o mysql), así que el panel no puede abrir la base de datos.",
   "This is a view: its rows are changed in the tables it reads.": "Es una vista: sus filas se cambian en las tablas que lee.",
+  "The key of this row holds a line-ending or NUL character the editor cannot send back (shown as ␍ or ␀): use the SQL box.": "La clave de esta fila contiene un carácter de fin de línea o NUL que el editor no puede devolver (se muestra como ␍ o ␀): use el cuadro SQL.",
   "This statement can change {name}. Check it, then confirm.": "Esta sentencia puede cambiar {name}. Revísela y confirme.",
   "This table has no primary key, so the panel can't tell one row from another: it is read-only here. Use the SQL box to change it.": "Esta tabla no tiene clave primaria, así que el panel no puede distinguir una fila de otra: aquí es de solo lectura. Use el cuadro SQL para cambiarla.",
   "Too long to edit here: use the SQL box.": "Demasiado largo para editarlo aquí: use el cuadro SQL.",

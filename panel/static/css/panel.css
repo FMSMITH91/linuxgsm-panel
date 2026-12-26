@@ -3374,3 +3374,24 @@ html:has(.jump-to) {
     scroll-padding-top: calc(54px + 3rem);
   }
 }
+
+/* Buttons that read as the text they act on: an address that copies itself, a column heading that sorts. */
+.copy-btn,
+.dash-sort-btn {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+}
+
+.copy-btn { overflow-wrap: break-word; }
+
+.dash-sort-btn {
+  margin-block: -4px;      /* the 24px target, without a taller heading row */
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  vertical-align: middle;
+}

@@ -4,11 +4,11 @@ Moved out of register_routes() verbatim — see panel/routes/__init__.py for why
 """
 from flask import (render_template, request)
 from flask_login import (current_user, login_required)
-from panel.db.models import (Group, Invite, RemoteServer, User, db)
-from panel.security.auth import (ALL_PERMISSIONS, MANAGE_GROUPS, SUPER_ADMIN, _grantable_perms,
+from panel.db.models import (Group, Invite, RemoteServer, User, Website, db)
+from panel.security.auth import (ALL_PERMISSIONS, CUSTOMER_PERMS, MANAGE_GROUPS, SUPER_ADMIN, VIEW_WEBSITES, _grantable_perms,
     _group_within_reach, _my_group_reach, accessible_remote_ids, get_user_permissions,
     get_user_servers, grantable_object_ids, log_action, permission_required)
-from panel.services import (notifications)
+from panel.services import (notifications, websites_access)
 from panel.core.clock import utcnow
 from panel.core import i18n
 from panel.core.http import (_form_err, _form_ok)
@@ -33,6 +33,7 @@ def register(app):
         groups = (Group.query.options(selectinload(Group.users).selectinload(User.groups),
                                       selectinload(Group.servers),
                                       selectinload(Group.game_servers),
+                                      selectinload(Group.websites),
                                       selectinload(Group.custom_commands)).all())
         all_perms = ALL_PERMISSIONS
         # ...and which of them THIS admin may actually toggle: the same set _grantable_perms will
@@ -72,6 +73,10 @@ def register(app):
                                # would quietly take Edit and Delete away from everyone.
                                manageable_ids=_manageable_group_ids(groups),
                                all_perms=all_perms, grantable_perms=grantable_perms,
+                               customer_perms=CUSTOMER_PERMS,
+                               # The websites the viewer may name (websites_access); the rest are counted.
+                               my_site_ids={sid for (sid,) in websites_access.visible_sites(
+                                   current_user, VIEW_WEBSITES).with_entities(Website.id)},
                                all_servers=all_servers, all_remotes=all_remotes,
                                all_game_hosts=all_game_hosts,
                                # Both lists above are already filtered to what THIS admin may
@@ -101,12 +106,17 @@ def register(app):
             return _form_err(i18n.tr("Group '{name}' already exists.", name=name), "manage_groups")
 
         group = Group(name=name, description=description)
-        group.set_permissions(_grantable_perms(request.form.getlist("permissions")))
+        perms = _grantable_perms(request.form.getlist("permissions"))
         # Same filter as edit_group: a new group must not be able to grant hosts or servers its
         # creator cannot reach, or the escalation is just one extra click away.
-        group.servers = _selected_remotes(grantable_object_ids(
+        hosts = _selected_remotes(grantable_object_ids(
             _posted_ids("servers"),
             set(), accessible_remote_ids(current_user)))
+        refused = _website_grant_refusal(None, name, perms, hosts)
+        if refused is not None:
+            return refused
+        group.set_permissions(perms)
+        group.servers = hosts
         group.game_servers = _selected_game_servers(grantable_object_ids(
             _posted_ids("game_servers"),
             set(), {g.id for g in get_user_servers(current_user)}))
@@ -139,11 +149,17 @@ def register(app):
         _nerr = group_name_problem(new_name) if new_name != group.name else None
         if _nerr:
             return _form_err(_nerr, "manage_groups")
+        perms = _grantable_perms(request.form.getlist("permissions"),
+                                 group.get_permissions(), customer=bool(group.is_customer))
+        hosts, games = _wanted_group_reach(group)
+        refused = _website_grant_refusal(group, group.name, perms, hosts)
+        if refused is not None:
+            return refused
         group.name = new_name
-        group.description = (request.form.get("description") or group.description or "").strip()
-        group.set_permissions(_grantable_perms(request.form.getlist("permissions"),
-                                               group.get_permissions(), customer=bool(group.is_customer)))
-        _apply_group_reach(group)
+        # A field the form sends is what it says, empty included; one it does not send is kept.
+        group.description = request.form.get("description", group.description or "").strip()
+        group.set_permissions(perms)
+        group.servers, group.game_servers = hosts, games
 
         db.session.commit()
         log_action(current_user, "edit_group", target=group.name)
@@ -309,8 +325,30 @@ def _rename_taken(group, new_name):
     return new_name != group.name and Group.query.filter_by(name=new_name).first() is not None
 
 
-def _apply_group_reach(group):
-    """Set the hosts and servers `group` grants from the form, keeping only what the editor may grant."""
+def _website_grant_refusal(group, name, perms, hosts):
+    """Refuse (403, audited) an edit that gives a group a website right its editor does not hold; else None.
+
+    `group` is the group as it stands (None: a new one), `perms` and `hosts` what it would hold. The two were
+    filtered one by one, each against everything the editor holds, but a website right is the pair: the
+    permission ON a site or a host (websites_access.held_grants). An editor who may edit files on site B and
+    only see site A could give their group that permission, and with it site A's files. What the group already
+    gives is not counted, so an edit that adds nothing on websites is never refused here.
+    """
+    if current_user.is_superadmin:
+        return None
+    before = websites_access.group_grants(group) if group is not None else set()
+    after = websites_access.grants_of(perms, group.websites if group is not None else (), hosts,
+                                      group is not None and group.is_customer)
+    if after - before <= websites_access.held_grants(current_user):
+        return None
+    log_action(current_user, "add_group" if group is None else "edit_group", target=name, success=False,
+               detail="refused: it would grant a website permission on a site or host the caller does not hold it on")
+    return _form_err(i18n.tr("That would give the group a website permission on a website or host where you don't "
+                             "hold it yourself — only a superadmin can do that."), "manage_groups", code=403)
+
+
+def _wanted_group_reach(group):
+    """(hosts, game servers) the form asks `group` to grant, keeping only what the editor may grant."""
     # Filtered like the permission list edit_group sets, and for the same reason. These two lines
     # took any id the form supplied, so a delegated MANAGE_GROUPS admin scoped to one host
     # could grant their own group every host and server in the install — permissions unchanged,
@@ -325,5 +363,4 @@ def _apply_group_reach(group):
     _keep_g = grantable_object_ids(_posted_ids("game_servers"),
                                    {g.id for g in (group.game_servers or [])},
                                    set() if _customer else {g.id for g in get_user_servers(current_user)})
-    group.servers = _selected_remotes(_keep_r)
-    group.game_servers = _selected_game_servers(_keep_g)
+    return _selected_remotes(_keep_r), _selected_game_servers(_keep_g)

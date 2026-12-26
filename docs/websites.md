@@ -12,6 +12,10 @@ application firewall. Without mail, an app's "forgot password" email cannot be s
 resets the password from the app's own admin page instead, and a WordPress administrator's password can be reset
 from the site's Overview (see [Forgot the admin password](#forgot-the-admin-password)).
 
+The sites need the panel. Uninstalling it leaves their accounts and files on the host, but the web proxy cannot
+start again without the panel's helper, so back up and delete the websites first
+([Uninstall](install.md#uninstall)).
+
 ## Adding a website
 
 Press **Add a website** (top right; it is always there for anyone who may add one). Pick a kind, give
@@ -154,8 +158,9 @@ services to use only the signed catalog for every app. [websites-runtime.md](web
 has the details.
 
 **An existing site is not changed by any of this.** WordPress keeps itself up to date through WordPress's
-own update servers, which its site may reach. The other apps' existing sites are updated from the app's
-own admin page.
+own update servers, which its site may reach. The other apps' existing sites (phpBB, Drupal, MyBB, SMF) are
+updated by you, from the app's own admin page: the panel's Update renews the site's container image (the web
+server and PHP), never the app's files, and the panel does not say when an installed app is behind.
 
 ## How visitors reach your sites
 
@@ -194,7 +199,8 @@ the Websites page:
   starting the connector and says it did not start when it stopped in that time (Cloudflare refuses a
   wrong token only once the connector has started). Switching to Tunnel closes ports 80 and 443 first, so
   the sites are never reachable straight at the host while the mode says Tunnel, even when the connector
-  fails; a failed apply says the ports were closed (or, with the host's firewall off, that its stored rules were not changed). **Check the web proxy** on the card shows the proxy's
+  fails; a failed apply says the ports were closed (or, with the host's firewall off, that its stored rules were not changed). Switching away from Tunnel stops the connector and removes its unit and token
+  from the host, so it does not come back at a reboot. **Check the web proxy** on the card shows the proxy's
   version and state and, in tunnel mode, the connector's; **Apply again** applies the host's settings again.
 
 In Public and Restricted mode, ports 80 and 443 are opened in the host's firewall when the first site
@@ -546,7 +552,8 @@ records itself instead of you copying them by hand:
 
 - **The A and AAAA records** that point a domain at its host: a domain's line on the Domains tab has
   **Create the DNS record in Cloudflare**. It shows the records first (proxied, the orange cloud, by
-  default) and creates them only when you press Create.
+  default) and creates them only when you press Create. When Cloudflare fails part way, the message and the
+  history name the records already deleted or created.
 - **The ownership TXT record** (`_lgsm-verify.<domain>`): **Create the TXT record in Cloudflare** creates it
   and checks the domain at once. Once the domain is proven, the panel deletes the record it made, and the
   domain's line says so. A domain proven by a record you made yourself says you can delete it now; it is
@@ -591,11 +598,14 @@ delete records. Cloudflare is the first; another DNS provider can be added besid
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
 **Upload archive and extract** (zip or tar.gz). An archive is checked before anything is unpacked:
 nothing may land outside the site's folder, links and device files are refused, and the unpacked size
-is capped. The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
+is capped, as is how far it may expand (200 times its size, which no real site's files reach). One archive is
+unpacked at a time; a second waits half a minute, then is asked to try again. The host's kernel holds every change to that folder too (Landlock, on in Ubuntu's own kernels; a host
+without it is refused). The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through
 SFTP (the Account page has its address and your keys). Uploading a file whose name is already there says so
 and offers **Replace them**. The site's disk limit counts this folder, its backups and its settings, not the
-container images the panel keeps for it ([how websites run](websites-runtime.md#disk)).
+container images the panel keeps for it. The panel warns from 80 % of the limit and stops a site whose own files
+pass 120 % of it ([how websites run](websites-runtime.md#disk)).
 
 ## PHP
 
@@ -613,9 +623,10 @@ PHP sites and the PHP apps have a **PHP** tab:
   Off, MyBB says only "There was a problem communicating with the MyBB server", whatever Full internet access says).
   A note says so while it is on, and on a MyBB site while it is off; `allow_url_include` stays Off whatever you
   choose.
-- **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
-  extension, prepending or appending a file, and the settings the panel manages are refused.
-- Always added after your settings, and cannot be removed: `expose_php = Off`,
+- **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. A value in
+  quotes must close them on its own line. Loading an extension, prepending or appending a file, and the
+  settings the panel manages are refused.
+- Always added before and after your settings, and cannot be removed: `expose_php = Off`,
   `allow_url_include = Off`, and `openssl.cafile` and `curl.cainfo` naming the image's trusted certificate
   authorities (`/etc/ssl/certs/ca-certificates.crt`). PHP then checks the certificate of every server a site's
   code connects to; an app that asks PHP for that list and finds none (MyBB does) turned the check off and accepted
@@ -689,7 +700,8 @@ apps are the exception: each may reach its own project's update servers, so its 
 
 Simple Machines Forum has no list: its admin centre checks that it connected straight to its own server and throws
 away any answer that came through a proxy, so its version and news boxes stay empty unless a superadmin gives the
-site full outbound. The site's own Update (the panel's) keeps SMF current either way.
+site full outbound. The panel's Update does not update SMF either (it renews the site's container, not the app's
+files): watch simplemachines.org for a new release and install it from SMF's own package manager.
 
 It goes through a small proxy that connects only to those servers on port 443, trying each of their checked
 addresses in turn, and answers name lookups for those servers only; every other name and host is refused. When it
@@ -719,8 +731,11 @@ the page cache yet, rather than calling it off.
 
 **Backups** holds the site's files and its databases, kept on the host as the site's own account (the
 newest 7 by default). Restoring stops the site, takes a safety backup first, then puts the files and
-databases back, and starts the site again only if it was running. The Overview shows when the newest backup
-was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
+databases back, and starts the site again only if it was running. The backup you restore is never removed to make
+room for the safety one. A database added after that backup was made keeps its data, and the answer names it. Links
+inside the site's folder (a Node.js site's `node_modules/.bin`) are backed up and restored; a link that leads out of it
+or uses an absolute path is left out of the backup, and **Back up now** names it. The Overview shows when the newest
+backup was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
 their connection settings on request, which is written to the audit log. Every stored password the panel shows
 (a database's, the object cache's, a game server's database on its Databases tab) is a row of dots until you press
 Show (the eye; Copy copies it without showing it), and goes back to dots by itself after 30 seconds or when you
@@ -738,9 +753,10 @@ Putting a site online, deleting it, restoring a backup, setting or removing its 
 full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
 password again after**), as the firewall and a game server's delete do.
 
-One thing at a time: while a site is being set up, updated, restored from a backup or deleted, another of those
-on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
-pressed twice removes the site once.
+One thing at a time: while a site is being set up, updated, backed up, restored from a backup or deleted, another of
+those on the same site (a second click, another tab, the nightly window), **Start**, **Restart**, **Put it online**
+and a Save on its tabs are refused with what is running, and a Delete pressed twice removes the site once. **Stop**
+always works.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
@@ -764,15 +780,24 @@ can leave the page meanwhile; the History on the Updates page keeps the result. 
 put back on the image it ran before too, and sends no alert (you see it). Saving a site's Settings restarts it only when one of its limits changed; the note and the
 access log alone never do.
 
+When the host does not take a change (it did not answer, or the site did not start with it), the page says why and
+keeps the values the site had, so what you see is what runs; press Save again to try again.
+
+A stopped site stays stopped through all of this: an Update (yours or the nightly one), a new limit, a PHP version or
+the object cache writes its new files and image, and it runs with them once you press **Start**. Only **Start**,
+**Restart** and an app's **Save and rebuild** or **Build** start a stopped site.
+
 ## Access logs
 
 Off by default, for visitors' privacy. When an administrator turns them on for a site, visitor
-addresses are shortened before they are kept, and they are kept for the days set in Security settings.
+addresses are shortened before they are kept, and they are kept for the days set in Security settings (7 by
+default, 1 to 90). The proxy's journal is one file a day and whole files are deleted, so an entry can stay up to a
+day longer. The days are for every website on every host; a host whose helper is older than this setting keeps 7.
 The site's own error log is always readable on its Overview tab.
 
 The Overview shows what the site runs, as you know it: "WordPress 7.1.5 · PHP 8.4", "phpBB 3.3.19 · PHP 8.4",
 "PHP 8.3" or "Node.js 22", each product with its own version (an app is named by what the panel installed, with the
-version it installed or updated to; the container's image name and id are only the line's tooltip), and what it uses:
+version it installed: updating the app from its own pages does not change it here; the container's image name and id are only the line's tooltip), and what it uses:
 memory, disk and CPU,
 read from the host when the page is opened. A figure that cannot be read says so and why (the site is not
 running, the host did not answer, or Podman's own words), never an empty bar. On a host that does not let

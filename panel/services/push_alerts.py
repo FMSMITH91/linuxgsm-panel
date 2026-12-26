@@ -18,17 +18,21 @@ it opens the page the alert is about.
 
 Sends run on one background thread fed by a bounded queue (the request or monitor pass that raised the
 alert never waits on a push service), and a burst for one device is folded into a single notification.
+A send its service certainly did not take is tried once more, 30 seconds later (alert_retry), and the
+permissions are checked again then.
 """
 import hashlib
+import json
 import logging
 import queue
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
+from typing import NamedTuple
 
-from panel.core import i18n
+from panel.core import i18n, runtime_stats
 from panel.core.clock import utcnow
-from panel.services import webpush
+from panel.services import alert_retry, webpush
 
 # Under "panel", like the panel's other modules: that is the logger debug_report/errors.py gives the
 # journal (WARNING and up), the debug-report counter and the opt-in debug log. A logger outside it has
@@ -68,6 +72,7 @@ _TEXT = {
     "backup_failed": ("Backup failed", ""),
     "update_available": ("Panel update available", ""),
     "os_updates": ("OS updates waiting", ""),
+    "website_disk": ("Website disk limit", "A website is near its disk limit, or was stopped for passing it."),
     "auto_update_failed": ("Automatic update failed", ""),
     "cert_expiring": ("TLS certificate expiring", ""),
     "admin_login": ("Super admin signed in", ""),
@@ -87,9 +92,9 @@ _TEST_TITLE = "Test alert"
 _TEST_BODY = "Alerts reach this device."
 _FOLDED_TITLE = "{n} alerts"
 # The page a panel-wide alert opens, relative to the panel's root.
-_PAGE = {"update_available": "settings", "auto_update_failed": "updates", "backup_failed": "server-management", "admin_login": "logs",
-         "admin_bruteforce": "logs", "account_locked": "logs", "ip_banned": "logs", "ban_spike": "logs",
-         "account_change": "users", "credential_change": "logs", "twofa_enforced": "users"}
+_PAGE = {"update_available": "settings", "auto_update_failed": "updates", "website_disk": "websites",
+         "backup_failed": "server-management", "admin_login": "logs", "admin_bruteforce": "logs", "account_locked": "logs", "ip_banned": "logs",
+         "ban_spike": "logs", "account_change": "users", "credential_change": "logs", "twofa_enforced": "users"}
 
 _QUEUE_MAX = 200
 _BATCH_MAX = 50
@@ -451,41 +456,135 @@ def _fold(lang, notes):
              max(n[4] for n in notes))]
 
 
-def deliver(items):
-    """Send a batch: decide who gets what, then one POST per note per device. Never raises past here."""
-    import json as _json
-    from panel.db.models import PushSubscription, db
+class _Push(NamedTuple):
+    """One note for one device, as plain values: nothing of the database is held while it is sent."""
+
+    uid: int
+    device: str             # PushSubscription.endpoint_hash
+    endpoint: str
+    p256dh: str
+    auth: str
+    payload: bytes
+    ttl: int
+    urgency: str
+
+
+class _Chat(NamedTuple):
+    """One note for one account's linked Telegram chat."""
+
+    uid: int
+    chat: str
+    text: str
+
+
+def _devices(uid):
+    """An account's alert devices, each as a _Push's `device` to `auth`."""
+    from panel.db.models import PushSubscription
+    return [(r.endpoint_hash, r.endpoint or "", r.p256dh or "", r.auth or "")
+            for r in PushSubscription.query.filter_by(user_id=uid).all()]
+
+
+def _sends(items):
+    """Every send a batch asks for now, as _Push and _Chat values; the database is let go of afterwards."""
+    from panel.db.models import db
     plan, holders = _plan(items)
+    out = []
     for uid, notes in plan.items():
-        lang = holders[uid].language
-        for title, body, page, urgent, ttl in _fold(lang, notes):
-            payload = _json.dumps({"title": title, "body": body, "url": page},
-                                  ensure_ascii=False).encode("utf-8")
-            for row in PushSubscription.query.filter_by(user_id=uid).all():
-                try:
-                    _send_one(row, payload, ttl, "high" if urgent else "normal")
-                except Exception:  # noqa: BLE001 - one device must not stop the others
-                    _log.warning("push to one device failed", exc_info=True)
-            _send_telegram(holders[uid], title, body)
+        chat, devices = str(holders[uid].telegram_chat or ""), _devices(uid)
+        for title, body, page, urgent, ttl in _fold(holders[uid].language, notes):
+            payload = json.dumps({"title": title, "body": body, "url": page}, ensure_ascii=False).encode("utf-8")
+            out += [_Push(uid, *dev, payload, ttl, "high" if urgent else "normal") for dev in devices]
+            if chat:
+                out.append(_Chat(uid, chat, "%s\n%s" % (title, body) if body else title))
+    db.session.rollback()       # nothing was written: this only ends the read
+    return out
+
+
+def deliver(items, again=None):
+    """Send a batch: decide who gets what, one POST per note per device, then record what came back.
+
+    No database transaction is open while anything is sent. A result written before the next POST held
+    SQLite's one write lock for as long as that POST took, and any other write then blocked the whole
+    process until its lock timeout.
+
+    `again` (a Counter of sends) makes this the second attempt: only sends in it that the batch still
+    asks for are made, so an account that lost its access, its device or its choice meanwhile gets
+    nothing. A send no service took is tried once more (alert_retry).
+    """
+    sends = _sends(items)
+    if again is not None:
+        sends = _still_asked(sends, again)
+    results, missed = {}, Counter()
+    for one in sends:
+        if results.get(one[:5], True) is None:
+            continue                    # its push service said this device is gone
+        try:
+            taken = _send_push(one, results) if isinstance(one, _Push) else _send_chat(one)
+        except Exception:  # noqa: BLE001 - one device must not stop the others
+            _log.warning("push to one device failed", exc_info=True)
+            continue
+        if not taken:
+            missed[one] += 1
+    _record(results)
+    if missed and again is None and alert_retry.later(_second_attempt, items, missed):
+        runtime_stats.bump("notify", "push|retried", sum(missed.values()))
+
+
+def _still_asked(sends, again):
+    """The sends of `again` that `sends` holds too, each as often as it was missed."""
+    left, out = Counter(again), []
+    for one in sends:
+        if left[one] > 0:
+            left[one] -= 1
+            out.append(one)
+    return out
+
+
+def _second_attempt(items, missed):
+    """alert_retry's callback: the missed sends once more, in an app context of its own."""
+    from panel.db.models import db
+    with _APP[0].app_context():
+        try:
+            deliver(items, again=missed)
+        finally:
+            db.session.remove()
+
+
+def _record(results):
+    """Write a batch's results in one short transaction: when a device last took a push, or that it is gone.
+
+    `results`: {a _Push's first five fields: the time it was taken, or None when it is gone}. A row whose
+    keys changed since (the browser subscribed again) is another subscription and is left alone.
+    """
+    from panel.db.models import PushSubscription, db
+    if not results:
+        return
     try:
+        for (uid, device, _endpoint, p256dh, auth), when in results.items():
+            row = PushSubscription.query.filter_by(user_id=uid, endpoint_hash=device).first()
+            if row is None or (row.p256dh or "", row.auth or "") != (p256dh, auth):
+                continue
+            if when is None:
+                db.session.delete(row)
+            else:
+                row.last_success = when
         db.session.commit()
     except Exception:  # noqa: BLE001 - a lost "last delivered" time is not a lost alert
         db.session.rollback()
         _log.debug("recording push results failed", exc_info=True)
 
 
-def _send_telegram(user, title, body):
-    """The note to `user`'s linked Telegram chat, by the panel's bot: the same short text as a push."""
-    chat = user.telegram_chat or ""
-    if not chat:
-        return
+def _send_chat(one):
+    """The note to a linked Telegram chat, by the panel's bot. False when Telegram did not take it."""
     from panel.services import notifications, telegram_link
     token = telegram_link.bot_token()
     if not token:
-        return
-    ok, _why = notifications.send_telegram(token, chat, "%s\n%s" % (title, body) if body else title)
+        return True                     # the bot was removed: nothing to try again
+    ok, why = notifications.send_telegram(token, one.chat, one.text)
+    runtime_stats.bump("notify", "linked-telegram|" + notifications.delivery_outcome(ok, why))
     if not ok:
         _log.warning("alert to a linked Telegram chat was not delivered")
+    return ok or not isinstance(why, alert_retry.NotTaken)
 
 
 # A push service's answer that means the subscription is gone (RFC 8030 7.3: 404/410), or that the
@@ -508,20 +607,26 @@ def _log_gone(label, status):
         _log.warning("push subscription removed: its %s keys can no longer be used (%d)", label, status)
 
 
-def _send_one(row, payload, ttl, urgency):
-    """One device: send, and record what came back on the row (deleted when the service says gone)."""
-    from panel.db.models import db
-    p256dh = webpush.b64url_decode(row.p256dh or "") or b""
-    auth = webpush.b64url_decode(row.auth or "") or b""
-    status, label = webpush.send(row.endpoint or "", p256dh, auth, payload, ttl, urgency)
+def _send_push(one, results):
+    """One device: send, and note what came back in `results`. False when the service did not take it."""
+    p256dh = webpush.b64url_decode(one.p256dh) or b""
+    auth = webpush.b64url_decode(one.auth) or b""
+    status, label = webpush.send(one.endpoint, p256dh, auth, one.payload, one.ttl, one.urgency)
+    outcome = "rejected"
     if 200 <= status < 300:
-        row.last_success = utcnow()
+        outcome, results[one[:5]] = "sent", utcnow()
     elif status in _GONE:
         _log_gone(label, status)
-        db.session.delete(row)
+        outcome, results[one[:5]] = "removed", None
     elif status == -2:
         _log.warning("push to %s refused: its name resolved to a non-public address", label)
+    elif status == webpush.NOT_CONNECTED:
+        outcome = "unreachable"
+        _log.warning("push to %s failed: no connection", label)
     elif status == 0:
+        outcome = "unreachable"
         _log.warning("push to %s failed: no answer", label)
     else:
         _log.warning("push to %s rejected: HTTP %d", label, status)
+    runtime_stats.bump("notify", "push|" + outcome)
+    return status != webpush.NOT_CONNECTED and status not in alert_retry.NOT_TAKEN_HTTP

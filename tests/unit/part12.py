@@ -195,7 +195,7 @@ _P9_ABSENT = object()
 # (most run the command in a real bash over a scratch home, or record it) is handed the bytes the
 # way the command once carried them, inline before the decode, so what it writes or reads is
 # unchanged; part291 checks the real path below it, where no command carries them.
-_P9_WRITE_DECODE = "{ base64 -d > "
+_P9_WRITE_DECODE = "&& base64 -d >&9 "
 
 
 def _p9_inline_stdin(fn):
@@ -216,7 +216,7 @@ def _p9_inline_stdin(fn):
             whole = stdin_text if isinstance(stdin_text, (bytes, str)) else b"".join(stdin_text)
             feed = whole.decode() if isinstance(whole, bytes) else whole
             stdin_text = [whole]           # read once already: handed on as one chunk
-            sh = sh.replace(_P9_WRITE_DECODE, "{ printf %%s %s | base64 -d > " % shlex.quote(feed), 1)
+            sh = sh.replace(_P9_WRITE_DECODE, "&& printf %%s %s | base64 -d >&9 " % shlex.quote(feed), 1)
         if keeps and stdin_text is not None:
             k["stdin_text"] = stdin_text
         return fn(server, user, sh, *a, **k)
@@ -482,6 +482,9 @@ def _p9_arm(patch=None, who="part12"):
     patch(_p9_wh, "ready_refusal", lambda remote, now=None: _p9_wh.S_UNREAD)
     # ...and its look-up of the host's public address (remote_public_ip runs commands on the host).
     patch(_p9_wdns, "_lookup_public_ip", lambda remote: "")
+    # ...and the websites' disk pass, which the auto-updates' tick runs: not due. part348 runs it.
+    from panel.services import website_disk as _p9_wdisk
+    patch(_p9_wdisk, "_PASS", {"at": float("inf")})
 
 
 try:
@@ -1892,7 +1895,7 @@ try:
             raise r
         return r
 
-    def _sf_write_cfg(remote, user, lgsm, settings):
+    def _sf_write_cfg(remote, user, lgsm, settings, literal=False):
         _sf_writes.append(("cfg", user, lgsm, dict(settings)))
         r = _sf_write_result[0]
         if isinstance(r, Exception):
@@ -3713,7 +3716,7 @@ check("helper _chmod_nofollow: ...while a file with one name still gets g+r (con
       _pb_stat.S_IMODE(os.stat(os.path.join(_pb_cg, "plain")).st_mode) == 0o640)
 _pb_inst_code = "\n".join(_ln for _ln in _pb_inst.splitlines() if not _ln.lstrip().startswith("#"))
 check("install.sh: no recursive chown of the panel tree is left (comments aside)",
-      'chown -R "${PANEL_USER}' not in _pb_inst_code and _pb_inst_code.count("_chown_panel_tree") == 5)
+      'chown -R "${PANEL_USER}' not in _pb_inst_code and _pb_inst_code.count("_chown_panel_tree") == 6)
 try:
     _pb_daemon = _pb_real_pwd.getpwnam("daemon")
     _pb_real_grp.getgrnam("daemon")
@@ -3750,7 +3753,7 @@ else:
 _pb_seen = []
 _pb_sub_saved = _pbh.subprocess
 try:
-    _pbh.subprocess = NS(run=lambda argv, **k: (_pb_seen.append(k), NS(returncode=0))[1],
+    _pbh.subprocess = NS(Popen=lambda argv, **k: (_pb_seen.append(k), NS(wait=lambda timeout=None: 0))[1],
                          STDOUT=_pb_sp.STDOUT, TimeoutExpired=_pb_sp.TimeoutExpired)
     _pbh._run_installer_to(None, "/home/lgsmpanel/linuxgsm-panel", {})
 finally:
@@ -3995,7 +3998,7 @@ _pb_rb = _pb_between('    ${TREE_SUDO:-} find "${PANEL_DIR}" -mindepth 1 -maxdep
                      "\n    install_deps || true")
 check("install.sh: the snapshot, snapshot_ok and both rollbacks go through TREE_SUDO",
       "TREE_SUDO=\"sudo -u ${_tree_owner} env -C /\"" in _pb_tree
-      and _pb_snap.count("${TREE_SUDO:-}") == 4 and _pb_rb.count("${TREE_SUDO:-}") == 4
+      and _pb_snap.count("${TREE_SUDO:-}") == 4 and _pb_rb.count("${TREE_SUDO:-}") == 6
       and _pb_inst.count('> "${BACKUP}/') == 0, _pb_snap + _pb_rb)
 # _pb_tree (TREE_SUDO="" to the [1/6] banner) now ends by calling snapshot_service_unit, which #378
 # added; without it here the block died "command not found" under set -e. As root, three checks

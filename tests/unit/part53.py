@@ -17,7 +17,7 @@ Held here, each against the code path the finding named:
   `need`; the Add form's reset; the file editor's latest open; the game list's in-place refresh;
   js_coverage's settleDialogs never pressing a reboot.
 * tools: install.sh's firewall probe and auto-open with an operator's rule on the port; the fake
-  host listing a `find -H`; a flow's own check failing the coverage run; serve.py's subprocess
+  host listing a folder; a flow's own check failing the coverage run; serve.py's subprocess
   shim list; lhci_serve's cleanup; the i18n scanners' expression labels and one-word UI strings.
 
 HOW IT RUNS. Routes on part12's Flask app and client (part12 has run), every stub through
@@ -366,8 +366,8 @@ try:
           not _bare53, repr(_bare53))
 
     # ── js_coverage's fake host lists the folder browse_dir asks for ─────────────────────────────
-    # browse_dir has passed `find -H` since #403, and the fake host's pattern had no room for it:
-    # every folder listed empty, so the walk's rename flow found no row (broken on main since).
+    # The fake host reads the folder out of browse_dir's own command. When that command's form changed
+    # and the pattern had no room for it, every folder listed empty and the walk's rename flow found no row.
     _spec53 = _ilu53.spec_from_file_location("jscov53_fake_host",
                                              os.path.join(_root, "tools", "js_coverage", "fake_host.py"))
     _fh53 = _ilu53.module_from_spec(_spec53)
@@ -380,7 +380,7 @@ try:
     _files53.browse_dir(_NS53(host="h", is_local=False), "mcserver", "")
     _ans53 = _fh53.answer(_sent53[-1])[0] if _sent53 else ""
     check("js coverage: the fake host answers the file browser's real listing command with the "
-          "home's files (it listed nothing for `find -H`)",
+          "home's files",
           "notes.txt" in _ans53 and "serverfiles" in _ans53, repr((_sent53[-1:], _ans53[:120])))
     # The rename flow's taken name: the fake host read the new name up to `; if [`, and the console
     # path guard that went in after it became part of the name ("server.cfg;"), so nothing was taken.

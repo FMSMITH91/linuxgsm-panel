@@ -346,12 +346,16 @@ def rotate_sessions(user):
     For a privilege-level change (2FA on or off): Session Management Cheat Sheet, "Renew the Session
     ID After Any Privilege Level Change". The epoch bump ends every cookie ever issued, the rows go,
     and this device gets a fresh row and cookie, "remember me" carried over. False when this device
-    could not be registered again: it is then signed out too, and the caller says so.
+    could not be registered again, or was itself signed out meanwhile (hold_session): it is then signed
+    out too, and the caller says so.
     """
     from flask_login import login_user, logout_user
     from panel.db.models import UserSession, db
     from panel.routes.tags import _remember_this_device, _reregister_session
     remember = _remember_this_device(user)
+    if not hold_session(user):
+        logout_user()
+        return False
     user.auth_epoch = (user.auth_epoch or 0) + 1
     UserSession.query.filter_by(user_id=user.id).delete()
     db.session.commit()
@@ -361,6 +365,37 @@ def rotate_sessions(user):
     login_user(user, remember=remember)
     mark_authenticated()
     return True
+
+
+def hold_session(user):
+    """Whether the sign-in this request came in with still stands, asked under SQLite's write lock.
+
+    For a route that checks a password (the hash yields the hub) and then changes a credential of `user`. The
+    session was checked when the request arrived; while the hash ran, the account may have been taken back: an
+    administrator's reset, a password change or "sign out everywhere" on another device. Such a request then
+    went on to write over the reset, or to mint a credential that outlives it, from the very session it ended
+    (OWASP Forgot Password Cheat Sheet, "Account Recovery After Suspected Compromise").
+
+    True: the caller makes its change and commits with nothing that yields between; the conditional UPDATE
+    holds the write lock until then, so no reset can land in between, from this process or the recovery CLI.
+    False: rolled back, and the caller refuses (SESSION_ENDED). A request with no session (an API token's) is
+    not held to one.
+    """
+    from sqlalchemy import func, update
+    from panel.db.models import User, UserSession, db
+    login_id = str(session.get("_user_id") or "")
+    if not login_id:
+        return True
+    _uid, epoch, sid = (login_id.split(":") + ["", ""])[:3]      # User.get_id's shape; a bare id is epoch 0
+    table = User.__table__
+    current = func.coalesce(table.c.auth_epoch, 0)
+    epoch = int(epoch) if epoch.isascii() and epoch.isdecimal() else 0
+    held = db.session.execute(update(table).where(table.c.id == user.id, table.c.is_active.is_(True), current == epoch)
+                              .values(auth_epoch=epoch)).rowcount
+    if held and (not sid or UserSession.query.filter_by(sid=sid).first() is not None):
+        return True
+    db.session.rollback()
+    return False
 
 
 _SAFE_NEXT = re.compile(r"/(?P<path>(?:[A-Za-z0-9._~\-]+/)*[A-Za-z0-9._~\-]*)(?:\?(?P<q>[A-Za-z0-9._~\-=&%]*))?")

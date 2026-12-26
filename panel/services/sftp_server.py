@@ -43,6 +43,7 @@ from paramiko import (AUTH_FAILED, AUTH_SUCCESSFUL, OPEN_FAILED_ADMINISTRATIVELY
                       ServerInterface)
 from paramiko.sftp import CMD_CLOSE, CMD_FSETSTAT, CMD_FSTAT, CMD_READ, CMD_READDIR, CMD_WRITE
 
+from panel.core.validation import throttle_key
 from panel.services import sftp_backend as bk
 from panel.services import sftp_common as sc
 # Defined in sftp_files, never here: this module runs as __main__, and a class it defined would be a
@@ -58,6 +59,7 @@ LOGIN_GRACE = 60             # seconds to sign in (OpenSSH's LoginGraceTime is 1
 AFTER_LIMIT = frozenset((CMD_READ, CMD_WRITE, CMD_CLOSE, CMD_FSTAT, CMD_FSETSTAT, CMD_READDIR))
 ABSOLUTE_REFUSED = ("This SFTP session has reached its time limit. Files already open can finish; sign in "
                     "again for anything else.")
+NOT_HELD_HERE = "This host's kernel cannot keep changes inside the website's folder (it has no Landlock)."
 IDLE_POLL = 1.0              # how often a signed-in connection's idle time is looked at
 MAX_CONNECTIONS = 64
 MAX_UNAUTH_PER_ADDRESS = 10
@@ -296,6 +298,8 @@ class Target:
         self.transport = reply["transport"]
         self.remote_id = reply.get("remote_id")
         self.prefix = str(reply.get("prefix") or "")     # where `home` is in the account's home (a website's docroot)
+        # What sftp-server is held to on the host: a website's document root (its own code can swap links there).
+        self.hold = self.home if self.prefix else ""
         self.key = (self.sid, self.user, self.home, self.transport, self.remote_id)
 
 
@@ -338,6 +342,14 @@ class VirtualSftp(SFTPServerInterface):
                 raise Refused(SFTP_NO_SUCH_FILE, "No such file")
             raise Refused(SFTP_PERMISSION_DENIED, reply.get("reason") or DENIED)
         return Target(reply)
+
+    def room(self, path):
+        """Bytes an upload to `path`, in a website's folder, may still write under its disk limit; None when unknown."""
+        u = self.conn.signed_in()
+        reply = self.service.panel.ask({"op": "room", "uid": u["uid"], "epoch": u["epoch"], "fp": u["fp"],
+                                        "folder": self.split(path)[0]})
+        room = reply.get("room")
+        return room if isinstance(room, int) else None
 
     def _folders(self):
         u = self.conn.signed_in()
@@ -644,7 +656,10 @@ class Service:
                 continue
             threading.Thread(target=self._serve, args=(conn, peer[0]), name="sftp-conn", daemon=True).start()
 
+    # An address counts as the web sign-in's throttles count it: an IPv6 one by its /64, the block one
+    # client is handed, or one home could hold every connection with an address each.
     def _admit(self, ip):
+        ip = throttle_key(ip)
         with self._lock:
             if self._conns >= MAX_CONNECTIONS or self._unauth.get(ip, 0) >= MAX_UNAUTH_PER_ADDRESS:
                 return False
@@ -657,6 +672,7 @@ class Service:
             self._drop_unauth(ip)
 
     def _drop_unauth(self, ip):
+        ip = throttle_key(ip)
         n = self._unauth.get(ip, 0) - 1
         if n > 0:
             self._unauth[ip] = n
@@ -763,13 +779,16 @@ class Service:
         """A new Backend: sftp-server as the game account on the server's host. Raises Refused."""
         try:
             if target.transport == "local":
-                argv = bk.local_argv(target.user, _me())
+                argv = bk.local_argv(target.user, _me(), target.hold)
                 if argv is None:
                     raise Refused(SFTP_FAILURE, "This host has no sftp-server (OpenSSH) to reach the files with.")
                 return bk.from_process(argv, "local")
             return self._connect_remote(target)
         except Refused:
             raise
+        except bk.NotHeld as exc:
+            _log.warning("SFTP: the host of %s has no Landlock, so its files are not served", target.sid)
+            raise Refused(SFTP_FAILURE, NOT_HELD_HERE) from exc
         except Exception as exc:  # noqa: BLE001 - a host that cannot be reached is one answer
             _log.warning("SFTP: the host of server %s could not be reached (%s)", target.sid,
                          type(exc).__name__)
@@ -780,7 +799,7 @@ class Service:
         from panel.ops.ssh_manager import _core
         from panel.ops.ssh_manager import files as _files
         app = self._app()
-        shell = bk.remote_shell(target.user)
+        shell = bk.remote_shell(target.user, target.hold)
         with app.app_context():
             server = db.session.get(RemoteServer, target.remote_id)
             if server is None:
