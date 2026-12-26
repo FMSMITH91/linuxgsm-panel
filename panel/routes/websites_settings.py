@@ -122,11 +122,15 @@ def _php_save(site, form):
         return _w.say(501, _w.S_NOT_READY)
     if problems:
         return _problems(problems)
+    was = {"php_version": site.php_version}
     new_version = bool(version) and version != site.php_version
     words = _php_store(site, values, custom, version)
     db.session.commit()
-    # A new PHP version is a new image: the whole site is installed again (its php.ini with it), else only the php.ini.
+    # A new PHP version is a new image: the whole site is installed again (its php.ini with it), else only the php.ini,
+    # which every Save writes (so only a version the host did not take is put back).
     ok, said = _w.install_site(site) if new_version else _w.host_call(_sw.php_apply, site.remote, site)
+    if new_version and not ok:
+        _w.put_back(site, was)
     _w.forget_status(site.id)
     return _w.acted(site, "website_php", ok, said or "PHP settings applied.", ", ".join(words) or "none")
 
@@ -151,7 +155,9 @@ def _php_routes(app):
             return _w.say(409, S_NOT_PHP)
         form = _w.body()
         extra = _php_extra(form)
-        return _w.say(400, i18n.Sentence(S_PHP_FIELDS, names=extra)) if extra else _php_save(site, form)
+        if extra:
+            return _w.say(400, i18n.Sentence(S_PHP_FIELDS, names=extra))
+        return _w.run_held(site, "change", lambda s: _php_save(s, form))
 
 
 def _php_extra(form):
@@ -203,6 +209,8 @@ def _cache_install(site):
     namespace (it is started beside it, or stopped and removed by the install), so the site keeps serving.
     """
     ok, said = _w.install_site(site, restart=False)
+    if not ok:
+        _w.put_back(site, {"object_cache": not site.object_cache})
     if said == _sw.OK_KEPT_STOPPED:
         return ok, said
     return ok, (S_CACHE_ON if site.object_cache else S_CACHE_OFF) if ok else said
@@ -346,7 +354,7 @@ def _perf_routes(app):
     @login_required
     def website_performance(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
-        return _performance(site, _w.body())
+        return _w.run_held(site, "change", lambda s: _performance(s, _w.body()))
 
     @app.route("/websites/<int:site_id>/cache/purge", methods=["POST"])
     @login_required
@@ -442,8 +450,8 @@ def _app_words(fields, env, env_changed):
     return ", ".join(words) or "none"
 
 
-def _app_apply(site, fields, env_changed):
-    """Save and rebuild.
+def _app_apply(site, fields, env_changed, was):
+    """Save and rebuild. The settings `was` are put back when the units were not rewritten (websites.put_back).
 
     The units are rewritten when a setting changed, the variables written, then the app built from its
     current files and restarted, so the running app is the saved one. An app with no files yet waits
@@ -454,6 +462,8 @@ def _app_apply(site, fields, env_changed):
         ok, said = _w.host_install(site, _w.site_db(site), False)
         if ok:
             _w.note_installed(site)
+        else:
+            _w.put_back(site, was)
     if ok and said != _sw.OK_WAITING and env_changed:
         ok, said = _w.host_call(_sw.env_apply, site.remote, site, False)
     if ok and said != _sw.OK_WAITING:
@@ -476,13 +486,26 @@ def _app_save(site, form):
     if over:
         return _w.say(507, over)
     env_changed = "env" in form or "env_remove" in form
+    was = {key: getattr(site, key) for key in fields}
     for key, value in fields.items():
         setattr(site, key, value)
     if env_changed:
         site.env_enc = encrypt_secret(json.dumps(env, sort_keys=True)) if env else ""
     db.session.commit()
-    ok, said = _app_apply(site, fields, env_changed)
+    ok, said = _app_apply(site, fields, env_changed, was)
     return _w.acted(site, "website_app", ok, said or "Saved.", _app_words(fields, env, env_changed))
+
+
+def _app_build(site):
+    """Build the app from its current files and start it (held)."""
+    over = website_disk.start_refusal(site)
+    if over:
+        return _w.say(507, over)
+    ok, said = _w.host_call(_sw.app_rebuild, site.remote, site)
+    if ok or said != _sw.BUILD_FAILED:
+        _w.note_run_state(site, ok, said)
+    _w.forget_status(site.id)
+    return _w.acted(site, "website_build", ok, said or "Built.")
 
 
 def _app_routes(app):
@@ -492,7 +515,7 @@ def _app_routes(app):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         if site.kind != "app":
             return _w.say(409, S_NOT_APP)
-        return _app_save(site, _w.body())
+        return _w.run_held(site, "change", lambda s: _app_save(s, _w.body()))
 
     @app.route("/websites/<int:site_id>/app/build", methods=["POST"])
     @login_required
@@ -500,14 +523,7 @@ def _app_routes(app):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
         if site.kind != "app":
             return _w.say(409, S_NOT_APP)
-        over = website_disk.start_refusal(site)
-        if over:
-            return _w.say(507, over)
-        ok, said = _w.host_call(_sw.app_rebuild, site.remote, site)
-        if ok or said != _sw.BUILD_FAILED:
-            _w.note_run_state(site, ok, said)
-        _w.forget_status(site.id)
-        return _w.acted(site, "website_build", ok, said or "Built.")
+        return _w.run_held(site, "change", _app_build)
 
 
 def register(app):

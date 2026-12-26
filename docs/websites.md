@@ -743,8 +743,9 @@ full internet access ask for your panel password again when you signed in a whil
 password again after**), as the firewall and a game server's delete do.
 
 One thing at a time: while a site is being set up, updated, backed up, restored from a backup or deleted, another of
-those on the same site (a second click, another tab, the nightly window), **Start**, **Restart** and **Put it online**
-are refused with what is running, and a Delete pressed twice removes the site once. **Stop** always works.
+those on the same site (a second click, another tab, the nightly window), **Start**, **Restart**, **Put it online**
+and a Save on its tabs are refused with what is running, and a Delete pressed twice removes the site once. **Stop**
+always works.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
@@ -767,6 +768,9 @@ visitor reached the site in the last minutes; a failed update puts the site back
 can leave the page meanwhile; the History on the Updates page keeps the result. A failed Update that you pressed is
 put back on the image it ran before too, and sends no alert (you see it). Saving a site's Settings restarts it only when one of its limits changed; the note and the
 access log alone never do.
+
+When the host does not take a change (it did not answer, or the site did not start with it), the page says why and
+keeps the values the site had, so what you see is what runs; press Save again to try again.
 
 A stopped site stays stopped through all of this: an Update (yours or the nightly one), a new limit, a PHP version or
 the object cache writes its new files and image, and it runs with them once you press **Start**. Only **Start**,

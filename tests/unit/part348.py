@@ -9,6 +9,8 @@
 3. A stopped site gets its update, limits, PHP version and php.ini and is not started; Start still starts it.
 4. Start, Restart, Put it online and Back up now are refused while a restore or Delete holds the site, or once its
    removal began; they hold it themselves meanwhile.
+5. A settings, PHP version, object cache or app Save the host did not take leaves the old values, so the same Save again
+   is applied; one while another action holds the site stores nothing.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -539,6 +541,72 @@ def _s4_held(host, su):
     _p9_patch(_sw348, "start", _host348("start", True, _sw348.OK_STARTED))
 
 
+# ── 5. a Save the host did not take ─────────────────────────────────────────────────────────────
+def _twice348(su, site, path, form, columns):
+    """`form` saved while the host fails, then again: [(status, the columns, Update offered)] after each."""
+    out = []
+    for _ in range(2):
+        code = _post348(su.id, "/websites/%d/%s" % (site.id, path), form).status_code
+        _db348.session.expire_all()
+        out.append((code, tuple(getattr(site, c) for c in columns), _w348.update_available(site)))
+    return out
+
+
+def _s5_settings(host, su):
+    site = _site348(host, "p348-open", full_egress=True, mem_mb=512, access_log=False, image_digest="new", image_key="1")
+    _w348.note_installed(site)
+    down = (False, _w348.S_UNREACHABLE)
+    form = {"limits": {"mem_mb": 900}, "full_egress": False}
+    _ANSWER348["install"] = [down]
+    got = _twice348(su, site, "settings", form, ("mem_mb", "full_egress"))
+    eq("a failed Save (POST /websites/<id>/settings): full internet access turned off and a limit changed while the host "
+       "does not answer stay as they were, with Update offered; the same Save again is applied",
+       (got, [c[2][1:3] for c in _calls348(site, "install")]),
+       ([(502, (512, True), True), (200, (900, False), False)], [(900, False), (900, False)]))
+    site.enabled = True
+    _db348.session.commit()
+    proxied = [(False, "no"), (True, "")]
+    _p9_patch(_w348, "reconcile_proxy", lambda remote: proxied.pop(0))
+    got = _twice348(su, site, "settings", {"access_log": True}, ("access_log",))
+    eq("a failed Save (POST /websites/<id>/settings): the access log the web proxy did not take is put back, and the same "
+       "Save again applies it", (got, proxied), ([(502, (False,), False), (200, (True,), False)], []))
+    before = len(_calls348(site, "install"))
+    _claims348._BUSY[site.id] = ("update", -1, 1)
+    try:
+        held = _twice348(su, site, "settings", {"limits": {"mem_mb": 700}}, ("mem_mb",))[0]
+    finally:
+        _claims348._BUSY.pop(site.id, None)
+    eq("a Save while an Update holds the site is refused and stores nothing", (held, len(_calls348(site, "install")) - before),
+       ((409, (900,), False), 0))
+
+
+def _s5_tabs(host, su):
+    down = (False, _w348.S_UNREACHABLE)
+    site = _site348(host, "p348-php", image_digest="new")
+    _w348.note_installed(site)
+    _ANSWER348["install"] = [down]
+    php = _twice348(su, site, "php", {"version": "8.3"}, ("php_version",))
+    _ANSWER348["install"] = [down]
+    cache = _twice348(su, site, "performance", {"object_cache": True}, ("object_cache",))
+    eq("a failed Save (POST /websites/<id>/php and /performance): a PHP version or object cache the host did not take is put "
+       "back; the same Save again installs it", (php, [r[:2] for r in cache], len(_calls348(site, "install"))),
+       ([(502, ("8.4",), True), (200, ("8.3",), False)], [(502, (False,)), (200, (True,))], 4))
+    app = _site348(host, "p348-cmd", kind="app", runtime="node", runtime_version="22", app_port=3000,
+                   start_command="npm start", image_digest="new")
+    _p9_patch(_sw348, "app_rebuild", _host348("rebuild", True, _sw348.OK_BUILT_STARTED))
+    _ANSWER348["install"] = [down]
+    got = _twice348(su, app, "app", {"start_command": "node a.js", "app_port": 4000}, ("start_command", "app_port"))
+    eq("a failed Save (POST /websites/<id>/app): an app's command and port the host did not take are put back; the same Save "
+       "again writes its units and rebuilds it",
+       ([r[:2] for r in got], len(_calls348(app, "install")), len(_calls348(app, "rebuild"))),
+       ([(502, ("npm start", 3000)), (200, ("node a.js", 4000))], 2, 1))
+
+
+def _s5_failed(host, su):
+    _s5_settings(host, su)
+    _s5_tabs(host, su)
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -573,7 +641,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

@@ -287,7 +287,7 @@ def _s3_held_update(st, calls):
        [(x.status_code, "being updated" in (_p9_json(x).get("message") or "")) for x in (d, u, rs)], [(409, True)] * 3)
     eq("one action per website (an Update holds the site): a Settings save that reinstalls it is not installed, and "
        "says why",
-       (s.status_code, "being updated" in (_p9_json(s).get("message") or "")), (502, True))
+       (s.status_code, "being updated" in (_p9_json(s).get("message") or "")), (409, True))
     eq("one action per website (refused): the site is still there, no host call ran, no removal was audited",
        (_db333.session.get(_Site333, site.id) is not None, calls, _audits333(site, "website_delete")), (True, [], []))
     return site

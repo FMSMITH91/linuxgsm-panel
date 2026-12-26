@@ -238,7 +238,7 @@ def held_refusal(site, what):
 
 
 def run_held(site, what, action):
-    """Answer with `action(site)`, the site held for `what`: Start, Restart, Put it online and Back up now.
+    """Answer with `action(site)`, the site held for `what`: Start, Restart, Put it online, Back up now and a Save.
 
     Each would otherwise act on a half-restored or half-removed site (OWASP Transaction Authorization Cheat Sheet,
     1.5 and 2.8). Refused (409) while another action holds the site, or once its removal began: the row is read
@@ -267,6 +267,21 @@ def note_installed(site):
     """Record on `site` the image and the files' revision an install just wrote (committed)."""
     from panel.services import websites as _svc
     site.image_digest, site.image_key = current_image(site), _svc.SITE_FILES_REV
+    db.session.commit()
+
+
+def put_back(site, was, unsure=True):
+    """Store the values `was` ({column: value}) on `site` again: the host did not take the change (committed).
+
+    The page then shows what the site runs with, and Save asks for the change again. Kept, the next Save found
+    nothing changed and answered "Saved." with the old limits, or the full internet access, still in force. `unsure`:
+    the host may have taken part of it (its files written, its start failed), so the files' recorded revision goes and
+    the site is offered Update, which writes what is stored here.
+    """
+    for key, value in was.items():
+        setattr(site, key, value)
+    if unsure:
+        site.image_key = ""
     db.session.commit()
 
 
@@ -991,8 +1006,7 @@ def _admin_routes(app):
     @app.route("/websites/<int:site_id>/settings", methods=["POST"])
     @login_required
     def website_settings(site_id):
-        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        return _settings(site, body())
+        return run_held(_wa.site_for(current_user, site_id, MANAGE_WEBSITES), "change", lambda s: _settings(s, body()))
 
 
 def _drop_databases(site):
@@ -1101,21 +1115,27 @@ def _settings_flags(site, form):
     return words
 
 
-def _settings_apply(site, changed, form, log_was):
-    """Apply a saved Settings form on the host: (ok, sentence).
+def _settings_apply(site, changed, was):
+    """Apply a saved Settings form on the host: (ok, sentence). What the host did not take is put back (put_back).
 
     The site is installed again (and restarted) only when a limit's value or the full-internet switch changed: the
     form sends every field, and a note or the access log alone never restarts the site. The proxy is applied again
-    only when the access log of an online site was switched.
+    only when the access log of an online site was switched. `was`: the columns before the save.
     """
+    log = {"access_log": was["access_log"]} if site.enabled and bool(site.access_log) != was["access_log"] else {}
     ok, said = install_site(site) if changed else (True, "Saved.")
-    if ok and "disk_mb" in changed:
+    if not ok:
+        put_back(site, dict({key: was[key] for key in changed}, **log))
+        return ok, said
+    if "disk_mb" in changed:
         host_call(_sw.quota_set, site.remote, site)
         if site.disk_state != "stopped":        # one the panel stopped is measured when it is started
             _disk.forget(site)
             db.session.commit()
-    if ok and site.enabled and "access_log" in form and bool(site.access_log) != log_was:
+    if log:
         ok, said = reconcile_proxy(site.remote)
+        if not ok:
+            put_back(site, log, unsure=False)      # the proxy kept its running configuration
     return ok, said
 
 
@@ -1138,18 +1158,18 @@ def _settings(site, form):
     stale = _egress_refusal(site, form)
     if stale is not None:
         return stale
-    log_was = bool(site.access_log)
+    was = dict({key: getattr(site, key) for key in LIMITS}, access_log=bool(site.access_log),
+               full_egress=bool(site.full_egress))
     refused, changed = _limits(site, limits)
     refused = refused or _keep(site, limits)
     if refused is not None:
         return refused
     words = ["%s=%s" % (k, limits[k]) for k in sorted(limits) if k in LIMITS or k == "backup_keep"]
-    egress_was = bool(site.full_egress)
     words += _settings_flags(site, form)
     # The full-internet switch changes the site's network and WordPress's egress proxy: installed again, like a limit.
-    changed += ["full_egress"] if bool(site.full_egress) != egress_was else []
+    changed += ["full_egress"] if bool(site.full_egress) != was["full_egress"] else []
     db.session.commit()
-    ok, said = _settings_apply(site, changed, form, log_was)
+    ok, said = _settings_apply(site, changed, was)
     return acted(site, "website_settings", ok, said, ", ".join(words) or "none")
 
 
