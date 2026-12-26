@@ -355,9 +355,13 @@ function dbmEditorField(c, cell, isNew) {
       var tr = node('tr');
       if (edit) {
         var td = node('td', 'text-nowrap');
-        td.appendChild(button(T('Edit'), 'btn-outline-secondary py-0', 'dbmEditRow', [ri]));
-        td.appendChild(document.createTextNode(' '));
-        td.appendChild(button(T('Delete'), 'btn-outline-danger py-0', 'dbmDeleteRow', [ri]));
+        [button(T('Edit'), 'btn-outline-secondary py-0', 'dbmEditRow', [ri]),
+          button(T('Delete'), 'btn-outline-danger py-0', 'dbmDeleteRow', [ri])].forEach(function (b, i) {
+          if (i) td.appendChild(document.createTextNode(' '));
+          b.disabled = !r.key;
+          td.appendChild(b);
+        });
+        if (!r.key) td.title = T('The key of this row holds a line-ending or NUL character the editor cannot send back (shown as ␍ or ␀): use the SQL box.');
         tr.appendChild(td);
       }
       r.cells.forEach(function (cell, ci) { tr.appendChild(cellNode(t.columns[ci], cell, ri, ci, !!r.key)); });
