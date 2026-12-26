@@ -112,6 +112,11 @@ function dbmEditorField(c, cell, isNew) {
     if (mine) h['X-Panel-Background'] = '0';
     return fetch(url, {method: 'POST', headers: h, body: JSON.stringify(body || {})}).then(readJson);
   }
+  // Showing the password, and (in the scope below) starting a dump upload, the password reset, restore and delete, are
+  // routes that ask a sign-in past the confirmation window for the password again: asked here in a dialog over the
+  // manager (step_up_form.js's window.stepUpThen), so what was chosen and typed stays; a bare request would leave for
+  // the confirm page.
+  function stepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
   function forgetRows() { asked.rows++; st.rows = null; st.rowsOf = null; }
   function failed() { st.busy = false; say('✗ ' + T('Could not reach the panel. Try again.'), 'text-danger'); }
 
@@ -525,21 +530,18 @@ function dbmEditorField(c, cell, isNew) {
   };
 
   // What the dump, upload, password and delete handlers (below, in their own scope) use of this one's.
-  window.dbmCtx = {st: st, api: api, say: say, postJson: postJson, failed: failed, drawConn: drawConn, unshow: unshow};
+  window.dbmCtx = {st: st, api: api, say: say, postJson: postJson, failed: failed, drawConn: drawConn, unshow: unshow,
+                   stepUp: stepUp};
 })();
 
 (function () {
   'use strict';
   var c = window.dbmCtx;
   if (!c) return;
-  var st = c.st, api = c.api, say = c.say, postJson = c.postJson, failed = c.failed;
+  var st = c.st, api = c.api, say = c.say, postJson = c.postJson, failed = c.failed, stepUp = c.stepUp;
   var T = dbmT, node = dbmNode, readJson = dbmReadJson, failText = dbmFailText;
   function TF(s, v) { return window.tf ? window.tf(s, v) : s; }
   function el(id) { return document.getElementById(id); }
-  // Starting a dump upload, and the password reset, restore and delete below, are routes that ask a sign-in
-  // past the confirmation window for the password again: asked here in a dialog over the manager (step_up_form.js's
-  // window.stepUpThen), so the chosen file and the typed name stay; a bare request would leave for the confirm page.
-  function stepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
 
   // ── dumps ───────────────────────────────────────────────────────────────────────────────────────
   window.dbmDump = function () {
