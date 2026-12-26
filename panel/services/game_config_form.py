@@ -68,9 +68,11 @@ _GCF_BOOL_WORDS = {"true": "false", "false": "true"}
 # of 1 is not a switch.
 _GCF_OFF = r"(?:off|disabled?|no|false)"
 _GCF_ON = r"(?:on|enabled?|yes|true)"
-_GCF_TOGGLE_HELP = re.compile(
-    r"\b0\s*[=:-]?\s*%s\b.*\b1\s*[=:-]?\s*%s\b|\b1\s*[=:-]?\s*%s\b.*\b0\s*[=:-]?\s*%s\b|\(\s*[01]\s*/\s*[01]\s*\)"
-    % (_GCF_OFF, _GCF_ON, _GCF_ON, _GCF_OFF), re.I | re.S)
+# Read with each run of blanks as one (_gcf_toggle_help), so no pattern repeats a blank: the file's owner writes the
+# help, and two repeats side by side over a long run of blanks took time growing with its square, for each field.
+_GCF_ZERO_OFF = re.compile(r"\b0 ?[=:-]? ?%s\b" % _GCF_OFF, re.I)
+_GCF_ONE_ON = re.compile(r"\b1 ?[=:-]? ?%s\b" % _GCF_ON, re.I)
+_GCF_ZERO_ONE = re.compile(r"\( ?[01] ?/ ?[01] ?\)")
 
 # ── secret keys ──────────────────────────────────────────────────────────────────────────────────
 # A key is secret when, lower-cased with its separators removed, it CONTAINS one of the substrings
@@ -755,6 +757,12 @@ def _gcf_last_only(fmt, fields, rel):
     return [f for n, f in enumerate(fields) if last[name(f)] == n]
 
 
+def _gcf_toggle_help(text):
+    """Whether a 0/1 field's help says which is off and which is on ("0 = off, 1 = on", "(0/1)")."""
+    text = " ".join(text.split())
+    return bool(_GCF_ZERO_OFF.search(text) and _GCF_ONE_ON.search(text)) or bool(_GCF_ZERO_ONE.search(text))
+
+
 def _gcf_kind(fmt, f):
     """(kind, switch-on spelling, switch-off spelling) for a field: bool, number or text."""
     v, style = f["value"], f["style"]
@@ -762,7 +770,7 @@ def _gcf_kind(fmt, f):
         return {"bool": ("bool", "true", "false"), "num": ("number", None, None)}.get(style, ("text", None, None))
     if v.lower() in _GCF_BOOL_WORDS:
         return "bool", _gcf_spell(v, "true"), _gcf_spell(v, "false")
-    if v in ("0", "1") and _GCF_TOGGLE_HELP.search(f["help"]):
+    if v in ("0", "1") and _gcf_toggle_help(f["help"]):
         return "bool", "1", "0"
     # Only JSON says a value is a number. Elsewhere a value that is all digits now may be a seed, a
     # name or a password the game takes letters for, so the form takes text and the game decides.

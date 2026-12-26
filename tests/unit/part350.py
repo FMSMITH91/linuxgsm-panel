@@ -2,7 +2,7 @@
 
 1. Every pattern the panel runs over text a game account writes (LinuxGSM's output, its configs, its console) answers
    in time that grows with the text, not with its square: each is timed over the worst text at its real size limit.
-2. The same for a failed command's output, a log's carriage returns and the mod switch.
+2. The same for its configs, a failed command's output, a log's carriage returns.
 
 HOW IT RUNS. On part12's app with its transport tripwire armed and every host call stubbed. A timed call is stopped by
 a timer when it passes its limit, so a pattern that does not end fails its check instead of holding the suite.
@@ -11,12 +11,12 @@ import signal as _sig350
 import time as _time350
 
 from unit.part01 import check, eq
-from unit.part12 import (P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9_delete_server, _p9_new_server,
+from unit.part12 import (P9_ADMIN, P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_delete_server, _p9_json, _p9_new_server,
                          _p9_patch, _p9_patch_sm, _p9_restore_all)
 from panel.core import terminal as _term350
 from panel.db.models import GameServer as _GS350, db as _db350
 from panel.ops.ssh_manager import _core as _core350
-from panel.routes import _shared as _sh350
+from panel.routes import _shared as _sh350, server_files as _sf350
 from panel.services import cod_mods as _cod350, game_updates as _gu350, monitoring as _mon350
 
 _trips350 = len(_P9_TRIPPED)
@@ -88,7 +88,30 @@ def _check_update350():
 _check_update350()
 
 
-# ── 2. A failed command's output, a log and the mod switch ─────────────────────────────────────────
+# ── 2. Configs, console text and a failed command's output ─────────────────────────────────────────
+def _form350(sid, content):
+    """The Settings tab's form of a config file that holds `content`: (seconds, {field key: kind})."""
+    _p9_patch_sm("read_file", lambda *a, **k: (content, None))
+    took, r = _timed350(lambda: _p9_client(P9_ADMIN).get("/api/server/%d/game-config/form?path=serverfiles/p350.ini" % sid), 60)
+    form = (_p9_json(r) or {}).get("form") if r is not None else None
+    return took, {f["key"]: f["kind"] for g in (form or {}).get("groups") or [] for f in g["fields"]}
+
+
+def _config_form350(sid):
+    _p9_patch(_sf350, "_read_refused", lambda *a, **k: None)
+    field = "; %s1%sx\nk%%d=0\n" % ("0no " * 50, " " * 340)
+    n = 1024 * 1024 // len(field % 1000)
+    took, kinds = _form350(sid, "".join(field % i for i in range(n)))
+    check("config form (GET game-config/form): a 1 MB file whose every 0/1 field has a help of long blank runs opens "
+          "within the limit", took is not None and took < 25 and len(kinds) > 1000, "took %r for %d fields" % (took, len(kinds)))
+    helps = {"a": "0 = off, 1 = on", "b": "1: enabled   0:   disabled", "c": "logfile - 0 = disabled, 1 = enabled",
+             "d": "( 0 / 1 )", "e": "0no 1 yes", "f": "the player limit, 1 is one player", "g": "0 = off",
+             "h": "10 = off, 21 = on"}
+    kinds = _form350(sid, "".join("; %s\n%s=0\n\n" % (h, k) for k, h in helps.items()))[1]
+    eq("config form (control): a 0/1 field is a switch when its help says which is off and which is on, else text",
+       kinds, {"a": "bool", "b": "bool", "c": "bool", "d": "bool", "e": "bool", "f": "text", "g": "text", "h": "text"})
+
+
 def _outputs350():
     """A failed local command's own output, and a console log's line of carriage returns."""
     lines = "x" + "\n" * (_CAP350 - 2) + "x"
@@ -127,6 +150,7 @@ def _texts350():
     sid = _p9_new_server(P9_HOST, "p350txt", "gmod", 27151, name="p350-txt")
     _p9_arm(who="part350")
     try:
+        _config_form350(sid)
         _outputs350()
         _cod_mods350()
     finally:
