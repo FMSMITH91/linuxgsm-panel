@@ -84,6 +84,11 @@ function dbmEditorField(c, cell, isNew) {
   return row;
 }
 
+// Showing or resetting the password, starting a dump upload, restore and delete are routes that ask a sign-in past the
+// confirmation window for the password again: asked here in a dialog over the manager (step_up_form.js's
+// window.stepUpThen), so what was chosen and typed stays; a bare request would leave for the confirm page.
+function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
+
 (function () {
   'use strict';
   var MOUNT_ = window.MOUNT || '';
@@ -112,11 +117,6 @@ function dbmEditorField(c, cell, isNew) {
     if (mine) h['X-Panel-Background'] = '0';
     return fetch(url, {method: 'POST', headers: h, body: JSON.stringify(body || {})}).then(readJson);
   }
-  // Showing the password, and (in the scope below) starting a dump upload, the password reset, restore and delete, are
-  // routes that ask a sign-in past the confirmation window for the password again: asked here in a dialog over the
-  // manager (step_up_form.js's window.stepUpThen), so what was chosen and typed stays; a bare request would leave for
-  // the confirm page.
-  function stepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go, window.STEP_UP_TOTP === true, cancelled); else go(); }
   function forgetRows() { asked.rows++; st.rows = null; st.rowsOf = null; }
   function failed() { st.busy = false; say('✗ ' + T('Could not reach the panel. Try again.'), 'text-danger'); }
 
@@ -185,7 +185,7 @@ function dbmEditorField(c, cell, isNew) {
     // neither shown nor copied under its name.
     var still = window.stillOn(function () { return st.db; });
     return new Promise(function (resolve, reject) {
-      stepUp(function () {
+      dbmStepUp(function () {
         if (!still()) return;
         postJson(api('/reveal'), {}).then(function (res) {
           if (!still()) return new Promise(function () { /* nobody is waiting for it any more */ });
@@ -530,15 +530,14 @@ function dbmEditorField(c, cell, isNew) {
   };
 
   // What the dump, upload, password and delete handlers (below, in their own scope) use of this one's.
-  window.dbmCtx = {st: st, api: api, say: say, postJson: postJson, failed: failed, drawConn: drawConn, unshow: unshow,
-                   stepUp: stepUp};
+  window.dbmCtx = {st: st, api: api, say: say, postJson: postJson, failed: failed, drawConn: drawConn, unshow: unshow};
 })();
 
 (function () {
   'use strict';
   var c = window.dbmCtx;
   if (!c) return;
-  var st = c.st, api = c.api, say = c.say, postJson = c.postJson, failed = c.failed, stepUp = c.stepUp;
+  var st = c.st, api = c.api, say = c.say, postJson = c.postJson, failed = c.failed;
   var T = dbmT, node = dbmNode, readJson = dbmReadJson, failText = dbmFailText;
   function TF(s, v) { return window.tf ? window.tf(s, v) : s; }
   function el(id) { return document.getElementById(id); }
@@ -646,14 +645,14 @@ function dbmEditorField(c, cell, isNew) {
     window.confirmDialog({title: T('Restore from a dump file'), icon: 'upload', confirmClass: 'btn-warning', confirmLabel: T('Upload and restore'),
       bodyText: TF('Replace the contents of {name} with {file}?', {name: st.db.name, file: f.name}),
       requireText: st.db.name, requireLabel: TF('Type the database name ({name}) to confirm:', {name: st.db.name}),
-      onConfirm: function () { stepUp(function () { upload(f); }); }});
+      onConfirm: function () { dbmStepUp(function () { upload(f); }); }});
   };
 
   // ── password and delete (the Databases tab's own routes) ────────────────────────────────────────
   function act(tail, body, busyText, after) {
     if (st.busy) return;
     var url = api('/' + tail);           // the database the dialog was confirmed for, whatever is opened meanwhile
-    stepUp(function () {
+    dbmStepUp(function () {
       if (st.busy) return;
       st.busy = true;
       say(busyText);

@@ -61,8 +61,9 @@ def _run346(_server, user, sh, timeout=30, selfname=None, scope=False, stdin_tex
     feed = None if stdin_text is None else b"".join(
         c if isinstance(c, bytes) else c.encode() for c in ([stdin_text] if isinstance(stdin_text, (str, bytes)) else stdin_text))
     r = _shell346(user, sh, feed, timeout)
-    if _HOOK346["after"]:
-        _HOOK346["after"](sh)
+    after = _HOOK346["after"]
+    if callable(after):
+        after(sh)
     return r.stdout.decode("utf-8", "replace").strip(), r.stderr.decode("utf-8", "replace"), r.returncode
 
 
@@ -160,7 +161,7 @@ def _s1_planted(st):
     # mode, and again as its text arrives.
     for command in ("chmod", "base64"):
         _fresh346(st)
-        _os346.chmod(st.root + "/sub/a.txt", 0o666)
+        _os346.chmod(st.root + "/sub/a.txt", 0o666)  # nosec B103 - the mode a save must keep
         _os346.chmod(st.out + "/a.txt", 0o600)
         _HOOK346["text"] = ('%s() { for f in ./.paneltmp-*; do command rm -f -- "$f"; ln -s "%s" "$f"; done; '
                             'command %s "$@"; }; ' % (command, st.out + "/a.txt", command))
@@ -227,10 +228,11 @@ def _s1_paths(st):
                    lambda: _os346.path.exists(st.root + "/sub/b.txt")),
         "new folder": ("mkdir", "mkdir", {"path": "sub", "name": "made"}, lambda: _os346.path.isdir(st.root + "/sub/made")),
     }
-    for name, (command, verb, body, done) in ops.items():
+    for name, op in ops.items():
+        command, verb, body = op[:3]
         _fresh346(st)
         r = st.c.post(st.base + verb, json=body)
-        eq("site files: %s does it (control)" % name, (r.status_code, done()), (200, True))
+        eq("site files: %s does it (control)" % name, (r.status_code, op[3]()), (200, True))
         _fresh346(st)
         _HOOK346["text"] = _swap346(st, command)
         st.c.post(st.base + verb, json=body)
@@ -461,7 +463,7 @@ def _s5_tunnel(st):
     _p9_patch(_shared, "game_account_write_refusal", lambda *a, **k: None)
     applied = []
     _p9_patch(_w346, "reconcile_proxy", lambda remote: applied.append(1) or (True, "applied"))
-    row = _NS346(exposure_mode="public", tunnel_provider="", tunnel_token_enc="", last_error="")
+    row = _NS346(exposure_mode="public", tunnel_provider="", tunnel_token_enc="", last_error="")  # nosec B106 - no token
     _HOOK346.update(text="", path=bindir)
     try:
         got = {}
