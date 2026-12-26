@@ -13,5 +13,7 @@
   "The disk use of the website {site} can't be measured because something in its files can't be read, so its limit is not being watched.": "L'utilisation du disque du site web {site} ne peut pas être mesurée car une partie de ses fichiers est illisible ; sa limite n'est donc pas surveillée.",
   "This website is being stopped right now because it is over its disk limit. Try again when that has finished.": "Ce site web est en cours d'arrêt car il dépasse sa limite de disque. Réessayez une fois l'arrêt terminé.",
   "A website nears its disk limit, or is stopped for passing it": "Un site web approche de sa limite de disque, ou est arrêté pour l'avoir dépassée",
-  "A website is near its disk limit, or was stopped for passing it.": "Un site web est proche de sa limite de disque, ou a été arrêté pour l'avoir dépassée."
+  "A website is near its disk limit, or was stopped for passing it.": "Un site web est proche de sa limite de disque, ou a été arrêté pour l'avoir dépassée.",
+  "Backup made. It leaves out what a restore never writes (links that lead outside the website's files or use an absolute path, and pipes): {names}.": "Sauvegarde effectuée. Elle laisse de côté ce qu'une restauration n'écrit jamais (liens qui mènent hors des fichiers du site web ou utilisent un chemin absolu, et tubes) : {names}.",
+  "Backup restored. It holds no copy of {names}, so that data was left as it is now.": "Sauvegarde restaurée. Elle ne contient aucune copie de {names} ; ces données ont donc été laissées telles quelles."
 }

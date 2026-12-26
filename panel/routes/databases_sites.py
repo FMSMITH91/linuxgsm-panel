@@ -98,6 +98,7 @@ def _drop(site, r):
     return ok, said
 
 
+S_NOT_HELD = "Backup restored. It holds no copy of {names}, so that data was left as it is now."
 S_HELD = ("{name} is being dumped, restored, deleted or given a new password right now. Try again when that has "
           "finished.")
 
@@ -130,18 +131,24 @@ def dump_for_backup(site):
 
 
 def restore_after_backup(site):
-    """Load each of the site's databases from its dump in ~/panel-db-dumps, each held as "restore": (ok, sentence)."""
+    """Load each of the site's databases from its dump in ~/panel-db-dumps, each held as "restore": (ok, sentence).
+
+    A database the backup holds no dump of (it was added later) keeps its data, and the sentence names it.
+    """
     hd = _d._host_row(site.remote_id)
     rows = site_rows(site)
     with contextlib.ExitStack() as stack:
         held = _hold_all(stack, rows, "restore")
         if held is not None:
             return False, held
+        missing = []
         for r in rows:
             ok, said = _dbs.restore(site.remote, hd, site.account, r.name, decrypt_secret(r.secret))
             if ok is False:
                 return False, said
-    return True, "Backup restored."
+            if ok is None:
+                missing.append(r.name)
+    return True, i18n.Sentence(S_NOT_HELD, names=", ".join(missing)) if missing else "Backup restored."
 
 
 def _busy_refusal(site, r, other, action):

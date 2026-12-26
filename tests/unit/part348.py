@@ -3,6 +3,9 @@
 1. Disk: the auto-updates loop measures each site (real du over a scratch home), warns at 80 %, stops a site whose own
    files reach 120 % and alerts once; backups never stop a site; an unreadable folder is "unread", never a stop; a
    stopped site starts again only under its limit; the page and the Settings tab say it.
+2. Backups (real tar): the oldest kept backup restores and stays; a built Node.js site restores with its links; links
+   out of the document root are left out and named, and an archive holding one is refused; a backup without a dump, or
+   one that does not unpack whole, never passes current data off as restored.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -26,11 +29,11 @@ from panel.ops.ssh_manager import _core as _core348
 from panel.ops.ssh_manager import websites as _sw348
 from panel.routes import _shared as _shared348
 from panel.routes import websites as _w348
+from panel.routes import websites_backups as _wbk348
 from panel.services import notifications as _notif348
 from panel.services import updates_auto as _ua348
 from panel.services import website_claims as _claims348
 from panel.services import website_disk as _wd348
-from panel.services import websites as _svc348
 
 _TREE348 = _tmp348.mkdtemp(prefix="lgsm-unit-p348-")
 _ROWS348 = {"sites": [], "remotes": [], "users": [], "groups": []}
@@ -93,6 +96,7 @@ def _seams348():
     os.chmod(_TREE348 + "/bin/systemctl", 0o700)
     _p9_patch(_core348, "shell_as_game_user", _bash348)
     _p9_patch(_shared348, "game_account_write_refusal", lambda *a, **k: None)
+    _p9_patch(_wbk348, "game_account_write_refusal", lambda *a, **k: None)
     _p9_patch(_sw348, "start", _host348("start", True, _sw348.OK_STARTED))
     _p9_patch(_sw348, "stop", _host348("stop", False, _sw348.OK_STOPPED))
     _p9_patch(_sw348, "_helper", lambda remote, verb, args=(), timeout=0, doc=None: (True, _QUOTA348["out"]))
@@ -283,6 +287,167 @@ def _s1_disk(host, su):
     _s1_edges(host, su)
 
 
+# ── 2. backups and restores ─────────────────────────────────────────────────────────────────────
+def _backups348(site):
+    """The site's backups, oldest first."""
+    folder = _home348(site.account) + "/site/backups/"
+    return sorted(os.listdir(folder), key=lambda name: os.stat(folder + name).st_mtime_ns)
+
+
+def _create348(su, site):
+    r = _post348(su.id, "/websites/%d/backups/create" % site.id)
+    return r.status_code, (r.get_json() or {}).get("message", "")
+
+
+def _restore348(su, site, name):
+    r = _post348(su.id, "/websites/%d/backups/restore" % site.id, {"name": name})
+    d = r.get_json() or {}
+    return r.status_code, d.get("message") or d.get("error") or ""
+
+
+def _text348(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _write348(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _s2_oldest(host, su):
+    site = _site348(host, "p348-oldest", backup_keep=2, disk_mb=64)
+    for n, text in enumerate(("first", "second")):
+        _write348(_html348(site, "index.php"), text)
+        _create348(su, site)
+        os.utime(_home348(site.account) + "/site/backups/" + _backups348(site)[-1], (1000 * (n + 1),) * 2)     # apart by age
+    oldest = _backups348(site)[0]
+    code, said = _restore348(su, site, oldest)
+    eq("backups (POST /websites/<id>/backups/restore, real tar): restoring the oldest kept backup puts it back and keeps it",
+       (code, _text348(_html348(site, "index.php")), oldest in _backups348(site)), (200, "first", True))
+    _create348(su, site)
+    eq("backups: the next backup keeps to the number again (control)", len(_backups348(site)), 2)
+
+
+def _s2_node(host, su):
+    site = _site348(host, "p348-node", kind="app", disk_mb=64)
+    _write348(_html348(site, "node_modules/semver/bin/semver.js"), "run")
+    _write348(_html348(site, "caf\u00e9 \"menu\" \\ 1.txt"), "menu")
+    os.makedirs(_html348(site, "node_modules/.bin"))
+    os.symlink("../semver/bin/semver.js", _html348(site, "node_modules/.bin/semver"))
+    os.link(_html348(site, "node_modules/semver/bin/semver.js"), _html348(site, "node_modules/semver/copy.js"))
+    made = _create348(su, site)
+    _sh348.rmtree(_html348(site))
+    os.makedirs(_html348(site))
+    got = _restore348(su, site, _backups348(site)[0])
+    link = _html348(site, "node_modules/.bin/semver")
+    eq("backups (POST /websites/<id>/backups/restore, real tar): a built Node.js site comes back, with npm's own links and "
+       "names of any letters", (made, got[0], os.path.islink(link) and _text348(link), sorted(os.listdir(_html348(site)))),
+       ((200, "Backup made."), 200, "run", ["caf\u00e9 \"menu\" \\ 1.txt", "node_modules"]))
+
+
+def _s2_outside(host, su):
+    site = _site348(host, "p348-links", disk_mb=64)
+    _write348(_html348(site, "index.php"), "kept")
+    _write348(_html348(site, "x"), "x")
+    bad = {"abs": "/etc/passwd", "up": "../conf/panel", "x ": "..", "new\nline*": "/etc", "sub/deep": "../../../x"}
+    os.makedirs(_html348(site, "sub"))
+    for name, to in bad.items():
+        os.symlink(to, _html348(site, name))
+    os.symlink("index.php", _html348(site, "home.php"))
+    os.mkfifo(_html348(site, "pipe"))
+    code, said = _create348(su, site)
+    got = _restore348(su, site, _backups348(site)[0])
+    eq("backups (POST /websites/<id>/backups/create, real tar): links that lead outside the document root and pipes are "
+       "left out and named, so the backup restores; what stays inside is kept",
+       (code, "leaves out" in said and "abs" in said, got[0], sorted(os.listdir(_html348(site))), os.listdir(_html348(site, "sub"))),
+       (200, True, 200, ["home.php", "index.php", "sub", "x"], []))
+
+
+def _s2_hostile(host, su):
+    import io
+    import tarfile
+    site = _site348(host, "p348-hostile", disk_mb=64)
+    _write348(_html348(site, "index.php"), "kept")
+    lnk, hard = tarfile.SYMTYPE, tarfile.LNKTYPE
+    cases = {"climbs": [("site/html/a", lnk, "../conf")], "climbs through a folder link": [
+                ("site/html/d", lnk, "."), ("site/html/e", lnk, "d/..")],
+             "writes through a link": [("site/html/d", lnk, "sub"), ("site/html/d/x", None, "")],
+             "absolute": [("site/html/a", lnk, "/etc/passwd")], "a link over a folder": [
+                ("site/html/a", tarfile.DIRTYPE, ""), ("site/html/a", lnk, "b")],
+             "hard link outside": [("site/html/h", hard, "site/conf/app.env")],
+             "a link among the dumps": [("panel-db-dumps/x.sql.gz", lnk, "y")], "odd name": [("site/html/./a", None, "")]}
+    got = {}
+    for n, (what, entries) in enumerate(sorted(cases.items())):
+        name = "backup-20261201-00000%d.tar.gz" % n
+        with tarfile.open(_home348(site.account) + "/site/backups/" + name, "w:gz") as tf:
+            for path, kind, to in entries:
+                info = tarfile.TarInfo(path)
+                info.type, info.linkname = kind or tarfile.REGTYPE, to
+                tf.addfile(info, io.BytesIO(b"") if kind is None else None)
+        got[what] = _restore348(su, site, name)[0]
+    eq("backups (POST /websites/<id>/backups/restore, real tar): an archive whose links leave the document root, or that "
+       "writes through a link, is refused and nothing changes", (got, _text348(_html348(site, "index.php"))),
+       ({k: 422 for k in cases}, "kept"))
+
+
+def _s2_dumps(host, su):
+    from panel.db.models import GameDatabase
+    from panel.ops.ssh_manager import databases as dbs
+    from panel.routes import databases as d
+    site, loaded = _site348(host, "p348-dumps", disk_mb=64), []
+    dump = _home348(site.account) + "/panel-db-dumps/"
+
+    def dump_rows(remote, account, hd, rows):
+        for r in rows:
+            _write348(dump + r.name, "now")
+
+    def load(remote, hd, account, name, pw):
+        if not os.path.exists(dump + name):
+            return None, "no dump"
+        loaded.append((name, _text348(dump + name)))
+        return True, "ok"
+    _p9_patch(d, "_dump_rows", dump_rows)
+    _p9_patch(dbs, "restore", load)
+    _write348(_html348(site, "index.php"), "old")
+    _create348(su, site)
+    before = _backups348(site)[0]
+    row = GameDatabase(remote_id=host.id, website_id=site.id, name="ws%d_app" % site.id, secret="")
+    _db348.session.add(row)
+    _db348.session.commit()
+    try:
+        code, said = _restore348(su, site, before)
+        eq("backups (POST /websites/<id>/backups/restore): a backup made before the database was added never loads the "
+           "current data back as if restored, and names that database", (code, row.name in said, loaded), (200, True, []))
+        _create348(su, site)
+        name = _backups348(site)[-1]
+        again = _restore348(su, site, name)
+        eq("backups: a backup that holds the dump loads it (control)", (again, loaded), ((200, "Backup restored."), [(row.name, "now")]))
+        del loaded[:]
+        _write348(_TREE348 + "/bin/tar", "#!/bin/bash\nfor a in \"$@\"; do [ \"$a\" = -C ] && { /usr/bin/tar \"$@\"; exit 2; }; done\n"
+                  "exec /usr/bin/tar \"$@\"\n")
+        os.chmod(_TREE348 + "/bin/tar", 0o700)
+        _write348(_html348(site, "index.php"), "newer")
+        cut = _restore348(su, site, name)
+        os.remove(_TREE348 + "/bin/tar")
+        eq("backups (POST /websites/<id>/backups/restore): an archive that does not unpack whole (a full disk) changes neither "
+           "the files nor the data, and says so", (cut[0], loaded, _text348(_html348(site, "index.php")),
+                                                   sorted(os.listdir(_home348(site.account) + "/site"))),
+           (502, [], "newer", ["backups", "html"]))
+    finally:
+        _db348.session.delete(row)
+        _db348.session.commit()
+
+
+def _s2_backups(host, su):
+    _s2_oldest(host, su)
+    _s2_node(host, su)
+    _s2_outside(host, su)
+    _s2_hostile(host, su)
+    _s2_dumps(host, su)
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -317,7 +482,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk,):
+        for _sec348 in (_s1_disk, _s2_backups):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

@@ -37,13 +37,13 @@ def _name(data):
     return name if _wb.NAME_RE.match(name) else None
 
 
-def make_backup(site):
-    """Dump the site's databases, then back up its files: (ok, sentence, file name)."""
+def make_backup(site, spare=""):
+    """Dump the site's databases, then back up its files (never removing backup `spare`): (ok, sentence, file name)."""
     from panel.routes import databases_sites
     ok, said = databases_sites.dump_for_backup(site)
     if not ok:
         return False, said, ""
-    return _wb.create(site.remote, site.account, site.backup_keep)
+    return _wb.create(site.remote, site.account, site.backup_keep, spare=spare)
 
 
 def _restore(site, name):
@@ -58,7 +58,8 @@ def _restore(site, name):
         return _w.say(422, sentence)
     was_running = site.state == "running"
     _w.host_call(_sw.stop, site.remote, site)
-    ok, said, safety = make_backup(site)
+    # The backup asked for is the oldest one as often as not: the safety backup must never push it out.
+    ok, said, safety = make_backup(site, spare=name)
     if not ok:
         if was_running:
             _w.host_call(_sw.start, site.remote, site)

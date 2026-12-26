@@ -383,7 +383,7 @@ def _s4_backup(st, site, row, calls):
     _p9_patch(_d333, "_host_row", lambda rid: None)
     _p9_patch(_dbs333, "restore", lambda *a: loaded.append(a[3]) or (True, ""))
     _p9_patch(_wf333, "room_bytes", lambda remote, s: (10 ** 9, ""))
-    _p9_patch(_wb333, "create", lambda *a: (True, "Backed up.", _BACKUP333))
+    _p9_patch(_wb333, "create", lambda *a, **k: (True, "Backed up.", _BACKUP333))
     _p9_patch(_wb333, "check_archive", lambda *a: "")
     h = _db_holder(row.id, "password")
     try:

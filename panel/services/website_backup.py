@@ -5,20 +5,28 @@ itself can, and a restore can only write where the site itself can. A backup hol
 when the site has databases, their dumps (`panel-db-dumps`, written by the Databases tab's own dump
 verb just before). The newest `backup_keep` are kept.
 
-A restore first takes a safety backup, then lists the archive and refuses it unless every entry is
-a plain file or folder under site/html or panel-db-dumps with no ".." (OWASP File Upload Cheat
-Sheet, archive handling; Path Traversal: the archive's names are never trusted), moves the current
-document root aside, unpacks with no owners or modes from the archive, and puts the old one back if
-unpacking fails.
+A restore first takes a safety backup, then lists the archive and refuses it unless every entry is a
+plain file or folder under site/html or panel-db-dumps with no "..", or a link that stays inside
+site/html (OWASP File Upload Cheat Sheet, "File Content Validation" and "Filename Safety": the archive's
+names are never trusted). Such links are ordinary: npm links every package's commands in
+node_modules/.bin, so a built Node.js site is full of them. What a link may be is link_inside and
+archive_problem: relative, never above the document root, and never a folder another entry is written
+through. A backup leaves out the links a restore would refuse, and says so when it is made. The archive
+is unpacked beside the site's files, with no owners or modes from it, and swapped in only when all of
+it is there; until then nothing of the site has changed.
 """
+import base64
 import re
 import time
 
+from panel.core import i18n
 from panel.ops.ssh_manager import _core
 
 NAME_RE = re.compile(r"backup-[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?\.tar\.gz\Z")
 _TOPS = ("site/html", "panel-db-dumps")
 S_CREATED = "Backup made."
+S_CREATED_WITHOUT = ("Backup made. It leaves out what a restore never writes (links that lead outside the website's files or "
+                     "use an absolute path, and pipes): {names}.")
 S_FAILED = "The backup could not be made on the host."
 S_BAD_NAME = "No such backup."
 S_REFUSED = "That backup holds {name}, which a restore never writes. Nothing was restored."
@@ -36,18 +44,72 @@ def _home(account):
     return _core._quote("/home/%s" % account)
 
 
-def _as_site(remote, account, sh, timeout=600):
+def _as_site(remote, account, sh, timeout=600, stdin_text=None):
     """Run panel-built shell `sh` as the site's account: (out, err, rc)."""
-    return _core.shell_as_game_user(remote, account, sh, timeout=timeout)
+    kw = {} if stdin_text is None else {"stdin_text": stdin_text}
+    return _core.shell_as_game_user(remote, account, sh, timeout=timeout, **kw)
 
 
-def create(remote, account, keep, stem=None):
+def link_inside(path, target):
+    """Whether the symbolic link `path` (under site/html/) to `target` stays inside the document root.
+
+    Relative, any ".." first and no more of them than the link has folders above it below site/html: the kernel then
+    climbs real folders only (archive_problem refuses an entry under a link), and a ".." after a name, which could
+    climb out of a folder that is itself a link, is refused.
+    """
+    if not target or target.startswith("/") or "\x00" in target or not path.startswith("site/html/"):
+        return False
+    names = [p for p in target.split("/") if p not in ("", ".")]
+    up = 0
+    while names and names[0] == "..":
+        names.pop(0)
+        up += 1
+    return ".." not in names and up <= path.count("/") - 2
+
+
+def _left_out(remote, account):
+    """The paths under site/html a restore would refuse to write (bytes), or None when they could not be listed."""
+    sh = (f"cd {_home(account)} && set -o pipefail && "
+          "find site/html \\( -type l -o -type p \\) -printf '%y%p\\0%l\\0' | base64 -w0 && echo && echo __LISTED__")
+    out, _err, rc = _as_site(remote, account, sh)
+    words = (out or "").split()
+    if rc != 0 or not words or words.pop() != "__LISTED__":
+        return None
+    parts = base64.b64decode("".join(words)).split(b"\x00")
+    found = zip(parts[0::2], parts[1::2])
+    return [p[1:] for p, to in found if p[:1] != b"l" or not link_inside(_text(p[1:]), _text(to))]
+
+
+def _pattern(path):
+    """`path` (bytes) as one line of tar's exclude list, matching that name.
+
+    tar cuts white space off the end of a line and a line ends at a newline, so each such character is written as "?".
+    """
+    return re.sub(rb"\s", b"?", re.sub(rb"[\\*?\[]", rb"\\\g<0>", path)) + b"\n"
+
+
+def _text(raw):
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _named(paths, most=5):
+    """The first few of `paths` (bytes) for a sentence, relative to the document root."""
+    shown = [repr(p.decode("utf-8", "replace")[len("site/html/"):][:80]) for p in paths[:most]]
+    return ", ".join(shown) + (", ... (%d)" % len(paths) if len(paths) > most else "")
+
+
+def create(remote, account, keep, stem=None, spare=""):
     """Make a backup now and keep the newest `keep`: (ok, sentence, file name).
 
     Two backups in one second (a restore's safety backup right after Back up now) never share a name:
-    the host takes the first of backup-<time>.tar.gz, backup-<time>-1.tar.gz, ... that is free.
+    the host takes the first of backup-<time>.tar.gz, backup-<time>-1.tar.gz, ... that is free. `spare`
+    names a backup this one never removes: the one a restore is about to unpack. What a restore would
+    refuse to write is left out (its names on tar's stdin) and named in the sentence.
     """
     q = _core._quote
+    left = _left_out(remote, account)
+    if left is None:
+        return False, S_FAILED, ""
     stem = stem or new_stem()
     pattern = q("^backup-[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?[.]tar[.]gz$")
     sh = (f'cd {_home(account)} || exit 3; mkdir -p site/backups && chmod 0700 site/backups || exit 3; '
@@ -55,15 +117,16 @@ def create(remote, account, keep, stem=None):
           'while [ -e "site/backups/$n" ] || [ -L "site/backups/$n" ]; do n="$b-$i.tar.gz"; i=$((i+1)); '
           '[ "$i" -gt 999 ] && exit 5; done; '
           'set -- site/html; [ -d panel-db-dumps ] && set -- "$@" panel-db-dumps; '
-          'tar -czf "site/backups/$n.part" --no-acls --no-xattrs -- "$@" '
+          'base64 -d | tar -czf "site/backups/$n.part" --no-acls --no-xattrs --anchored --wildcards -X - -- "$@" '
           '&& mv -fT -- "site/backups/$n.part" "site/backups/$n" || { rm -f -- "site/backups/$n.part"; exit 4; }; '
-          f'ls -1t site/backups | grep -E {pattern} | tail -n +{int(keep) + 1} '
+          f'ls -1t site/backups | grep -E {pattern} | grep -vxF -- {q(spare or "-")} | tail -n +{int(keep) + 1} '
           '| while IFS= read -r old; do rm -f -- "site/backups/$old"; done; echo "__OK__ $n"')
-    out, _err, rc = _as_site(remote, account, sh)
+    out, _err, rc = _as_site(remote, account, sh, stdin_text=base64.b64encode(b"".join(map(_pattern, left))).decode("ascii"))
     words = (out or "").split()
     name = words[words.index("__OK__") + 1] if "__OK__" in words[:-1] else ""
-    ok = rc == 0 and bool(NAME_RE.match(name))
-    return ok, S_CREATED if ok else S_FAILED, name if ok else ""
+    if rc != 0 or not NAME_RE.match(name):
+        return False, S_FAILED, ""
+    return True, i18n.Sentence(S_CREATED_WITHOUT, names=_named(left)) if left else S_CREATED, name
 
 
 def listing(remote, account):
@@ -90,45 +153,106 @@ def delete(remote, account, name):
     return (rc == 0 and "__OK__" in (out or "")), "Backup deleted."
 
 
-def entry_problem(line):
-    """The entry a `tar -tvzf --quoting-style=c` line names when a restore must refuse it, else None."""
-    first, last = line.find('"'), line.rfind('"')
-    if first < 0 or last <= first:
-        return line[:120] or "(empty)"
-    name = line[first + 1:last]
-    clean = name.rstrip("/")
-    ok_type = line[:1] in ("-", "d")
-    under = any(clean == t or clean.startswith(t + "/") for t in _TOPS)
-    if not ok_type or not under or ".." in clean.split("/") or "\\" in clean:
-        return name[:120]
-    return None
+# A `tar -tvz --numeric-owner --quoting-style=c` line of an entry a restore may write: its kind, its name, a link's target.
+_ENTRY_RE = re.compile(r'([-dlh])[^"]*"((?:[^"\\]|\\.)*)"(?: -> "((?:[^"\\]|\\.)*)"| link to "((?:[^"\\]|\\.)*)")?\Z')
+_ESCAPES = {b"a": 7, b"b": 8, b"f": 12, b"n": 10, b"r": 13, b"t": 9, b"v": 11, b'"': 34, b"\\": 92, b"?": 63, b" ": 32}
 
 
-def check_archive(remote, account, name):
-    """None when backup `name` may be restored, else the first entry that refuses it (or S_BAD_NAME)."""
-    if not NAME_RE.match(name or ""):
-        return S_BAD_NAME
-    sh = "tar -tvzf %s/site/backups/%s --quoting-style=c" % (_home(account), _core._quote(name))
-    out, _err, rc = _as_site(remote, account, sh, timeout=300)
-    if rc != 0:
-        return S_BAD_NAME
-    for line in (out or "").splitlines():
-        bad = entry_problem(line)
+def _unquote(text):
+    """A name as tar's "c" quoting wrote it (backslash escapes, bytes outside ASCII in octal), read back."""
+    def byte(m):
+        got = m.group(1)
+        return bytes([int(got, 8) & 0xFF if len(got) == 3 else _ESCAPES.get(got, 0)])
+    return _text(re.sub(rb"\\([0-7]{3}|.)", byte, text.encode("utf-8", "surrogateescape")))
+
+
+class _Listing:
+    """The entries of an archive seen so far, each checked against those before it."""
+
+    def __init__(self):
+        self.files, self.links, self.seen = set(), set(), set()
+
+    def problem(self, line):
+        """The entry `line` names when a restore must refuse the archive for it, else None."""
+        m = _ENTRY_RE.match(line)
+        if m is None:
+            return line[:120] or "(empty)"
+        kind, name = m.group(1), _unquote(m.group(2))
+        path = name.rstrip("/")
+        if not self._path_ok(path) or not self._kind_ok(kind, path, m.group(3), m.group(4)):
+            return name[:120]
+        self.seen.add(path)
+        return None
+
+    def _path_ok(self, path):
+        """Whether `path` is plainly under a folder a backup holds, and not under (or on) a link of this archive."""
+        parts = path.split("/")
+        if not any(path == t or path.startswith(t + "/") for t in _TOPS) or {"", ".", ".."} & set(parts) or "\x00" in path:
+            return False
+        return not any("/".join(parts[:i]) in self.links for i in range(1, len(parts) + 1))
+
+    def _kind_ok(self, kind, path, soft, hard):
+        """Whether the entry's kind may be written: a link only to what stays inside, and only where nothing is yet."""
+        if kind == "l":
+            self.links.add(path)
+            return soft is not None and path not in self.seen and link_inside(path, _unquote(soft))
+        if kind == "h" and (hard is None or path in self.seen or _unquote(hard) not in self.files):
+            return False
+        if kind != "d":
+            self.files.add(path)
+        return kind == "h" or (soft is None and hard is None)
+
+
+def archive_problem(lines):
+    """The first entry of an archive's listing (its lines, in order) a restore must refuse, or None."""
+    listing_so_far = _Listing()
+    for n, line in enumerate(lines):
+        if n % 2000 == 1999:
+            time.sleep(0)               # a long listing never holds up the panel's other requests
+        bad = listing_so_far.problem(line)
         if bad:
             return bad
     return None
 
 
+def entry_problem(line):
+    """The entry a listing's `line` names when a restore must refuse it on its own, else None."""
+    return archive_problem([line])
+
+
+def check_archive(remote, account, name):
+    """None when backup `name` may be restored, else the first entry that refuses it (or S_BAD_NAME).
+
+    Listed in the C locale: every byte outside ASCII comes as an octal escape whatever the host's own locale is.
+    """
+    if not NAME_RE.match(name or ""):
+        return S_BAD_NAME
+    sh = "LC_ALL=C tar -tvzf %s/site/backups/%s --numeric-owner --quoting-style=c" % (_home(account), _core._quote(name))
+    out, _err, rc = _as_site(remote, account, sh, timeout=300)
+    if rc != 0:
+        return S_BAD_NAME
+    return archive_problem((out or "").splitlines())
+
+
 def restore(remote, account, name):
-    """Unpack backup `name` over the document root (it was checked by check_archive): (ok, sentence)."""
+    """Put backup `name` in place of the document root (it was checked by check_archive): (ok, sentence).
+
+    All of it is unpacked beside the site's files first; an error there (a full disk, a damaged archive, a dump that
+    would not unpack) changes nothing. ~/panel-db-dumps then holds the backup's dumps only, or is gone when the backup
+    has none: never the current data's own dumps, which a database restore would load and call restored.
+    """
     q = _core._quote(name)
     stamp = str(int(time.time()))
-    sh = (f'cd {_home(account)} || exit 3; '
-          f'mv -T -- site/html site/html.before-{stamp} || exit 3; '
-          f'if tar -xzf site/backups/{q} --no-same-owner --no-same-permissions -- site/html; then '
-          f'rm -rf -- site/html.before-{stamp}; '
-          f'tar -xzf site/backups/{q} --no-same-owner --no-same-permissions -- panel-db-dumps 2>/dev/null; echo __OK__; '
-          f'else rm -rf -- site/html; mv -T -- site/html.before-{stamp} site/html; exit 4; fi')
+    sh = (f'cd {_home(account)} || exit 3; s=site/restore-{stamp}; old=site/html.before-{stamp}; '
+          'rm -rf -- "$s"; mkdir -m 0700 -- "$s" || exit 3; '
+          f'tar -xzf site/backups/{q} --no-same-owner --no-same-permissions -C "$s" '
+          '&& [ -d "$s/site/html" ] && [ ! -L "$s/site/html" ] || { rm -rf -- "$s"; exit 4; }; '
+          'mv -T -- site/html "$old" || { rm -rf -- "$s"; exit 4; }; '
+          'back() { rm -rf -- site/html; mv -T -- "$old" site/html; rm -rf -- "$s"; exit 4; }; '
+          'mv -T -- "$s/site/html" site/html || back; '
+          'rm -rf -- panel-db-dumps || back; '
+          '[ ! -d "$s/panel-db-dumps" ] || mv -T -- "$s/panel-db-dumps" panel-db-dumps || back; '
+          'rm -rf -- "$old" "$s"; echo __OK__')
     out, _err, rc = _as_site(remote, account, sh)
     ok = rc == 0 and "__OK__" in (out or "")
     return ok, S_RESTORED if ok else S_RESTORE_FAILED

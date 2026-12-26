@@ -720,8 +720,11 @@ the page cache yet, rather than calling it off.
 
 **Backups** holds the site's files and its databases, kept on the host as the site's own account (the
 newest 7 by default). Restoring stops the site, takes a safety backup first, then puts the files and
-databases back, and starts the site again only if it was running. The Overview shows when the newest backup
-was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
+databases back, and starts the site again only if it was running. The backup you restore is never removed to make
+room for the safety one. A database added after that backup was made keeps its data, and the answer names it. Links
+inside the site's folder (a Node.js site's `node_modules/.bin`) are backed up and restored; a link that leads out of it
+or uses an absolute path is left out of the backup, and **Back up now** names it. The Overview shows when the newest
+backup was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
 their connection settings on request, which is written to the audit log. Every stored password the panel shows
 (a database's, the object cache's, a game server's database on its Databases tab) is a row of dots until you press
 Show (the eye; Copy copies it without showing it), and goes back to dots by itself after 30 seconds or when you
