@@ -1,5 +1,8 @@
 """Part 346 of the unit suite: file and crontab operations that act on exactly what they checked.
 
+1. A website's own code plants a link, or swaps a folder for one, while the panel's file manager works:
+   save, upload, create, rename, delete, read, unpack and download stay inside the document root.
+2. A save keeps its mode, leaves no staged copy, and clears the ones an earlier one was killed over.
 4. A crontab line that is not UTF-8 text survives a rewrite, and the upgrade pass leaves such a crontab.
 5. Leaving tunnel mode removes the connector's unit and token, and says when it could not.
 
@@ -142,6 +145,209 @@ def _outside346(st):
 _HOST346 = {"a.txt": b"host file\n", "keep/deep.txt": b"host deep\n"}
 
 
+# ── 1. The document root ────────────────────────────────────────────────────────────────────────
+def _s1_planted(st):
+    _fresh346(st)
+    target = st.out + "/planted.py"
+    _os346.symlink(target, st.root + "/sub/a.txt.paneltmp")
+    r = st.c.post(st.base + "save", json={"path": "sub/a.txt", "content": "two\n"})
+    eq("site files: a link planted at a save's old staging name is not written through",
+       (r.status_code, _os346.path.exists(target), _outside346(st), _read346(st.root + "/sub/a.txt")),
+       (200, False, _HOST346, b"two\n"))
+    # The staged copy's name is there to see: a link put in its place once it is made, before it has its
+    # mode, and again as its text arrives.
+    for command in ("chmod", "base64"):
+        _fresh346(st)
+        _os346.chmod(st.root + "/sub/a.txt", 0o666)
+        _os346.chmod(st.out + "/a.txt", 0o600)
+        _HOOK346["text"] = ('%s() { for f in ./.paneltmp-*; do command rm -f -- "$f"; ln -s "%s" "$f"; done; '
+                            'command %s "$@"; }; ' % (command, st.out + "/a.txt", command))
+        st.c.post(st.base + "save", json={"path": "sub/a.txt", "content": "two\n"})
+        mode = _os346.stat(st.out + "/a.txt").st_mode & 0o777
+        eq("site files: a link put in the staged copy's place before its %s is not written through, nor given a "
+           "mode" % ("mode" if command == "chmod" else "text"),
+           (_outside346(st), oct(mode), _os346.path.islink(st.root + "/sub/a.txt")), (_HOST346, "0o600", True))
+
+
+def _write346(st, verb):
+    if verb == "save":
+        return st.c.post(st.base + "save", json={"path": "sub/a.txt", "content": "two\n"})
+    return st.c.post(st.base + "upload", data={"path": "sub", "overwrite": "1",
+                                               "file": (_io346.BytesIO(b"two\n"), "a.txt")},
+                     content_type="multipart/form-data")
+
+
+def _s1_write_swaps(st):
+    for verb in ("save", "upload"):
+        _fresh346(st)
+        ok = _write346(st, verb)
+        eq("site files: %s writes the file (control)" % verb, (ok.status_code, _read346(st.root + "/sub/a.txt")),
+           (200, b"two\n"))
+        for command in ("base64", "mv"):
+            _fresh346(st)
+            _HOOK346["text"] = _swap346(st, command)
+            _write346(st, verb)
+            eq("site files: %s stays in the folder it checked when that is swapped for a link before %s" % (verb, command),
+               _outside346(st), _HOST346)
+        _fresh346(st)
+        # Before the write's own `cd` into the folder (the guards resolve the home and the root first).
+        _HOOK346["text"] = 'cd() { case "$*" in *site/html/sub*) %s ;; esac; builtin cd "$@"; }; ' % (
+            'command mv "%s/sub" "%s/swapped"; ln -s "%s" "%s/sub"' % (st.root, st.home, st.out, st.root))
+        r = _write346(st, verb)
+        eq("site files: %s is refused when the folder it enters turned into a link out of the document root" % verb,
+           (_p9_json(r).get("success"), _outside346(st)), (False, _HOST346))
+        _fresh346(st)
+        # The shell remembers the name it changed to; the folder it is in has another by now.
+        _HOOK346["text"] = 'cd() { builtin cd "$@"; r=$?; case "$*" in *site/html/sub*) %s ;; esac; return $r; }; ' % (
+            'command mv "%s/sub" "%s/moved"; command mkdir "%s/sub"' % (st.root, st.out, st.root))
+        r = _write346(st, verb)
+        eq("site files: %s asks the kernel which folder it is in, not the shell's memory of the name" % verb,
+           (_p9_json(r).get("success"), _read346(st.out + "/moved/a.txt")), (False, b"one\n"))
+
+
+def _s1_new_folder(st):
+    _fresh346(st)
+    r = st.c.post(st.base + "save", json={"path": "new/deep/b.txt", "content": "b\n"})
+    eq("site files: a save makes the folders missing on the way (control)",
+       (r.status_code, _read346(st.root + "/new/deep/b.txt")), (200, b"b\n"))
+    _fresh346(st)
+    _HOOK346["text"] = 'mkdir() { command mkdir "$@"; r=$?; [ "$*" != "-- ./new" ] || { %s; }; return $r; }; ' % (
+        'rmdir ./new; ln -s "%s" ./new' % st.out)
+    r = st.c.post(st.base + "save", json={"path": "new/deep/b.txt", "content": "b\n"})
+    eq("site files: a folder a save has just made, swapped for a link, gets nothing made in it",
+       (_p9_json(r).get("success"), _os346.path.exists(st.out + "/deep")), (False, False))
+
+
+def _s1_paths(st):
+    ops = {
+        "delete": ("rm", "delete", {"path": "sub/a.txt"}, lambda: not _os346.path.exists(st.root + "/sub/a.txt")),
+        "rename": ("mv", "rename", {"path": "sub/a.txt", "new_name": "b.txt"},
+                   lambda: _os346.path.exists(st.root + "/sub/b.txt")),
+        "new folder": ("mkdir", "mkdir", {"path": "sub", "name": "made"}, lambda: _os346.path.isdir(st.root + "/sub/made")),
+    }
+    for name, (command, verb, body, done) in ops.items():
+        _fresh346(st)
+        r = st.c.post(st.base + verb, json=body)
+        eq("site files: %s does it (control)" % name, (r.status_code, done()), (200, True))
+        _fresh346(st)
+        _HOOK346["text"] = _swap346(st, command)
+        st.c.post(st.base + verb, json=body)
+        eq("site files: %s acts in the folder it checked when that is swapped for a link" % name,
+           (_outside346(st), sorted(_os346.listdir(st.out))), (_HOST346, ["a.txt", "keep"]))
+
+
+def _s1_read(st):
+    _fresh346(st)
+    r = _p9_json(st.c.get(st.base + "read?path=sub/a.txt"))
+    eq("site files: the editor opens a file (control)", r.get("content"), "one\n")
+    for command in ("stat", "grep", "base64"):
+        _fresh346(st)
+        _HOOK346["text"] = _swap346(st, command)
+        r = _p9_json(st.c.get(st.base + "read?path=sub/a.txt"))
+        check("site files: the editor never shows a file outside when the folder is swapped before %s" % command,
+              "host file" not in str(r), repr(r)[:200])
+    _fresh346(st)
+    _HOOK346["text"] = _swap346(st, "realpath", when="after")
+    r = _p9_json(st.c.get(st.base + "read?path=sub/a.txt"))
+    check("site files: the editor judges the file it opened, not the path it was asked for",
+          "host file" not in str(r) and r.get("success") is False, repr(r)[:200])
+    _fresh346(st)
+    _HOOK346["text"] = _swap346(st, "find")
+    r = _p9_json(st.c.get(st.base + "list?path=sub"))
+    eq("site files: a listing is of the folder that was checked", [e["name"] for e in r.get("entries", [])], ["a.txt"])
+
+
+def _zip346(entries):
+    import zipfile
+    buf = _io346.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in entries.items():
+            z.writestr(name, data)
+    buf.seek(0)
+    return buf
+
+
+def _unpack346(st, path=""):
+    files = {"top.txt": "t", "x/a.txt": "new a", "x/y/b.txt": "new b", ".dot/c.txt": "c"}
+    return st.c.post(st.base + "extract", data={"path": path, "archive": (_zip346(files), "s.zip")},
+                     content_type="multipart/form-data")
+
+
+def _s1_extract(st):
+    _fresh346(st)
+    _put346(st.root + "/x/a.txt", b"old a")
+    _put346(st.root + "/x/own.txt", b"kept")
+    _os346.symlink(st.out, st.root + "/x/y")
+    r = _unpack346(st)
+    eq("site files: an archive replaces files, keeps what else is in a folder, and replaces a link where it has a "
+       "folder (control)",
+       (r.status_code, _read346(st.root + "/top.txt"), _read346(st.root + "/x/a.txt"), _read346(st.root + "/x/own.txt"),
+        _read346(st.root + "/x/y/b.txt"), _read346(st.root + "/.dot/c.txt"), _os346.path.islink(st.root + "/x/y"),
+        _outside346(st)),
+       (200, b"t", b"new a", b"kept", b"new b", b"c", False, _HOST346))
+    _fresh346(st)
+    _HOOK346["text"] = _swap346(st, "tar")
+    _unpack346(st, "sub")
+    eq("site files: an archive goes into the folder that was checked when that is swapped for a link", _outside346(st), _HOST346)
+
+
+def _s1_download(st):
+    def argv(user, *args):
+        text = args[-1].replace("/home/%s" % user, "%s/home/%s" % (_TREE346, user)) if args[0] == "bash" else ""
+        return ["bash", "-c", text] if text else [a.replace("/home/", _TREE346 + "/home/") for a in args]
+    _p9_patch(_core346, "is_local_server", lambda server: True)
+    _p9_patch(_core346, "helper_present", lambda *a, **k: False)
+    _p9_patch(_cron346, "_as_user_argv", argv)
+    _p9_patch(_files346, "subprocess", _sp346)      # the reader is bash over the scratch home
+    secret = st.out + "/a.txt"
+
+    def link(_sh):
+        _os346.remove(st.root + "/sub/a.txt")
+        _os346.symlink(secret, st.root + "/sub/a.txt")
+    _fresh346(st)
+    r = st.c.get(st.base + "download?path=sub/a.txt")
+    eq("site files: a download is the file (control)", (r.status_code, r.data), (200, b"one\n"))
+    _fresh346(st)
+    _HOOK346["after"] = link
+    r = st.c.get(st.base + "download?path=sub/a.txt")
+    check("site files: a download is held to the document root while it streams (the file swapped for a link after "
+          "its size was read)", b"host" not in r.data, repr(r.data[:80]))
+    _fresh346(st)
+    r = st.c.get(st.base + "download?path=sub")
+    with _tar346.open(fileobj=_io346.BytesIO(r.data)) as tf:
+        names = sorted(tf.getnames())
+    eq("site files: a folder downloads as an archive under its own name (control)", names, ["sub", "sub/a.txt"])
+    seen = _files346._remote_read_command("ws1", False)
+    with _files346.confined_to("site/html"):
+        held = _files346._remote_read_command("ws1", False)
+    check("site files: over SSH the download's command names the document root too",
+          "/home/ws1/site/html" in held and "/home/ws1/site/html" not in seen, held[:200])
+
+
+# ── 2. The staged copy ──────────────────────────────────────────────────────────────────────────
+def _s2_staged(st):
+    _fresh346(st)
+    for name, mode in (("secret.txt", 0o600), ("run.sh", 0o755)):
+        _put346(st.root + "/" + name, b"x", mode)
+    old = _put346(st.root + "/.paneltmp-aaaaaaaaaa", b"left by a killed save")
+    young = _put346(st.root + "/.paneltmp-bbbbbbbbbb", b"another save, running")
+    past = _time346.time() - 2 * 86400
+    _os346.utime(old, (past, past))
+    for name in ("secret.txt", "run.sh", "new.txt"):
+        st.c.post(st.base + "save", json={"path": name, "content": "y\n"})
+    modes = {n: _os346.stat(st.root + "/" + n).st_mode & 0o777 for n in ("secret.txt", "run.sh", "new.txt")}
+    eq("site files: a save keeps the file's mode, and a new file gets the account's default",
+       modes, {"secret.txt": 0o600, "run.sh": 0o755, "new.txt": 0o644})
+    eq("site files: a save clears staged copies more than a day old and leaves a running save's",
+       (_os346.path.exists(old), _os346.path.exists(young)), (False, True))
+    _os346.remove(young)
+    _HOOK346["text"] = 'base64() { command base64 "$@" | head -c 2; }; '
+    r = st.c.post(st.base + "save", json={"path": "run.sh", "content": "a longer text\n"})
+    left = [n for n in _os346.listdir(st.root) if n.startswith(".paneltmp")]
+    eq("site files: a save cut short leaves the file as it was and no staged copy",
+       (_p9_json(r).get("success"), _read346(st.root + "/run.sh"), left), (False, b"y\n", []))
+
+
 # ── 4. Crontabs ─────────────────────────────────────────────────────────────────────────────────
 def _s4_crontab(st):
     bindir, tab = _TREE346 + "/bin", _TREE346 + "/crontab"
@@ -244,7 +450,7 @@ with _p9.app_context():
         _p9_arm(who="part346")
         _seams346()
         _st346 = _state346()
-        for _step346 in (_s4_crontab, _s5_tunnel):
+        for _step346 in (_s1_planted, _s1_write_swaps, _s1_new_folder, _s1_paths, _s1_read, _s1_extract, _s1_download, _s2_staged, _s4_crontab, _s5_tunnel):
             _why346 = _ran346(_step346, _st346)
             check("part346: %s ran to the end" % _step346.__name__, not _why346, _why346)
         eq("part346: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips346:], [])

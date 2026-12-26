@@ -3594,7 +3594,7 @@ try:
     # 1015d: a partial copy was left as .paneltmp).
     _r25d_fl_one = _r25d_fl_cmds[0] if _r25d_fl_cmds else ""
     check("file write (large): ...the command removes its staged copy when the decode fails",
-          'base64 -d > "$p".paneltmp || { rm -f "$p".paneltmp; false; }' in _r25d_fl_one,
+          "trap " in _r25d_fl_one and 'rm -f -- "$s"' in _r25d_fl_one and "base64 -d >&9 &&" in _r25d_fl_one,
           repr(_r25d_fl_cmds[:1])[:300])
 
     # ── LinuxGSM config read ───────────────────────────────────────────────────────────────────

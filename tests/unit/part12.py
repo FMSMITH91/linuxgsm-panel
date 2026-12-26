@@ -195,7 +195,7 @@ _P9_ABSENT = object()
 # (most run the command in a real bash over a scratch home, or record it) is handed the bytes the
 # way the command once carried them, inline before the decode, so what it writes or reads is
 # unchanged; part291 checks the real path below it, where no command carries them.
-_P9_WRITE_DECODE = "{ base64 -d > "
+_P9_WRITE_DECODE = "&& base64 -d >&9 "
 
 
 def _p9_inline_stdin(fn):
@@ -216,7 +216,7 @@ def _p9_inline_stdin(fn):
             whole = stdin_text if isinstance(stdin_text, (bytes, str)) else b"".join(stdin_text)
             feed = whole.decode() if isinstance(whole, bytes) else whole
             stdin_text = [whole]           # read once already: handed on as one chunk
-            sh = sh.replace(_P9_WRITE_DECODE, "{ printf %%s %s | base64 -d > " % shlex.quote(feed), 1)
+            sh = sh.replace(_P9_WRITE_DECODE, "&& printf %%s %s | base64 -d >&9 " % shlex.quote(feed), 1)
         if keeps and stdin_text is not None:
             k["stdin_text"] = stdin_text
         return fn(server, user, sh, *a, **k)
