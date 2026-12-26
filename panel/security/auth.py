@@ -6,7 +6,7 @@ import threading
 import time
 from panel.core.clock import utcnow
 from panel.core.http import _r23c_error_json
-from panel.core.validation import canonical_ip, ip_network_or_none, unzoned_ip_address_or_none
+from panel.core.validation import canonical_ip, ip_network_or_none, throttle_key, unzoned_ip_address_or_none
 from contextlib import suppress
 from functools import wraps
 from urllib.parse import quote
@@ -1344,29 +1344,6 @@ _TOKEN_FAILS = {}
 _TOKEN_FAILS_LOCK = threading.Lock()
 TOKEN_MAX_FAILS = 20
 TOKEN_WINDOW = 300      # seconds
-
-
-def throttle_key(ip):
-    """The bucket a failed-auth throttle counts `ip` in.
-
-    An IPv4 address is its own bucket. An IPv6 address is bucketed by its /64: that is the
-    smallest block a site or a phone is normally handed, so one attacker holds 2^64 addresses
-    and a per-ADDRESS limit gave them that many fresh buckets. An IPv4-mapped IPv6 address is the
-    IPv4 address it maps. Anything that is not an address is returned unchanged.
-
-    An IPv6 zone id is dropped: it is text after the address, not part of it. Kept, it survived the
-    /64 whenever the host bits were zero ('2001:db8::%x/64'), so every new zone text was a new
-    bucket — unlimited guessing for anyone who can choose the forwarded address.
-    """
-    import ipaddress
-    addr = unzoned_ip_address_or_none(ip)
-    if addr is None:
-        return ip
-    if addr.version == 6:
-        if addr.ipv4_mapped is not None:
-            return str(addr.ipv4_mapped)
-        return str(ipaddress.ip_network("%s/64" % addr, strict=False))
-    return str(addr)
 
 
 def _token_auth_blocked(ip):
