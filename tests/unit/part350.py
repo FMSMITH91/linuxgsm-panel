@@ -2,7 +2,7 @@
 
 1. Every pattern the panel runs over text a game account writes (LinuxGSM's output, its configs, its console) answers
    in time that grows with the text, not with its square: each is timed over the worst text at its real size limit.
-2. The same for its configs, a failed command's output, a log's carriage returns.
+2. The same for its configs, the console's masking, a failed command's output, a log's carriage returns.
 
 HOW IT RUNS. On part12's app with its transport tripwire armed and every host call stubbed. A timed call is stopped by
 a timer when it passes its limit, so a pattern that does not end fails its check instead of holding the suite.
@@ -17,7 +17,7 @@ from panel.core import terminal as _term350
 from panel.db.models import GameServer as _GS350, db as _db350
 from panel.ops.ssh_manager import _core as _core350
 from panel.routes import _shared as _sh350, server_files as _sf350
-from panel.services import cod_mods as _cod350, game_updates as _gu350, monitoring as _mon350
+from panel.services import cod_mods as _cod350, console_secrets as _cs350, game_updates as _gu350, monitoring as _mon350
 
 _trips350 = len(_P9_TRIPPED)
 _CAP350 = _core350._MAX_OUTPUT_BYTES        # what a command's output is cut at: the most one read can hand over
@@ -112,6 +112,28 @@ def _config_form350(sid):
        kinds, {"a": "bool", "b": "bool", "c": "bool", "d": "bool", "e": "bool", "f": "text", "g": "text", "h": "text"})
 
 
+def _console350(sid):
+    """The console's masking with a config of many secrets, through the page's window read (GET /api/console)."""
+    log = "[12:00] a player said hi\n\nrcon_password hunter22 loaded, port 27015"
+    cfg = {"text": ""}
+    _p9_patch_sm("lgsm_cfg_texts", lambda *a, **k: ["", "", cfg["text"], "", ""])
+
+    def _shown(text):
+        with _p9.app_context():
+            cfg["text"] = text
+            _cs350.forget(sid)
+            return _timed350(lambda: _cs350.mask_for(_db350.session.get(_GS350, sid), log * 800), _LIMIT350)
+    many = "".join('k%d="secret%d"\n' % (i, i) for i in range(400000))
+    for name, text in (("400,000 secret settings", many), ("501 secret settings", "".join(many.splitlines(True)[:501]))):
+        took, got = _shown(text)
+        check("console masking (mask_for): a secrets file of %s is answered within the limit, every line with text "
+              "withheld and saying why" % name, took is not None and set(got.split("\n")) == {"", _cs350.WITHHELD}
+              and got.count("\n") == (log * 800).count("\n"), "took %r, lines %r" % (took, sorted(set((got or "").split("\n")))[:3]))
+    took, got = _shown("".join(many.splitlines(True)[:499]) + 'rconpassword="hunter22"\n')
+    check("console masking (control): with 500 secret settings the text is shown, its secrets masked",
+          took is not None and "hunter22" not in got and "a player said hi" in got and "port 27015" in got, repr(got)[:200])
+
+
 def _outputs350():
     """A failed local command's own output, and a console log's line of carriage returns."""
     lines = "x" + "\n" * (_CAP350 - 2) + "x"
@@ -151,9 +173,11 @@ def _texts350():
     _p9_arm(who="part350")
     try:
         _config_form350(sid)
+        _console350(sid)
         _outputs350()
         _cod_mods350()
     finally:
+        _cs350.forget(sid)
         _p9_restore_all()
         _p9_delete_server(sid)
 
