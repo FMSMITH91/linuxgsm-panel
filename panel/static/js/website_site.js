@@ -680,7 +680,7 @@
   }
   function settingFields() {
     return Array.prototype.slice.call(document.querySelectorAll('[data-limit]'))
-      .concat(['wset-log', 'wset-egress', 'wset-note'].map(WS.el).filter(Boolean));
+      .concat(['wset-log', 'wset-egress', 'wset-note'].map(function (id) { return WS.el(id); }).filter(Boolean));
   }
   function renderSettings(s) {
     var b = WS.el('wset-online');

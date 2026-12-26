@@ -226,8 +226,8 @@ class _Repack:
     """The clean tar being written: plain files and folders, each parent folder before what is in it."""
 
     def __init__(self, out):
-        self.tar = tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT,  # pylint: disable=consider-using-with
-                                copybufsize=_READ)
+        self.tar = tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT)  # pylint: disable=consider-using-with
+        self.tar.copybufsize = _READ
         self.dirs = set()
 
     def folder(self, path):
@@ -243,9 +243,9 @@ class _Repack:
     def file(self, path, size, data):
         if posixpath.dirname(path):
             self.folder(posixpath.dirname(path))
-        info = tarfile.TarInfo(path)
+        info = tarfile.TarInfo(path)     # _entry_name's answer: relative, no "..", plain names
         info.size, info.mode = size, 0o644
-        self.tar.addfile(info, _Paced(data))
+        self.tar.addfile(info, _Paced(data))  # NOSONAR - a checked name (_entry_name), written into a new archive
 
     def close(self):
         self.tar.close()

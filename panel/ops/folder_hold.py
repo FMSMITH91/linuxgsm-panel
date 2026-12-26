@@ -76,4 +76,5 @@ def held_argv(root, argv):
 
 def held_sh(root, sh):
     """Shell that runs the shell text `sh` held to `root`; its stdin and exit status are `sh`'s."""
-    return "exec " + " ".join(shlex.quote(a) for a in held_argv(root, ["bash", "-c", sh]))
+    # NOSONAR below: `sh` is the panel's own command, its values quoted where it was built, and is one quoted word here.
+    return "exec " + " ".join(shlex.quote(a) for a in held_argv(root, ["bash", "-c", sh]))  # NOSONAR

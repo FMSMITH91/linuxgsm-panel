@@ -1012,6 +1012,6 @@ def _pin_by_fingerprint(remote, fingerprint):
                                        fingerprint=fingerprint)
     if not success:
         return i18n.tr("Connection test failed: {why}", why=msg)
-    if seen:
-        remote.host_key = seen[0]
+    for key in seen[:1]:         # what the dial captured: the key that has this fingerprint
+        remote.host_key = key
     return None

@@ -1790,10 +1790,10 @@ _CR_CHECK = ("if [ -f \"./$nm\" ] && LC_ALL=C grep -q \"$(printf '\\r')\" \"./$n
 
 def _same_run(a, b, room):
     """How many items `a` and `b` start with in common, at most `room`."""
-    n = 0
-    while n < room and a[n] == b[n]:
-        n += 1
-    return n
+    for n, (x, y) in enumerate(zip(a[:room], b[:room])):
+        if x != y:
+            return n
+    return room
 
 
 def _middle_ends(old, new, ends):

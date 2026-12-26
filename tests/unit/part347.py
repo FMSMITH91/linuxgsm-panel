@@ -440,6 +440,7 @@ class _SlowInstaller347(_sp347.Popen):
             if os.path.exists(os.path.join(self.args[1] + ".ready")):
                 break
             _time347.sleep(0.05)
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- an exception
         raise _sp347.TimeoutExpired(self.args, timeout)
 
 
