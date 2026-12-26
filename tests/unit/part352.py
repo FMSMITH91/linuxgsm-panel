@@ -187,7 +187,7 @@ def _lock_domain352():
         rid = _add352(_RS352(name="p352-web", host="127.0.0.1", username="u", auth_method="key", is_local=False))
         w = _W352(remote_id=rid, name="p352-site", kind="static", state="running", port=20352, account="ws920352")
         sid = _add352(w)
-        _add352(_WD352(website_id=sid, domain="p352.example.org", is_primary=True))
+        _add352(_WD352(website_id=sid, domain="p352.example.org", is_primary=True, owner_proof="inherited"))
     seen = []
 
     def _dns(domain, remote):
