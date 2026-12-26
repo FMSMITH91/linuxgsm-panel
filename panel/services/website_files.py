@@ -436,8 +436,8 @@ def extract(remote, account, reldir, tar_file):
         return False, "Invalid path"
     inner = ('[ -d "$p" ] || { echo __NOT_A_FOLDER__; exit 4; }; ' + _files._in_folder_sh(
         account, 'base64 -d | tar -x --no-same-owner --no-same-permissions --no-overwrite-dir -f - && echo __OK__'))
-    out, _err, rc = _core.shell_as_game_user(remote, account, _files._guarded_write(account, ap, inner),
-                                             timeout=600, stdin_text=_b64_of(tar_file))
+    out, _err, rc = _files._run_guarded(remote, account, _files._guarded_write(account, ap, inner),
+                                        timeout=600, stdin_text=_b64_of(tar_file))
     text = out or ""
     if _files._r12b_outside_home(text) or "__NOT_A_FOLDER__" in text:
         return False, "Invalid path"

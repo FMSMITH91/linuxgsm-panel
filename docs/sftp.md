@@ -143,7 +143,11 @@ in with a password at all. Backup codes are not accepted over SFTP.
 A user who holds `edit_website_files` on a [website](websites.md) also sees one folder per such site,
 named after the site. Inside it is the site's own folder (what visitors are served) and its backups,
 read-only. Files are read and written **as the site's own account**, never as root, the panel's account
-or a game account, and nothing outside the site's folder can be reached. The name rules apply there
+or a game account, and nothing outside the site's folder can be reached: the host's kernel holds the
+session to it (Landlock, on in Ubuntu's own kernels since 22.04), so a link the site's code puts in a
+folder's place mid-upload leads nowhere. A host whose kernel has no Landlock answers that the site's
+folder cannot be opened. On Ubuntu 22.04's first kernel (5.15) a file cannot be moved from one folder to
+another there (rename it in its folder, or upload it again). The name rules apply there
 too, but not the game servers' rules about LinuxGSM's folders, the console's log or a game account's
 sign-in files: a site's own `log` folder or `.bashrc`-named file is just a file of the site. An upload that would
 take the site past its disk limit is refused, as on the Files tab; its use is measured at most once a minute, or a few
@@ -153,7 +157,8 @@ therefore needs a panel account and the SFTP service on; there are no separate F
 ## Signing in safely
 
 - Sign-in counts against the same limits as the web sign-in: 8 failures from one address in 5
-  minutes, then a pause; a day limit of failures per address (a successful sign-in never counts, so
+  minutes, then a pause (an IPv6 client counts by its /64, here and for the 10 connections that may wait to
+  sign in at once); a day limit of failures per address (a successful sign-in never counts, so
   a client that signs in often cannot lock its own address out); and a pause for a name after
   repeated wrong passwords (password sign-in only: a key cannot be guessed, so wrong passwords sent by
   someone else cannot lock you out of key sign-in). Each failure is in the audit log and in `data/auth.log`, which

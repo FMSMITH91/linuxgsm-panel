@@ -598,7 +598,8 @@ The **Files** tab is a file manager for the site's folder: browse, edit, upload,
 **Upload archive and extract** (zip or tar.gz). An archive is checked before anything is unpacked:
 nothing may land outside the site's folder, links and device files are refused, and the unpacked size
 is capped, as is how far it may expand (200 times its size, which no real site's files reach). One archive is
-unpacked at a time; a second waits half a minute, then is asked to try again. The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
+unpacked at a time; a second waits half a minute, then is asked to try again. The host's kernel holds every change to that folder too (Landlock, on in Ubuntu's own kernels; a host
+without it is refused). The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through
 SFTP (the Account page has its address and your keys). Uploading a file whose name is already there says so
 and offers **Replace them**. The site's disk limit counts this folder, its backups and its settings, not the
@@ -621,9 +622,10 @@ PHP sites and the PHP apps have a **PHP** tab:
   Off, MyBB says only "There was a problem communicating with the MyBB server", whatever Full internet access says).
   A note says so while it is on, and on a MyBB site while it is off; `allow_url_include` stays Off whatever you
   choose.
-- **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. Loading an
-  extension, prepending or appending a file, and the settings the panel manages are refused.
-- Always added after your settings, and cannot be removed: `expose_php = Off`,
+- **Advanced php.ini**: extra `key = value` lines for this site only, checked line by line. A value in
+  quotes must close them on its own line. Loading an extension, prepending or appending a file, and the
+  settings the panel manages are refused.
+- Always added before and after your settings, and cannot be removed: `expose_php = Off`,
   `allow_url_include = Off`, and `openssl.cafile` and `curl.cainfo` naming the image's trusted certificate
   authorities (`/etc/ssl/certs/ca-certificates.crt`). PHP then checks the certificate of every server a site's
   code connects to; an app that asks PHP for that list and finds none (MyBB does) turned the check off and accepted

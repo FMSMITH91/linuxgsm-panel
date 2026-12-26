@@ -105,6 +105,7 @@ def create(remote, account, keep, stem=None, spare=""):
     the host takes the first of backup-<time>.tar.gz, backup-<time>-1.tar.gz, ... that is free. `spare`
     names a backup this one never removes: the one a restore is about to unpack. What a restore would
     refuse to write is left out (its names on tar's stdin) and named in the sentence.
+    tar's status 1 is a whole archive in which a file changed (a busy site's log) while it was read: it is kept.
     """
     q = _core._quote
     left = _left_out(remote, account)
@@ -117,7 +118,8 @@ def create(remote, account, keep, stem=None, spare=""):
           'while [ -e "site/backups/$n" ] || [ -L "site/backups/$n" ]; do n="$b-$i.tar.gz"; i=$((i+1)); '
           '[ "$i" -gt 999 ] && exit 5; done; '
           'set -- site/html; [ -d panel-db-dumps ] && set -- "$@" panel-db-dumps; '
-          'base64 -d | tar -czf "site/backups/$n.part" --no-acls --no-xattrs --anchored --wildcards -X - -- "$@" '
+          '{ base64 -d | tar -czf "site/backups/$n.part" --no-acls --no-xattrs --anchored --wildcards -X - -- "$@"; '
+          '[ "$?" -le 1 ]; } '
           '&& mv -fT -- "site/backups/$n.part" "site/backups/$n" || { rm -f -- "site/backups/$n.part"; exit 4; }; '
           f'ls -1t site/backups | grep -E {pattern} | grep -vxF -- {q(spare or "-")} | tail -n +{int(keep) + 1} '
           '| while IFS= read -r old; do rm -f -- "site/backups/$old"; done; echo "__OK__ $n"')

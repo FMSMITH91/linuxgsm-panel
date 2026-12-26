@@ -317,7 +317,7 @@ class Files:
         if "size" in attrs and attrs["size"] > self.cap:
             raise _refused(SFTP_FAILURE, TOO_BIG)
         if attrs:
-            backend.setstat(real, attrs)
+            (backend.setstat_open if getattr(target, "hold", "") else backend.setstat)(real, attrs)
         if "mode" in attrs or "size" in attrs:
             vfs.audit(target, "edit_file", "%s (%s)" % (rel, _attr_words(attrs)))
         return SFTP_OK
@@ -659,17 +659,32 @@ class WriteHandle(_Handle):
         return self._into_place(self._close_on_host(why))
 
     def _close_on_host(self, why):
-        """Close the host's handle, if one is open; `why`, or the close's own failure."""
+        """Close the host's handle, if one is open, a whole staged copy with the old file's mode; `why`, or what failed."""
         if self.handle is None:
             return why
+        why = why or self._keep_mode()
         try:
             self.backend.close_handle(self.handle)
         except bk.BackendError as exc:
             return why or str(exc) or WRITE_FAILED
         return why
 
+    def _keep_mode(self):
+        """Give a staged copy the mode of the file it replaces; None, or why that failed.
+
+        On the open handle: by path, a folder swapped for a link meanwhile would send the change elsewhere.
+        """
+        old = self.info.get("old") or {}
+        if not (self.info.get("staged_to") and self.info["existed"] and "mode" in old):
+            return None
+        try:
+            self.backend.fsetstat(self.handle, {"mode": old["mode"] & 0o7777})
+        except bk.BackendError as exc:
+            return str(exc) or WRITE_FAILED
+        return None
+
     def _into_place(self, why):
-        """Rename the staged copy over the file (with the file's mode), or remove it when the upload failed."""
+        """Rename the staged copy over the file, or remove it when the upload failed."""
         staged = self.info.get("staged_to")
         if staged is None or (self.stage is not None and self.handle is None):
             return why
@@ -688,12 +703,10 @@ class WriteHandle(_Handle):
         return why
 
     def _place(self, staged):
-        """Give the staged copy the old file's mode and rename it to the file's name. Raises BackendError.
+        """Rename the staged copy to the file's name. Raises BackendError.
 
         An exclusive create never replaces: RENAME fails when the name exists by now.
         """
-        if self.info["existed"] and "mode" in self.info.get("old", {}):
-            self.backend.setstat(staged, {"mode": self.info["old"]["mode"] & 0o7777})
         (self.backend.rename if self.info.get("exclusive") else self.backend.replace)(staged, self.info["real"])
 
     def _write_stage(self):

@@ -298,8 +298,9 @@ Each pin in the catalog names in its `upstream` section what it follows: BlueMap
 `aspnet:10.0` by digest, B3's fork releases (tag and commit) and IW4MAdmin's releases (tag, and the sha256 GitHub
 records for its archive). Once a day the panel asks each publisher itself (`panel/services/upstream_versions.py`) and
 offers a newer release once it has been out the minimum release age (Settings → Outside services, 7 days by default;
-B3's fork is this project's own and waits none): its publisher's date, or for an image's new digest, the time the panel
-first saw it there. A resolved pin is never older than the one it replaces, and the result must pass the same checks
+B3's fork is this project's own and waits none): its publisher's date (its newest file's, when that is later), or for
+an image, a digest that has been the tag's for that long. Only what the publisher still offers is taken, a pin in use is
+never replaced by an older one, a publisher that fails changes nothing, and the result must pass the same checks
 as a signed catalog, or the catalog's pins are used. The result is kept in the panel's data folder
 (`upstream-versions.json`, mode 0600). Turn *App and add-on releases from their publishers* off in Settings → Outside
 services to use the signed catalog alone. docs/websites-runtime.md has the details (hosts, checks, the CI job that
