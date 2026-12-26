@@ -880,12 +880,18 @@ _SECRETS_SHADOW_TAIL = ("here would not take effect. Edit it in that file — no
                         "changed.")
 
 
-def lgsm_write_config(server, user, selfname, updates):
+def lgsm_write_config(server, user, selfname, updates, literal=False):
     """Apply key→value updates to the instance <selfname>.cfg.
 
     Replaces an existing uncommented line, else appends. Other files (_default/common) are left
     alone. A change to a key that secrets-<selfname>.cfg also sets is refused: linuxgsm.sh sources
     that file after the instance cfg, so the write would say "Saved" and change nothing.
+
+    `literal`: the values are text, not configuration. `${name}` in one is written as those characters
+    instead of being kept live (_cfg_dq_escape), for a form open to people who may not read the config files:
+    LinuxGSM sources every config into one shell, so a live `${steampass}` in a webhook's token sent that
+    password to the webhook (OWASP Secrets Management Cheat Sheet, 2.3 "Access Control"). A value that is
+    already in effect as posted is left as it is, so one somebody with the files wrote as `${name}` stays live.
     """
     if not _idents_ok(user, selfname):
         return False, "Invalid account or script name"
@@ -895,11 +901,26 @@ def lgsm_write_config(server, user, selfname, updates):
     # Read, merge and write under the cfg's lock: two saves that both read before either wrote
     # left only the second one's view (the PZ admin-password fix holds it across its own read too).
     with _core.lgc_config_lock(server, user, selfname):
-        return _lgc_write_config_locked(server, user, selfname, updates)
+        return _lgc_write_config_locked(server, user, selfname, updates, literal)
 
 
-def _lgc_write_config_locked(server, user, selfname, updates):
+def _drop_unchanged_refs(server, user, selfname, updates):
+    """`updates` without the values that hold `$name` and are already in effect; None when that is unread."""
+    refs = [k for k, v in (updates or {}).items() if _CFG_PARAM_REF_RE.search(str(v))]
+    if not refs:
+        return updates
+    current = lgsm_get_values(server, user, selfname, refs)
+    if current is None:
+        return None
+    return {k: v for k, v in updates.items() if not (k in current and _r12b_cfg_value(v) == current[k])}
+
+
+def _lgc_write_config_locked(server, user, selfname, updates, literal=False):
     """lgsm_write_config's read-merge-write, under _core.lgc_config_lock."""
+    if literal:
+        updates = _drop_unchanged_refs(server, user, selfname, updates)
+        if updates is None:
+            return False, LGSM_CONFIG_UNREAD
     d = _lgsm_cfg_dir(user, selfname)
     inst = f"{d}/{selfname}.cfg"
     secrets = {}
@@ -920,7 +941,7 @@ def _lgc_write_config_locked(server, user, selfname, updates):
                if not (k in secrets and _r12b_cfg_value(v) == secrets[k])}
     if not updates:
         return True, ""
-    _apply_cfg_updates(lines, updates)
+    _apply_cfg_updates(lines, updates, literal)
     content = "\n".join(lines).rstrip("\n") + "\n"
     # The warning timer every stop budgets for (lgsm_players) is read again after this write.
     from panel.services import lgsm_players
@@ -1075,6 +1096,10 @@ def _framed_cfg_lines(body, inst):
 _CFG_PARAM_REF_RE = re.compile(r"\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)")
 
 
+# What is special inside a bash double-quoted string, and its escaped form.
+_CFG_SPECIAL_RE, _CFG_ESCAPED = re.compile(r'([\\"`$])'), r"\\\1"
+
+
 def _cfg_dq_escape(val):
     r"""`val` escaped for the inside of a bash double-quoted string, `${name}` / `$name` kept live.
 
@@ -1089,10 +1114,10 @@ def _cfg_dq_escape(val):
     """
     out, i = [], 0
     for m in _CFG_PARAM_REF_RE.finditer(val):
-        out.append(re.sub(r'([\\"`$])', r"\\\1", val[i:m.start()]))
+        out.append(_CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val[i:m.start()]))
         out.append(m.group(0))
         i = m.end()
-    out.append(re.sub(r'([\\"`$])', r"\\\1", val[i:]))
+    out.append(_CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val[i:]))
     return "".join(out)
 
 
@@ -1110,8 +1135,10 @@ def _cfg_key_lines(lines):
     return where
 
 
-def _apply_cfg_updates(lines, updates):
+def _apply_cfg_updates(lines, updates, literal=False):
     """Set each valid key in `lines` IN PLACE: replace its uncommented lines, else append one.
+
+    `literal`: every `$` in a value is escaped, `${name}` included (lgsm_write_config).
 
     EVERY uncommented line for the key, not the first: LinuxGSM sources the file, so the LAST
     assignment wins (and _parse_cfg reads it the same way). A hand-edited cfg holding the key twice
@@ -1128,7 +1155,7 @@ def _apply_cfg_updates(lines, updates):
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*\Z", key or ""):
             continue
         val = str(val).replace("\r", " ").replace("\n", " ")
-        newline = f'{key}="{_cfg_dq_escape(val)}"'
+        newline = f'{key}="{_CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val) if literal else _cfg_dq_escape(val)}"'
         hits = where.get(key)
         if not hits:
             lines.append(newline)
