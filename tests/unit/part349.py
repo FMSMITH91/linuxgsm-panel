@@ -8,6 +8,7 @@
    moves with its images or not at all, and a source that fails changes nothing (200 days of daily passes).
 3. The file manager and SFTP in a website's folder, while its own code swaps a folder for a link between the
    check and the use: the host's kernel holds the command to the folder.
+4. SFTP connections that have not signed in are counted by IPv6 /64.
 
 HOW IT RUNS. Routes on part12's app with part289's link, host read and scripted tunnel. Nothing reaches a host,
 the network or data/.
@@ -23,6 +24,7 @@ import subprocess as _sp349  # nosec B404 - argv lists: bash and this Python
 import sys as _sys349
 import tarfile as _tar_mod349
 import tempfile as _tf349
+import threading as _threading349
 
 from unit import part343 as _up343
 from unit.part01 import check, eq
@@ -33,7 +35,7 @@ from panel.ops import folder_hold as _hold349
 from panel.ops.ssh_manager import _core as _core349, files as _fi349
 from panel.services import addon_web_http as _ht349, addons as _ad349, addons_catalog as _cat349
 from panel.services import b3_control as _b3c349, b3_events as _b3e349
-from panel.services import website_files as _wf349
+from panel.services import sftp_server as _srv349, website_files as _wf349
 from panel.services import upstream_sources as _src349, upstream_versions as _upv349, websites_catalog as _wc349
 
 
@@ -624,3 +626,20 @@ try:
 finally:
     _p9_restore_all()
     _shutil349.rmtree(_TMP349, ignore_errors=True)
+
+
+# ── 4. connections that have not signed in ──────────────────────────────────────────────────────
+def _slots349(addresses):
+    """How many of `addresses` the SFTP service lets in while none of them signs in, and what is left once all go."""
+    svc = _srv349.Service.__new__(_srv349.Service)
+    svc._lock, svc._conns, svc._unauth = _threading349.Lock(), 0, {}
+    ins = [ip for ip in addresses if svc._admit(ip)]
+    for ip in ins:
+        svc._release(ip, True)
+    return len(ins), (svc._conns, svc._unauth)
+
+
+eq("sftp: one IPv6 /64 holds no more sign-in connections than one address may",
+   _slots349(["2001:db8:1:2::%x" % n for n in range(1, 41)]), (_srv349.MAX_UNAUTH_PER_ADDRESS, (0, {})))
+eq("sftp: clients of other networks are each let in (control)",
+   _slots349(["2001:db8:1:%x::1" % n for n in range(1, 21)] + ["192.0.2.%d" % n for n in range(1, 21)]), (40, (0, {})))

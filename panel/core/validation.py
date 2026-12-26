@@ -263,6 +263,28 @@ def unzoned_ip_address_or_none(value):
     return addr
 
 
+def throttle_key(ip):
+    """The bucket a failed-auth throttle counts `ip` in.
+
+    An IPv4 address is its own bucket. An IPv6 address is bucketed by its /64: that is the
+    smallest block a site or a phone is normally handed, so one attacker holds 2^64 addresses
+    and a per-ADDRESS limit gave them that many fresh buckets. An IPv4-mapped IPv6 address is the
+    IPv4 address it maps. Anything that is not an address is returned unchanged.
+
+    An IPv6 zone id is dropped: it is text after the address, not part of it. Kept, it survived the
+    /64 whenever the host bits were zero ('2001:db8::%x/64'), so every new zone text was a new
+    bucket — unlimited guessing for anyone who can choose the forwarded address.
+    """
+    addr = unzoned_ip_address_or_none(ip)
+    if addr is None:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network("%s/64" % addr, strict=False))
+    return str(addr)
+
+
 def unzoned_ip_or_network(value):
     """A STORED whitelist entry as canonical text, an IPv6 zone id dropped; None if it is neither.
 
