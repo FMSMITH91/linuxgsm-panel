@@ -2302,6 +2302,8 @@ _REAUTH_FAILS = {}            # user id -> [time of each failed (or still in-fli
 _REAUTH_LOCK = threading.Lock()
 # A console line refused for a control character (ssh_manager.console_has_control). Both senders.
 CONSOLE_CONTROL_MSG = "A console command can't contain control characters or line breaks."
+# An account change whose session was signed out meanwhile (account_guard.hold_session).
+SESSION_ENDED = "This session was signed out while that was being checked, so nothing was changed. Please sign in again."
 REAUTH_BLOCKED_MSG = ("Too many wrong passwords or codes for this account. Wait a few minutes and "
                       "try again.")
 

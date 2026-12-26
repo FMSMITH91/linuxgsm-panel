@@ -14,7 +14,7 @@ from panel.core.http import (_json_body, _json_str, _log_and_generic, _r12c_json
 from panel.core.validation import (MIN_PASSWORD_LEN, _valid_hex_color, password_problem)
 from app import (_has_remember_cookie, _log, _register_session, _tag_json)
 from panel.security import account_guard, account_notices
-from panel.routes._shared import (REAUTH_BLOCKED_MSG, _json_int, reauth_password, reauth_release,
+from panel.routes._shared import (REAUTH_BLOCKED_MSG, SESSION_ENDED, _json_int, reauth_password, reauth_release,
     reauth_reserve, spend_totp_step)
 
 
@@ -466,6 +466,14 @@ def _pw_request_refusal(u, old, new, confirm, back):
     return None
 
 
+def _session_ended(u, action):
+    """Refuse, audited, a credential change whose session was signed out while its proof was checked."""
+    log_action(u, action, target=u.username, success=False,
+               detail="refused: the session was signed out while the password was being checked")
+    flash(SESSION_ENDED, "danger")
+    return redirect(url_for("login"))
+
+
 def _pw_sign_out_others(u):
     """After set_password: sign every other session out and commit; (was_forced, remember)."""
     # Whatever it was before, the password is now the account holder's own and nobody else's —
@@ -578,6 +586,8 @@ def _register_account_routes(app):
                 log_action(u, "2fa_disabled", target=u.username, success=False,
                            detail="refused: authenticator code not accepted")
                 return refused
+        if not account_guard.hold_session(u):       # signed out while the hash ran: see hold_session
+            return _session_ended(u, "2fa_disabled")
         u.totp_enabled = False
         u.totp_secret = None
         u.backup_codes = ""   # 2FA off → its backup codes no longer apply
@@ -647,6 +657,10 @@ def _register_account_routes(app):
                 log_action(u, "password_changed", target=u.username, success=False,
                            detail="refused: authenticator code not accepted")
                 return refused
+        # The hash and the checks above yield. An account reset or signed out everywhere meanwhile keeps
+        # what that set: this change, from the session it ended, would replace the new password with its own.
+        if not account_guard.hold_session(u):
+            return _session_ended(u, "password_changed")
 
         # nosemgrep: python.django.security.audit.unvalidated-password.unvalidated-password -- password_problem() checked it above
         u.set_password(_new_hash)   # remembers the outgoing one; see password_reused
