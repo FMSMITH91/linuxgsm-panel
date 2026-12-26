@@ -12,6 +12,7 @@
 6. and 7. The update check: commits signed as maintenance use up none of its questions to GitHub, and decide nothing.
 8. The port in the setup link: the one the running panel wrote down, never a stale one.
 9. uninstall.sh over a panel folder that is a link: the folder it names goes too, or is named.
+10. install.sh as root on a host with someone's own panel: the command it prints works from root's shell.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -51,7 +52,11 @@ def _fn347(src, *names):
     out = ""
     for name in names:
         i = src.find("\n%s() {" % name)
-        out += "%s() { echo MISSING %s; }\n" % (name, name) if i < 0 else src[i + 1:src.index("\n}\n", i) + 3]
+        line = src[i + 1:src.find("\n", i + 1) + 1]
+        if i < 0:
+            out += "%s() { echo MISSING %s; }\n" % (name, name)
+        else:
+            out += line if line.endswith("}\n") else src[i + 1:src.index("\n}\n", i) + 3]
     return out
 
 
@@ -84,6 +89,29 @@ def _put347(path, text, mode=0o600):
     os.chmod(path, mode)  # nosemgrep: insecure-file-permissions - stand-ins this part runs
 
 
+def _text347(*path):
+    try:
+        with open(os.path.join(*path), encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def _mode347(*path):
+    try:
+        return os.stat(os.path.join(*path)).st_mode & 0o777
+    except OSError:
+        return None
+
+
+def _ls347(*path):
+    """The names in a folder, or None when it is not there."""
+    try:
+        return sorted(os.listdir(os.path.join(*path)))
+    except OSError:
+        return None
+
+
 # ════════════════════════════════════════════════════════════════════════════════════════════
 # 1. install.sh: root on the fresh path
 # ════════════════════════════════════════════════════════════════════════════════════════════
@@ -99,8 +127,6 @@ install() { mkdir -p -- "${!#}"; }
 _DECIDE347 = _cut347(_INS347, "\n# ── Is this a fresh install or an update of an existing one? ──",
                      "\n# ═════════════════════════════════════════════════════════\n# UPDATE PATH")
 _PLACE347 = 'MOVED_DIR="panel/install"\n' + _fn347(_INS347, "_tree_file", "panel_file")
-if "panel_file() {" not in _PLACE347:      # it is a one-line function
-    _PLACE347 += 'panel_file() { _tree_file "${PANEL_DIR}" "$1"; }\n'
 
 
 def _decide347(tag, tree=True, **env):
@@ -178,17 +204,11 @@ def _fresh347(tag, setup="", **env):
         + _ASROOT347 + _FAKES347 + _FRESH_FNS347 + "FRESH_STAGE=''\n_FRESH_MADE=0\n" + setup + _FRESH347
         + "\necho \"STAGE=${FRESH_STAGE}\"\n_fresh_stage_done\necho FINISHED\n", d,
         dict({"LOG": log, "ROOTS": os.path.join(d, "roots"), "TREE": tree}, **env))
-    try:
-        with open(log, encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
-    except OSError:
-        lines = []
-    return rc, out, lines, home
+    return rc, out, (_text347(log) or "").splitlines(), home
 
 
 def _stages347(home):
-    lib = os.path.join(os.path.dirname(home), "lib")
-    return os.listdir(lib) if os.path.isdir(lib) else []
+    return _ls347(os.path.dirname(home), "lib") or []
 
 
 _f347 = _fresh347("f-new")
@@ -209,11 +229,11 @@ _KEEP347 = 'mkdir -p "${PANEL_DIR}/data"; echo kept > "${PANEL_DIR}/data/config.
 _f347 = _fresh347("f-data", setup=_KEEP347)
 _kept347 = os.path.join(_f347[3], "linuxgsm-panel", "data", "config.json")
 check("install.sh: a panel folder holding only data/ is installed around, and its data stays (control)",
-      _f347[0] == 0 and open(_kept347, encoding="utf-8").read() == "kept\n"
+      _f347[0] == 0 and _text347(_kept347) == "kept"
       and os.path.isfile(os.path.join(_f347[3], "linuxgsm-panel", "app.py")), repr(_f347))
 _f347 = _fresh347("f-fail", setup=_KEEP347, VENV_FAILS="1")
 check("install.sh: a fresh install that fails takes its own code out again and keeps data/, so running it again is "
-      "a first install", _f347[0] == 7 and os.listdir(os.path.join(_f347[3], "linuxgsm-panel")) == ["data"]
+      "a first install", _f347[0] == 7 and _ls347(_f347[3], "linuxgsm-panel") == ["data"]
       and _stages347(_f347[3]) == [] and "Run it again" in _f347[1], repr((_f347, _stages347(_f347[3]))))
 _f347 = _fresh347("f-code", setup='mkdir -p "${PANEL_DIR}"; echo x > "${PANEL_DIR}/notes.txt"\n')
 check("install.sh: root does not clone over a folder of the panel account's that holds something else, and says so",
@@ -235,8 +255,7 @@ def _away347(tag, body):
                        "DEFAULT_BRANCH=main\nmkdir -p %s/home\n" % (d, _ME347, d)
                        + _ASROOT347 + _FAKES347 + _FRESH_FNS347 + body, d,
                        {"LOG": log, "ROOTS": os.path.join(d, "roots"), "TREE": d})
-    with open(log, encoding="utf-8") as fh:
-        return rc, out, fh.read().splitlines()
+    return rc, out, (_text347(log) or "").splitlines()
 
 
 _a347 = _away347("a-deps", "install_deps || true\n")
@@ -313,16 +332,7 @@ def _rollback347(tag, wal=False, chown_rc=0, late=""):
         + "install_deps() { :; }\nensure_tree_modes() { :; }\nrestore_service_unit() { :; }\n"
         "_chown_panel_tree() { return %d; }\nhealth_check() { HEALTH_CODE=302; echo HEALTH >> \"$LOG\"; }\n" % chown_rc
         + _ROLLBACK347 + "\n", d, {"LOG": os.path.join(d, "log")})
-    with open(os.path.join(d, "log"), encoding="utf-8") as fh:
-        return rc, out, fh.read().splitlines(), pd
-
-
-def _text347(*path):
-    try:
-        with open(os.path.join(*path), encoding="utf-8") as fh:
-            return fh.read().strip()
-    except OSError:
-        return None
+    return rc, out, (_text347(d, "log") or "").splitlines(), pd
 
 
 _r347 = _rollback347("rb")
@@ -335,7 +345,7 @@ check("install.sh rollback: ...and the old code and database are in place again 
 _r347 = _rollback347("rb-late", late='echo LATE > "$PANEL_DIR/data/panel.db-wal"; echo x > "$PANEL_DIR/data/panel.db-shm"')
 check("install.sh rollback: a panel.db-wal or -shm that is not the snapshot's is not left beside the restored database",
       _text347(_r347[3], "data", "panel.db-wal") is None and _text347(_r347[3], "data", "panel.db-shm") is None
-      and _text347(_r347[3], "data", "panel.db") == "OLD DB", repr((_r347, os.listdir(os.path.join(_r347[3], "data")))))
+      and _text347(_r347[3], "data", "panel.db") == "OLD DB", repr((_r347, _ls347(_r347[3], "data"))))
 _r347 = _rollback347("rb-wal", wal=True)
 check("install.sh rollback: ...while the snapshot's own -wal, which holds its last writes, stays (control)",
       _text347(_r347[3], "data", "panel.db-wal") == "OLD WAL", repr(_r347))
@@ -497,13 +507,15 @@ check("install.sh: a second run while one is working stops at once, names it, an
 _k347 = _bash347("bash " + _gate347(_ld347), _ld347)
 check("install.sh: ...and once that one has ended, the next run goes on (control)", _k347 == (0, "WENT-ON\n"), repr(_k347))
 check("install.sh: the lock is its owner's alone to open, so no other account can hold it",
-      os.stat(os.path.join(_ld347, "lock")).st_mode & 0o777 == 0o600, "")
+      _mode347(_ld347, "lock") == 0o600, repr(_mode347(_ld347, "lock")))
 _k347 = _bash347("bash " + _gate347(_ld347, "bash %s\n" % _gate347(_ld347)), _ld347)
 check("install.sh: a run started by the run that holds the lock goes on (the script calling itself)",
       _k347 == (0, "WENT-ON\nWENT-ON\n"), repr(_k347))
-_k347 = _bash347("bash %s\nbash %s\n" % (_gate347(_ld347, "sleep 20 >/dev/null 2>&1 &\necho $! > %s/kid\n" % _ld347),
-                                        _gate347(_ld347)), _ld347)
-os.kill(int(_text347(_ld347, "kid")), 15)
+_leaves347 = _gate347(_ld347, "sleep 20 >/dev/null 2>&1 &\necho $! > %s/kid\n" % _ld347)
+_k347 = _bash347("bash %s\nbash %s\n" % (_leaves347, _gate347(_ld347)), _ld347)
+_kid347 = _text347(_ld347, "kid")
+if _kid347:
+    os.kill(int(_kid347), 15)
 check("install.sh: ...and a run that ended does not hold up the next through something it left running",
       _k347 == (0, "WENT-ON\nWENT-ON\n"), repr(_k347))
 _k347 = _bash347("bash " + _gate347(_ld347, before="flock() { return 127; }\ncommand() { [ \"$2\" != flock ] && "
@@ -681,3 +693,20 @@ _n347 = _unlink347("un-other", "notes.txt", "data/mine.txt")
 check("uninstall.sh: ...while a link to a folder that is not a panel's loses only the link (control)",
       not os.path.lexists(_n347[1]) and os.path.exists(os.path.join(_n347[2], "notes.txt"))
       and "SUDO" not in _n347[0], repr(_n347))
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 10. install.sh: root on a host with a per-user panel
+# ════════════════════════════════════════════════════════════════════════════════════════════
+def _other347():
+    d = _dir347("other")
+    _put347(os.path.join(d, "ann", "linuxgsm-panel", "panel", "install", "app.py"), "")
+    _put347(os.path.join(d, "ann", ".config", "systemd", "user", "linuxgsm-panel.service"), "")
+    block = _cut347(_INS347, '\n_other_install=""\n', '\nif [[ "$(id -u)" -eq 0 ]]; then\n    RUN_AS_ROOT=1')
+    return d, _bash347(_ASROOT347 + "SERVICE_USER=lgsmpanel\n" + _PLACE347 + block.replace("/home/*", d + "/*"), d)
+
+
+_o347 = _other347()
+_cmd347 = "sudo -u ann -i bash %s/ann/linuxgsm-panel/install.sh" % _o347[0]
+check("install.sh: the command it gives for updating someone's own panel names that account and the full path, so "
+      "root's shell does not turn it into /root's", _o347[1][0] == 1 and _cmd347 in _o347[1][1], repr(_o347))

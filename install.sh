@@ -390,7 +390,7 @@ if [[ -n "${_other_install}" ]]; then
     warn "its own user, service, database and port — rather than updating the one you have."
     if [[ "$(id -u)" -eq 0 ]]; then
         warn "To update the existing install, run it AS THAT USER, without sudo:"
-        warn "    sudo -u <that-user> -i bash ~/linuxgsm-panel/install.sh"
+        warn "    sudo -u ${_u} -i bash ${_h}/linuxgsm-panel/install.sh"
     else
         warn "To update the existing install, run this script as root:"
         warn "    sudo bash install.sh"
