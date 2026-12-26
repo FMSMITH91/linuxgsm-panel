@@ -150,7 +150,7 @@ _PROBE_EXC_TOKENS = (
 )
 # sudo refusing for want of a password, classic sudo's and sudo-rs's wording alike.
 _SUDO_PROMPT_RE = re.compile(
-    r"(?mi)^\s*sudo:\s*(?:a password is required|a terminal is required|no tty present"
+    r"(?mi)^[ \t]*sudo:[ \t]*(?:a password is required|a terminal is required|no tty present"
     r"|sorry, you must have a tty|interactive authentication is required)")
 
 

@@ -2,6 +2,7 @@
 
 1. Every pattern the panel runs over text a game account writes (LinuxGSM's output, its configs, its console) answers
    in time that grows with the text, not with its square: each is timed over the worst text at its real size limit.
+2. The same for a failed command's output, a log's carriage returns and the mod switch.
 
 HOW IT RUNS. On part12's app with its transport tripwire armed and every host call stubbed. A timed call is stopped by
 a timer when it passes its limit, so a pattern that does not end fails its check instead of holding the suite.
@@ -12,10 +13,11 @@ import time as _time350
 from unit.part01 import check, eq
 from unit.part12 import (P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9_delete_server, _p9_new_server,
                          _p9_patch, _p9_patch_sm, _p9_restore_all)
+from panel.core import terminal as _term350
 from panel.db.models import GameServer as _GS350, db as _db350
 from panel.ops.ssh_manager import _core as _core350
 from panel.routes import _shared as _sh350
-from panel.services import game_updates as _gu350
+from panel.services import cod_mods as _cod350, game_updates as _gu350, monitoring as _mon350
 
 _trips350 = len(_P9_TRIPPED)
 _CAP350 = _core350._MAX_OUTPUT_BYTES        # what a command's output is cut at: the most one read can hand over
@@ -84,6 +86,55 @@ def _check_update350():
 
 
 _check_update350()
+
+
+# ── 2. A failed command's output, a log and the mod switch ─────────────────────────────────────────
+def _outputs350():
+    """A failed local command's own output, and a console log's line of carriage returns."""
+    lines = "x" + "\n" * (_CAP350 - 2) + "x"
+    took, got = _timed350(lambda: _core350.privileged_outcome("helper", lines, "", 1), _LIMIT350)
+    eq("a failed command's 8 MB of blank lines is classed within the limit (privileged_outcome)", (took is not None, got),
+       (True, "failed"))
+    took, got = _timed350(lambda: _mon350._probe_reply_token(None, lines, 1), _LIMIT350)
+    # Its own handler takes the timer's stop too, so a call that was stopped shows in the time alone.
+    check("...and so is a host check's reply (monitoring._probe_reply_token)", took is not None and took < _LIMIT350 - 1,
+          "took %r, %r" % (took, got))
+    said = ["sudo: a password is required", "  sudo:  a password is required", "ok\n\n\tsudo: a password is required\n"]
+    eq("...(control) a sudo refusal is still named, with blanks before it and after other lines",
+       ([_core350.privileged_outcome("helper", "", s, 1) for s in said], [_mon350._probe_reply_token(None, s, 1) for s in said]),
+       (["refused"] * 3, ["sudo_password_required"] * 3))
+    cap = _CAP350 // 2
+    took, got = _timed350(lambda: _term350.render_line("a" * (cap // 2) + "\rb" * (cap // 4)), _LIMIT350)
+    check("a line of a million carriage returns in 4 MB of output renders within the limit", took is not None and got == "b" + "a" * (cap // 2 - 1),
+          "took %r, %r" % (took, (got or "")[:20]))
+    eq("...(control) a carriage return overwrites from the line's start and leaves the tail it does not cover",
+       [_term350.apply_carriage_returns(t) for t in ("abcdef\rxy", "abc\rxyz1\r\rQ", "abc\r", "\r\r", "\rab\rc\r")],
+       ["xycdef", "Qyz1", "abc", "", "cb"])
+
+
+def _cod_mods350():
+    """The fs_game switch over a start line of blanks as long as a config may be."""
+    took, got = _timed350(lambda: _cod350.with_fs_game('"a' + " \t" * (_core350.LGSM_CFG_READ_MAX // 2 - 2) + 'b"', "mods/x"), _LIMIT350)
+    check("mod switch (cod_mods.with_fs_game): a start line of 1 MB of blanks is edited within the limit",
+          took is not None and got.startswith('"+set fs_game mods/x a'), "took %r" % took)
+    eq("mod switch (control): the old fs_game is taken out, wherever it is, with its blanks",
+       [_cod350.with_fs_game(r, v) for r, v in (('"+set a 1 \t +set fs_game mods/old"', "mods/new"),
+                                                ('"+set fs_game mods/old  +set a 1"', ""), ('"+set a 1  +set fs_game x"', ""))],
+       ['"+set fs_game mods/new +set a 1"', '"+set a 1"', '"+set a 1"'])
+
+
+def _texts350():
+    sid = _p9_new_server(P9_HOST, "p350txt", "gmod", 27151, name="p350-txt")
+    _p9_arm(who="part350")
+    try:
+        _outputs350()
+        _cod_mods350()
+    finally:
+        _p9_restore_all()
+        _p9_delete_server(sid)
+
+
+_texts350()
 
 
 eq("part 350: nothing it drove reached a real transport (part12's tripwire, armed)", _P9_TRIPPED[_trips350:], [])
