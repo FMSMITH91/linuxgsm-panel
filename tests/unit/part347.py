@@ -9,6 +9,7 @@
 3. uninstall.sh on a machine that hosts websites: it says they stop working before it asks, and names what it leaves.
 4. The helper's 30-minute limit on the installer: it is asked to stop and gets to finish its own recovery.
 5. install.sh: a second run while one is working stops, a nested one does not, nothing left over blocks the next.
+6. and 7. The update check: commits signed as maintenance use up none of its questions to GitHub, and decide nothing.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -25,6 +26,7 @@ from types import SimpleNamespace as _NS347
 
 from unit.part01 import _root, check
 from unit.part05 import _helper as _helper347
+from panel.ops import system_ops as _so347
 
 _TMP347 = _tf347.mkdtemp(prefix="p347-")
 _atexit347.register(_shutil347.rmtree, _TMP347, True)
@@ -506,3 +508,69 @@ check("install.sh: a host with no flock is warned and installs as before",
 _f347 = _fresh347("f-killed", setup='mkdir -p "$HELPER_DIR/.fresh.old/tree"\n')
 check("install.sh: a staging folder an install that was killed left behind is removed by the next one",
       _f347[0] == 0 and _stages347(_f347[3]) == [], repr((_f347, _stages347(_f347[3]))))
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 6 and 7. The update check: commits that are no release of their own
+# ════════════════════════════════════════════════════════════════════════════════════════════
+def _card347(commits, maintenance=(), signed=None, states=None):
+    """The update status of a checkout `commits` (newest first) behind; (status, the commits GitHub was asked about)."""
+    asked = []
+
+    def _git(args, timeout=45):
+        if args[0] == "rev-list":
+            n = len(commits) if "--count" in args else int(args[args.index("-n") + 1])
+            return (str(n) if "--count" in args else "\n".join(commits[:n]), "", 0)
+        return ("app.py\n" if args[0] == "diff" else commits[0][:7] if args[0] == "rev-parse" else "", "", 0)
+
+    def _ci(sha):
+        asked.append(sha)
+        return (states or {}).get(sha, "passing")
+    fakes = {"_git": _git, "_is_git_checkout": lambda: True, "panel_version": lambda: "2026.12.1",
+             "_tracked_branch": lambda: "main", "_remote_ci_state": _ci, "version_for_commit": lambda c="HEAD": "2026.12.2",
+             "_release_gate_for": lambda branch: (lambda sha: signed is None or sha in signed),
+             "_saved_release_names": lambda: (set(), set(maintenance)), "_ci_note_walk": lambda *a: None}
+    saved = {n: getattr(_so347, n) for n in fakes}
+    try:
+        for n, v in fakes.items():
+            setattr(_so347, n, v)
+        return _so347._compute_update_status(), asked
+    finally:
+        for n, v in saved.items():
+            setattr(_so347, n, v)
+
+
+_C347 = ["%040x" % n for n in range(1, 61)]
+_c347 = _card347(_C347[:41], maintenance=_C347[:40])
+check("update check: a release under forty maintenance commits is found and offered, with one question to GitHub",
+      _c347[0].get("update_available") is True and _c347[0].get("target_sha") == _C347[40] and _c347[1] == [_C347[40]],
+      repr(_c347))
+_c347 = _card347(_C347, states=dict.fromkeys(_C347, "failing"))
+check("update check: ...while the questions to GitHub in one check stay few (control)",
+      _c347[0].get("update_available") is False and _c347[1] == _C347[:25], repr((_c347[0], len(_c347[1]))))
+_c347 = _card347(_C347[:2], maintenance=_C347[:2], states=dict.fromkeys(_C347, "pending"))
+check("update check: a checkout behind by maintenance commits alone is up to date, whatever their checks say, and "
+      "GitHub is not asked about them",
+      (_c347[0].get("update_available"), _c347[0].get("ci_state"), _c347[1]) == (False, "passing", []), repr(_c347))
+
+
+def _press_update347(status):
+    """What the Update button answers when the check it repeats finds `status`."""
+    saved = _so347.panel_update_status, _so347._is_git_checkout
+    try:
+        _so347.panel_update_status, _so347._is_git_checkout = (lambda force=False: status), (lambda: True)
+        return _so347.panel_self_update()
+    finally:
+        _so347.panel_update_status, _so347._is_git_checkout = saved
+
+
+_pressed347 = _press_update347(_c347[0])
+check("update check: ...and the Update button then says up to date, not that an update is being verified",
+      _pressed347 == (False, _so347.PANEL_UP_TO_DATE), repr(_pressed347))
+_c347 = _card347(_C347[:2], maintenance=_C347[:1], states={_C347[0]: "failing", _C347[1]: "pending"})
+check("update check: a release still being checked under a maintenance commit is reported by its own checks",
+      (_c347[0].get("update_available"), _c347[0].get("ci_state"), _c347[1]) == (False, "pending", [_C347[1]]),
+      repr(_c347))
+_c347 = _card347(_C347[:2], signed=())
+check("update check: ...and with no signed commit at all nothing is offered or asked (control)",
+      (_c347[0].get("update_available"), _c347[0].get("ci_state"), _c347[1]) == (False, "unsigned", []), repr(_c347))
