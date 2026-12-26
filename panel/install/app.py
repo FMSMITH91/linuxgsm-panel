@@ -2851,7 +2851,7 @@ def register_routes(app):
     # Lazy, like every other panel.routes import here: those modules do
     # `from app import ...` at their top, so they can only be imported once
     # this module's own body has finished.
-    from panel.routes._shared import (_backup_ticker_pass, _run_due_game_backups,
+    from panel.routes._shared import (_backup_ticker_pass, _daily_panel_backup, _run_due_game_backups,
         _run_due_restarts, _run_pending_backups)
 
     # ── Helpers ─────────────────────────────────────────────
@@ -2996,7 +2996,7 @@ def register_routes(app):
             # try, a daily panel backup that raised skipped both game sweeps for the pass, logged
             # at a level production drops. See _backup_ticker_pass.
             _backup_ticker_pass(app, (
-                ("daily panel backup", bk.daily_backup_tick, ()),
+                ("daily panel backup", _daily_panel_backup, (app, bk.daily_backup_tick)),
                 # per-server schedules (each records its own last-run)
                 ("scheduled game backups", _run_due_game_backups, (app,)),
                 # 'wait until empty' full-backup queue

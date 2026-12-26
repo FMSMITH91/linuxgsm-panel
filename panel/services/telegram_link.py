@@ -107,8 +107,16 @@ def handle_update(app, token, msg):
     return True
 
 
+# One read answers at most this many messages, the OLDEST first (Telegram's getUpdates limit).
+_PAGE = 100
+_PAGES_MAX = 20         # full pages read in one check; what was read is confirmed, so the next goes on from there
+
+
 def check_pending(app):
-    """Read the bot's waiting messages once and link any that carry a code. Only while its long poll is off.
+    """Read the bot's waiting messages and link any that carry a code. Only while its long poll is off.
+
+    A full page is confirmed and the next one read, so messages anyone else sent the bot first cannot
+    keep a code out of sight. A page that is not full is the last and is left unconfirmed.
 
     The command bot's poll confirms each message it reads, so when it runs it does the linking itself
     and a second reader would race it (Telegram answers a second poller 409).
@@ -118,11 +126,13 @@ def check_pending(app):
     token, _chat, state = tgbot._tg_settings()
     if state == "on" or not token:
         return 0
-    updates = notifications.telegram_get_updates(token, offset=None, timeout=0) or []
-    n = 0
-    for upd in updates:
-        if handle_update(app, token, upd.get("message") or {}):
-            n += 1
+    n, offset = 0, None
+    for _page in range(_PAGES_MAX + 1):
+        updates = notifications.telegram_get_updates(token, offset=offset, timeout=0) or []
+        n += sum(1 for upd in updates if handle_update(app, token, upd.get("message") or {}))
+        if len(updates) < _PAGE:
+            break
+        offset = updates[-1].get("update_id", 0) + 1
     return n
 
 

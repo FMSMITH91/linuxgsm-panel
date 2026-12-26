@@ -10,7 +10,7 @@ from panel.services.bots.commands import (BUSY_REPLY, CommandWorker, _bot_origin
     _hosts_text, _reply_header, _players_text, _say_text,
     _servers_text, _status_text, action_ack, update_outcome_text, working_ack,
     UPDATE_RUNNING_REPLY, audit_bot_action, bot_update_status, command_refusal,
-    panel_update_requested, queue_panel_update, sender_id, spend_update_check,
+    panel_update_requested, queue_panel_update, spend_update_check,
     update_rate_reply, while_typing, _r23a_update_busy_reply, poke_typing, start_typing, stop_typing)
 from panel.db.models import (LOCAL_HOST_LABEL)
 import logging
@@ -149,7 +149,8 @@ def _tg_route_update(app, token, authorized, bot_username, upd):
     if not text.startswith("/"):
         return
     if chat != authorized:
-        _log.info("telegram: ignoring a command from unauthorised chat %s", chat[:32])
+        # No id: it is a person's, and this line can end up in a debug report posted in public.
+        _log.info("telegram: ignoring a command from an unauthorised chat")
         return
     if _tg_addressed_elsewhere(text, bot_username):
         return          # '/update@OtherBot' in the group is that bot's command
@@ -163,8 +164,8 @@ def _tg_route_update(app, token, authorized, bot_username, upd):
     refusal = command_refusal("telegram", _parse_tg_command(text), _command_arg(text), sender,
                               _tg_command_users())
     if refusal:
-        _log.info("telegram: refused a command from user %s, who is not on the allowed list",
-                  sender_id(sender) or "?")
+        # The refusal tells the sender their own id; the journal does not keep it.
+        _log.info("telegram: refused a command from a user who is not on the allowed list")
         _tg_reply(token, authorized, refusal)
         return
     _tg_dispatch(app, token, authorized, text, sender)

@@ -1110,11 +1110,24 @@ def cache_purge(remote, site):
     return False, PURGE_FAILED
 
 
+_BUILD_RC_RE = re.compile(r"build_rc=(\d{1,3})")
+_NPM_CODE_RE = re.compile(r"npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{1,30})")
+
+
+def build_cause(out):
+    """Why a build failed, in values of a fixed shape: its exit status and npm's error code, when it gave them."""
+    lines = (out or "").splitlines()
+    rc = next((m.group(1) for m in map(_BUILD_RC_RE.fullmatch, reversed(lines)) if m), None)
+    code = next((m.group(1) for m in map(_NPM_CODE_RE.fullmatch, lines) if m), None)
+    return ("exit status %s" % rc if rc else "no exit status") + (", npm code %s" % code if code else "")
+
+
 def app_build(remote, site):
     """Run the app's install/build step in its container (the build-time egress allow list only).
 
-    (True, OK_WAITING) while the app has no files. A failed build's last lines go to the panel's log (the
-    build has none of the app's variables: its output is the package manager's), the page gets a sentence.
+    (True, OK_WAITING) while the app has no files. A failed build's output names the project and its private
+    registries, so it stays in the site account's own build.log: the panel's log gets the exit status and the
+    package manager's error code (OWASP Logging Cheat Sheet, "Data to exclude"), the page gets a sentence.
     """
     ids, _probe = _ids(remote, site)
     if ids is None:
@@ -1123,7 +1136,8 @@ def app_build(remote, site):
     if ok and _ws().MARK_APP_EMPTY in out.split():
         return True, OK_WAITING
     if not ok:
-        _core._log.warning("website %s: the app's build failed: %s", site.id, " | ".join(out.splitlines()[-20:])[-2000:])
+        _core._log.warning("website %s: the app's build failed (%s); its output is in build.log in the site account's "
+                           "conf folder on the host", site.id, build_cause(out))
     return (True, OK_BUILT) if ok else (False, BUILD_FAILED)
 
 
