@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ t('Groups & Permissions') }}{% endblock %}
 
-{% macro game_server_access(all_remotes, all_servers, selected_ids, idprefix, filtered=False) %}
+{% macro game_server_access(all_remotes, all_servers, selected_ids, idprefix, filtered=False, locked=False) %}
 {# No `for`: this heads a LIST of per-server checkboxes, not one control. It used to point at
    manage-groups-name — the Group Name text box in a different card entirely — which gave that
    input the accessible name "Individual game servers". #}
@@ -15,7 +15,7 @@
     {% for g in host_games %}
     <div class="form-check ms-2">
       <input type="checkbox" name="game_servers" value="{{ g.id }}" class="form-check-input"
-             id="{{ idprefix }}-gs-{{ g.id }}" {% if g.id in selected_ids %}checked{% endif %}>
+             id="{{ idprefix }}-gs-{{ g.id }}" {% if g.id in selected_ids %}checked{% endif %}{% if locked %} disabled{% endif %}>
       <label class="form-check-label small" for="{{ idprefix }}-gs-{{ g.id }}"><span data-no-i18n>{{ g.name }}</span>
         <span class="text-secondary">({{ g.game_type }})</span></label>
     </div>
@@ -86,6 +86,7 @@
          "Admin". #}
       <strong data-no-i18n>{{ group.name }}</strong>
       {% if group.is_default %}<span class="badge bg-secondary ms-2">Default</span>{% endif %}
+      {% if group.is_customer %}<span class="badge bg-secondary ms-2">Customer</span>{% endif %}
       {% if group.description %}<span class="text-secondary small ms-2" data-no-i18n>{{ group.description }}</span>{% endif %}
     </div>
     <div>
@@ -145,8 +146,11 @@
              so the group's reach is not understated to whoever is auditing it. #}
           {% set seen_hosts = group.servers|selectattr('id', 'in', my_remote_ids)|list %}
           {% set seen_servers = group.game_servers|selectattr('id', 'in', my_server_ids)|list %}
+          {# A customer group reaches websites instead: named and counted by the same rule. #}
+          {% set seen_sites = group.websites|selectattr('id', 'in', my_site_ids)|list %}
           {% set unseen = (group.servers|length - seen_hosts|length)
-                          + (group.game_servers|length - seen_servers|length) %}
+                          + (group.game_servers|length - seen_servers|length)
+                          + (group.websites|length - seen_sites|length) %}
           {% for s in seen_hosts %}
             {# The guard on the name, not the badge: there it kept the tooltip English. #}
             <span class="badge bg-secondary" title="Whole host">{{ host_label(s) }}</span>
@@ -154,10 +158,13 @@
           {% for g in seen_servers %}
             <span class="badge bg-dark border" title="Single game server"><span data-no-i18n>{{ g.name }}</span></span>
           {% endfor %}
+          {% for w in seen_sites %}
+            <span class="badge bg-dark border" title="Website"><i class="bi bi-globe2" aria-hidden="true"></i> <span data-no-i18n>{{ w.name }}</span></span>
+          {% endfor %}
           {% if unseen %}
             <span class="text-secondary small group-unseen">+{{ unseen }} <span>outside your access</span></span>
           {% endif %}
-          {% if not group.servers and not group.game_servers %}
+          {% if not group.servers and not group.game_servers and not group.websites %}
             <span class="text-secondary small">None</span>
           {% endif %}
         </div>
@@ -170,6 +177,9 @@
 
   <!-- Edit form (collapsible) -->
   {% if group_manageable %}
+  {# Below a superadmin a customer group takes the website permissions only, and no host or game server
+     (groups.py edit_group, _apply_group_reach): those boxes are disabled, or a tick would be dropped unsaid. #}
+  {% set customer_locked = group.is_customer and not current_user.is_superadmin %}
   <div class="collapse" id="edit-group-{{ group.id }}">
     <div class="card-body border-top border-panel">
       <form method="POST" action="{{ url_for('edit_group', group_id=group.id) }}"
@@ -205,11 +215,12 @@
                  whoever is auditing it; a disabled box is simply not submitted, which is exactly
                  what the preserve rule assumes. #}
               {% set perm_locked = perm_key not in grantable_perms %}
+              {% set perm_customer = customer_locked and perm_key not in customer_perms %}
               <div class="form-check">
                 <input type="checkbox" name="permissions" value="{{ perm_key }}"
                        class="form-check-input" id="perm-{{ group.id }}-{{ perm_key }}"
                        {% if perm_key in group.get_permissions() %}checked{% endif %}
-                       {% if perm_locked %}disabled title="Only a superadmin can change this one — you don't hold this permission yourself."{% endif %}>
+                       {% if perm_locked %}disabled title="Only a superadmin can change this one — you don't hold this permission yourself."{% elif perm_customer %}disabled title="Only a superadmin can give a customer more than website permissions."{% endif %}>
                 <label class="form-check-label" for="perm-{{ group.id }}-{{ perm_key }}">
                   <span class="small">{{ perm_desc }}</span>
                 </label>
@@ -219,13 +230,17 @@
           </div>
           <div class="col-md-4">
             <span class="form-label fw-bold d-inline-block" id="srv-access-{{ group.id }}">Server Access</span>
+            {% if customer_locked %}
+            <div class="form-text mt-0 mb-2">A customer reaches their own websites only. Only a superadmin can give this group a host or a game server.</div>
+            {% else %}
             <div class="form-text mt-0 mb-2">A checked host covers all of its game servers.</div>
+            {% endif %}
             <div class="scroll-160" role="group" aria-labelledby="srv-access-{{ group.id }}">
               {% for r in all_remotes %}
               <div class="form-check">
                 <input type="checkbox" name="servers" value="{{ r.id }}"
                        class="form-check-input" id="srv-{{ group.id }}-{{ r.id }}"
-                       {% if r in group.servers %}checked{% endif %}>
+                       {% if r in group.servers %}checked{% endif %}{% if customer_locked %} disabled{% endif %}>
                 <label class="form-check-label" for="srv-{{ group.id }}-{{ r.id }}">
                   <span class="small">{{ host_label(r) }}</span>
                 </label>
@@ -236,7 +251,7 @@
               <p class="text-secondary small">{% if any_remotes %}No hosts you can grant.{% else %}No hosts configured yet.{% endif %}</p>
               {% endfor %}
             </div>
-            {{ game_server_access(all_game_hosts, all_servers, group.game_servers|map(attribute='id')|list, 'g' ~ group.id, filtered=not current_user.is_superadmin) }}
+            {{ game_server_access(all_game_hosts, all_servers, group.game_servers|map(attribute='id')|list, 'g' ~ group.id, filtered=not current_user.is_superadmin, locked=customer_locked) }}
           </div>
         </div>
         <button type="submit" class="btn btn-primary mt-2">

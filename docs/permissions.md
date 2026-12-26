@@ -31,7 +31,7 @@ check.
 
 ### Customers (websites)
 
-A customer is an ordinary panel account in a **customer group**, made by the Websites page's *Add customer*. Below a superadmin, nobody can give a customer group anything but `view_websites`, `edit_website_files`, `manage_website` and `create_websites`, nor any host or game server, so a customer sees only their own sites. Customers must set up 2FA before using the panel (Settings, on by default, OWASP's recommended value). A delegated admin cannot join, edit or hand out a group that reaches a site they cannot reach themselves with the same permission, nor take over (edit or delete) an account that can.
+A customer is an ordinary panel account in a **customer group**, made by the Websites page's *Add customer*. Below a superadmin, nobody can give a customer group anything but `view_websites`, `edit_website_files`, `manage_website` and `create_websites`, nor any host or game server, so a customer sees only their own sites. The Groups page marks these groups, names their sites (a site you cannot reach is counted, not named) and greys what only a superadmin can give them. Customers must set up 2FA before using the panel (Settings, on by default, OWASP's recommended value). A delegated admin cannot join, edit or hand out a group that reaches a site they cannot reach themselves with the same permission, nor take over (edit or delete) an account that can.
 
 ### The panel owner
 
