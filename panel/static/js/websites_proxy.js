@@ -13,14 +13,16 @@
 // Cheat Sheet).
 (function () {
   'use strict';
-  var WS = window.WS;
-  var st = {proxies: [], host: null, presets: []};
+  var WS = window.WS, st = {proxies: [], host: null, presets: []};
   var HSTS_OWASP = 2 * 365 * 24 * 60 * 60;   // OWASP's two years, in seconds
 
   function cur() {
     for (var i = 0; i < st.proxies.length; i++) if (String(st.proxies[i].host_id) === String(st.host)) return st.proxies[i];
     return st.proxies[0] || {};
   }
+  // For an answer to a request about the host on screen: which host that was, and `done`, WS.done for it. Another
+  // host picked meanwhile: its card is left alone, and the answer is said beside the page with the host's name.
+  function asked() { var p = cur(); return Object.assign({proxy: p}, WS.asked(function () { return String(st.host); }, p.host_name || String(p.host_id))); }
   function setMode(mode) {
     ['public', 'restricted', 'tunnel'].forEach(function (m) {
       var r = WS.el('wp-mode-' + m);
@@ -150,10 +152,11 @@
       allow: (WS.el('wp-guard-allow').value || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean)};
     Object.keys(GUARD_FIELDS).forEach(function (k) { body[k] = String(WS.el(GUARD_FIELDS[k]).value || '').trim(); });
     WS.stepUp(function () {
+      var a = asked();
       WS.say('wp-guard-msg', WS.T('Saving…'));
       WS.post('/websites/proxy/settings', {host_id: st.host, guard: body}).then(function (d) {
-        appliedLine(d);
-        if (WS.done(d, 'wp-guard-msg') && WS.loadList) WS.loadList();
+        if (a.still()) appliedLine(d);
+        if (a.done(d, 'wp-guard-msg') && WS.loadList) WS.loadList();
       });
     });
   };
@@ -163,24 +166,27 @@
     ['wp-check', 'wp-apply'].forEach(function (id) { var b = WS.el(id); if (b) b.disabled = !p.installed; });
   }
   // The proxy's state as the host reports it (version, running, the tunnel connector's state in tunnel mode).
-  var ACTIVE = {active: 'running', inactive: 'stopped', failed: 'failed', activating: 'starting'};
   window.wsProxyStatus = function () {
+    var a = asked();
     WS.say('wp-status', WS.T('Checking…'));
-    WS.get('/websites/proxy/status?host_id=' + encodeURIComponent(st.host)).then(function (d) {
-      if (!d || !d.status_ok) { WS.done(d, 'wp-status'); return; }
-      var s = d.status || {}, parts = [WS.TF('Caddy {version}: {state}.', {version: s.version || '?', state: WS.T(WS.pick(ACTIVE, s.active, 'state unknown'))})];
-      // A tunnel whose token Cloudflare refuses stays active (cloudflared retries for minutes): its log says so.
-      var refused = d.exposure_mode === 'tunnel' && s.tunnel_link === 'refused';
-      if (refused) parts.push(WS.T("Tunnel connector: Cloudflare refused its token, so no visitor gets through. Paste the tunnel's token again."));
-      else if (d.exposure_mode === 'tunnel') parts.push(WS.TF('Tunnel connector: {state}.', {state: WS.T(WS.pick(ACTIVE, s.tunnel, 'state unknown'))}));
-      parts.push(WS.TF('{n} websites online.', {n: d.online_sites || 0}));
-      WS.say('wp-status', parts.join(' '), refused ? 'err' : 'ok');
-    });
+    WS.get('/websites/proxy/status?host_id=' + encodeURIComponent(st.host)).then(function (d) { if (a.still()) drawStatus(d); });
   };
+  function drawStatus(d) {
+    if (!d || !d.status_ok) { WS.done(d, 'wp-status'); return; }
+    var ACTIVE = {active: 'running', inactive: 'stopped', failed: 'failed', activating: 'starting'};
+    var s = d.status || {}, parts = [WS.TF('Caddy {version}: {state}.', {version: s.version || '?', state: WS.T(WS.pick(ACTIVE, s.active, 'state unknown'))})];
+    // A tunnel whose token Cloudflare refuses stays active (cloudflared retries for minutes): its log says so.
+    var refused = d.exposure_mode === 'tunnel' && s.tunnel_link === 'refused';
+    if (refused) parts.push(WS.T("Tunnel connector: Cloudflare refused its token, so no visitor gets through. Paste the tunnel's token again."));
+    else if (d.exposure_mode === 'tunnel') parts.push(WS.TF('Tunnel connector: {state}.', {state: WS.T(WS.pick(ACTIVE, s.tunnel, 'state unknown'))}));
+    parts.push(WS.TF('{n} websites online.', {n: d.online_sites || 0}));
+    WS.say('wp-status', parts.join(' '), refused ? 'err' : 'ok');
+  }
   // Apply the host's configuration again (after a failure the card shows, or a change made on the host).
   window.wsProxyApply = function () {
+    var a = asked();
     WS.say('wp-status', WS.T('Applying…'));
-    WS.post('/websites/proxy/apply', {host_id: st.host}).then(function (d) { if (WS.done(d, 'wp-status') && WS.loadList) WS.loadList(); });
+    WS.post('/websites/proxy/apply', {host_id: st.host}).then(function (d) { if (a.done(d, 'wp-status') && WS.loadList) WS.loadList(); });
   };
   function setVal(id, v) {
     var e = WS.el(id);
@@ -216,7 +222,12 @@
     var hash = String((window.location && window.location.hash) || '');
     if (hash === '#wp-opts-box' || hash === '#wp-mode-box') { var box = WS.el(hash.slice(1)); if (box) box.open = true; }
   };
-  window.wsProxyHost = function () { var s = WS.el('wp-host'); st.host = s ? s.value : null; renderHost(); };
+  window.wsProxyHost = function () {
+    var s = WS.el('wp-host');
+    st.host = s ? s.value : null;
+    ['wp-status', 'wp-msg', 'wp-guard-msg'].forEach(function (id) { WS.say(id, ''); });    // the last host's
+    renderHost();
+  };
   window.wsExposure = function (mode) { setMode(mode); };
   // Trusting the operator's networks lets anyone on them choose the visitor's address the sites see: a note, never a block.
   window.wsTrustCheck = function () { WS.show('wp-custom-trusted-note', switchOn('wp-custom-trusted') === true); };
@@ -260,19 +271,19 @@
     var problem = exposureProblem(body);
     if (problem) { WS.say('wp-msg', problem, 'err'); return; }
     WS.stepUp(function () {
+      var a = asked();
       WS.say('wp-msg', WS.T('Saving…'));
       WS.post('/websites/proxy/settings', {host_id: st.host, exposure: body}).then(function (d) {
         var tok = WS.el('wp-token');
-        if (tok) tok.value = '';
+        if (tok && a.still()) tok.value = '';
         // The fold's summary says the mode now in force: a save the host refused to apply (a tunnel token
         // Cloudflare refused) is still the saved mode, with its ports closed (the answer's `proxy`).
         if (d && d.proxy) {
-          var p = cur();
-          Object.keys(d.proxy).forEach(function (k) { p[k] = d.proxy[k]; });
-          modeSummary(p);
+          Object.keys(d.proxy).forEach(function (k) { a.proxy[k] = d.proxy[k]; });
+          modeSummary(cur());
         }
-        appliedLine(d);
-        if (WS.done(d, 'wp-msg') && WS.loadList) WS.loadList();
+        if (a.still()) appliedLine(d);
+        if (a.done(d, 'wp-msg') && WS.loadList) WS.loadList();
       });
     });
   };
