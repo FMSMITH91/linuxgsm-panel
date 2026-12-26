@@ -105,7 +105,7 @@ def penalties(lines):
     for line in lines:
         try:
             doc = json.loads(line.decode("utf-8", "replace"))
-        except ValueError:
+        except (ValueError, RecursionError):   # RecursionError: brackets nested thousands deep
             continue
         if isinstance(doc, dict) and doc.get("schema") == 1 and doc.get("event") in KINDS:
             out.append(doc)
