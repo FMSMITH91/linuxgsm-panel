@@ -13,6 +13,7 @@ a timer when it passes its limit, so a pattern that does not end fails its check
 """
 import signal as _sig350
 import time as _time350
+from types import SimpleNamespace as _NS350
 
 from unit.part01 import check, eq
 from unit.part12 import (P9_ADMIN, P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_delete_server, _p9_json, _p9_new_server,
@@ -457,6 +458,41 @@ def _person350(sid):
         _mon350._end_offline_window(sid)
 
 
+def _retry350(sid, answer, passes=12):
+    """A cut-off job's server and `passes` recovery passes a minute apart: (the seconds it was asked at, mark left)."""
+    clock, asked = [0], []
+
+    def ask(remote, gs):
+        asked.append(clock[0])
+        return answer(clock[0])
+    _stubs350(_Host350(up=False))
+    _p9_patch(_hr350, "safe_start", ask)
+    _p9_patch(_ss350, "_WINDOW_TRIES", 1)
+    _p9_patch(_ss350, "time", _NS350(time=_time350.time, monotonic=lambda: 1000.0 + clock[0], sleep=lambda s: None))
+    try:
+        with _p9.app_context():
+            _ss350.mark(_db350.session.get(_GS350, sid), _ss350.WIPE, "p350")
+        for n in range(passes):
+            clock[0] = n * 60
+            _ss350.recover_pass(_p9)
+        return asked, bool((_cfg350.config_value("stopped_by_job") or {}).get(str(sid)))
+    finally:
+        _p9_restore_all()
+        _ss350._next.clear()
+        _ss350.clear(sid)
+        _mon350._end_offline_window(sid)
+
+
+def _retries350(sid):
+    eq("recovery (stopped_servers.recover_pass): a first try that meets LinuxGSM's 5-minute monitor is made again a minute "
+       "later, not every 5 minutes into the monitor again",
+       _retry350(sid, lambda at: ("wait", "inflight") if at % 300 < 15 else ("running", "")), ([0, 60], False))
+    eq("recovery: ...also one that came outside safe_start's part of the minute",
+       _retry350(sid, lambda at: ("wait", "window") if at < 60 else ("started", "")), ([0, 60], False))
+    eq("recovery (control): a host that does not answer is asked every 5 minutes, and the mark stays",
+       _retry350(sid, lambda at: ("wait", "the host did not answer")), ([0, 300, 600], True))
+
+
 def _stopped350():
     mc = _p9_new_server(P9_HOST, "p350mc", "mc", 27152, name="p350-mc")
     rust = _p9_new_server(P9_HOST, "p350rust", "rust", 27153, name="p350-rust")
@@ -464,6 +500,7 @@ def _stopped350():
         _resets350(mc)
         _unstored350(mc)
         _gives_up350(mc)
+        _retries350(mc)
         _rust350(rust)
         _updates350(mc)
         _person350(mc)

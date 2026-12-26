@@ -43,7 +43,10 @@ MAX_AGE = 7 * 86400         # an older mark (a host gone for days, a config.json
 START_TRIES = 3
 EVERY = 60
 _FIRST = 60
-RETRY = 300                 # a server whose start did not go through is tried again this often
+RETRY = 300                 # a server whose start failed, or whose host did not answer, is tried again this often
+# safe_start's "not now" answers. Asked again at the next pass: after RETRY, the period of LinuxGSM's own monitor in
+# cron, a first try that met the monitor would meet it every time and the server would never be started.
+_NOT_NOW = (("wait", "inflight"), ("wait", "window"))
 _WINDOW_WAIT, _WINDOW_TRIES = 5, 8      # safe_start starts only in part of each minute: asked again within one pass
 
 RESTART_REFUSED = i18n.Sentence("A scheduled wipe or a game update of a game server is running. The panel does not "
@@ -220,6 +223,8 @@ def _settle(app, gs, entry, outcome, detail):
         clear(gs.id)
         if outcome == "started":
             _started(gs, entry)
+        return
+    if (outcome, detail) in _NOT_NOW:
         return
     _next[gs.id] = time.monotonic() + RETRY
     if outcome != "failed":
