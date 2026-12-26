@@ -161,6 +161,7 @@ def _s1_planted(st):
     # mode, and again as its text arrives.
     for command in ("chmod", "base64"):
         _fresh346(st)
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- 0o666: the mode a save must keep, in this test's temp dir
         _os346.chmod(st.root + "/sub/a.txt", 0o666)  # nosec B103 - the mode a save must keep
         _os346.chmod(st.out + "/a.txt", 0o600)
         _HOOK346["text"] = ('%s() { for f in ./.paneltmp-*; do command rm -f -- "$f"; ln -s "%s" "$f"; done; '

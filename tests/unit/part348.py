@@ -110,6 +110,7 @@ def _seams348():
     os.makedirs(_TREE348 + "/bin")
     with open(_TREE348 + "/bin/systemctl", "w", encoding="ascii") as fh:
         fh.write("#!/bin/sh\ncase \"$*\" in *is-active*) cat ../active;; esac\n")
+    # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- 0o700: owner-only, in this test's temp dir
     os.chmod(_TREE348 + "/bin/systemctl", 0o700)
     _p9_patch(_core348, "shell_as_game_user", _bash348)
     _p9_patch(_shared348, "game_account_write_refusal", lambda *a, **k: None)
@@ -278,6 +279,7 @@ def _s1_unread(host, su):
         eq("disk (POST /websites/<id>/start): one stopped for its disk use is not started unmeasured",
            (r.status_code, _calls348(site, "start")), (507, []))
     finally:
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- 0o700: owner-only, in this test's temp dir
         os.chmod(_html348(site, "locked"), 0o700)
 
 
@@ -450,6 +452,7 @@ def _s2_dumps(host, su):
         del loaded[:]
         _write348(_TREE348 + "/bin/tar", "#!/bin/bash\nfor a in \"$@\"; do [ \"$a\" = -C ] && { /usr/bin/tar \"$@\"; exit 2; }; done\n"
                   "exec /usr/bin/tar \"$@\"\n")
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- 0o700: owner-only, in this test's temp dir
         os.chmod(_TREE348 + "/bin/tar", 0o700)
         _write348(_html348(site, "index.php"), "newer")
         cut = _restore348(su, site, name)
@@ -802,7 +805,9 @@ def _s9_job(host, su):
     event.listen(_db348.engine, "before_cursor_execute", fail)
     got = {}
     try:
-        for what, times in (("once", 1), ("every write", 99)):
+        for what, times in (("once", 1), ("every write", 99), ("installed, its result not stored", 2)):
+            if times == 2:
+                _p9_patch(wa, "_install", lambda site, vals: (True, "", "", []))
             site = _site348(host, "p348-job%d" % times, state="creating", app_recipe="demo", install_steps_done="[]")
             sid, name = site.id, site.name
             wa._job(sid, state="running", step="account", error="", uid=su.id, gone=False)
@@ -821,7 +826,7 @@ def _s9_job(host, su):
         event.remove(_db348.engine, "before_cursor_execute", fail)
     eq("install job (websites_apps._worker, then POST /websites/<id>/delete): a database that refuses a write, once or every "
        "time, ends the job failed with its reason, and the site is gone or can be deleted", got,
-       {"once": ("failed", True, True, True), "every write": ("failed", True, True, True)})
+       dict.fromkeys(("once", "every write", "installed, its result not stored"), ("failed", True, True, True)))
 
 
 # ── 10. SFTP and the disk limit ─────────────────────────────────────────────────────────────────
@@ -869,9 +874,9 @@ def _s10_sftp(host, su):
     mb = 1024 * 1024
     first = [_s10_upload(su, site.name, n) for n in (mb, 300 * 1024)]
     _fill348(_html348(site, "b.bin"), 400)
-    if site.id in wf._USED:                 # its last measurement is 6 seconds old
-        wf._USED[site.id] = (wf._USED[site.id][0] - 6,) + wf._USED[site.id][1:]
-    wf.note_upload(site.id)
+    if site.id in wf._USED:                 # 6 seconds later: measured again because the uploads above were audited
+        at, until, used = wf._USED[site.id]
+        wf._USED[site.id] = (at - 6, until - 6, used)
     after = _s10_upload(su, site.name, 300 * 1024)
     eq("sftp (the service's upload, the panel's own answer, real du): an upload past the website's disk limit is refused in "
        "words, one inside it goes on, and the next one counts what was uploaded", (first, after),
