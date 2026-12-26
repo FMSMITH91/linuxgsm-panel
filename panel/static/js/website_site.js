@@ -51,6 +51,7 @@
     var open = WS.el('ws-open'), url = WS.safeUrl(s.open_url);
     if (open) { WS.show(open, !!url); if (url) open.href = url; }
     WS.show('ws-offline', !s.enabled && s.state !== 'creating' && s.state !== 'removing');
+    WS.el('ws-offline-note').textContent = WS.onlineNote(st.d.exposure);
     var b = WS.el('ws-main');
     if (!b) return;
     var m = mainFor(s);

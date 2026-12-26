@@ -27,6 +27,5 @@
   "{m} min {s} s": "{m} min {s} s",
   "{s} s": "{s} s",
   "Put it online asks for your password first: you signed in a while ago.": "Le mettre en ligne vous demandera d'abord votre mot de passe : vous vous êtes connecté il y a un moment.",
-  "Opens ports 80 and 443 and gets a certificate. Its domain must point at this host first. If it will need your password, it is asked now.": "Ouvre les ports 80 et 443 et obtient un certificat. Son domaine doit d'abord pointer vers cet hôte. S'il faut votre mot de passe, il est demandé maintenant.",
   "MyBB's System Health says inc/config.php is not writable: the panel keeps it read-only on purpose, so the database password in it cannot be rewritten. Leave it as it is (do not CHMOD it to 777).": "La santé du système de MyBB indique que inc/config.php n'est pas modifiable : le panneau le garde en lecture seule exprès, pour que le mot de passe de la base de données qu'il contient ne puisse pas être réécrit. Laissez-le tel quel (ne le passez pas en CHMOD 777)."
 }

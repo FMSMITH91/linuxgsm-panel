@@ -68,7 +68,7 @@
             </div>
             <div class="col-sm-6" id="ws-add-host" hidden>
               <label for="ws-add-host-id" class="form-label small mb-1">Host</label>
-              <select id="ws-add-host-id" class="form-select form-select-sm" data-no-i18n></select>
+              <select id="ws-add-host-id" class="form-select form-select-sm" data-no-i18n data-action="wsAddHost" data-on="change"></select>
             </div>
             {% if current_user.is_superadmin %}{# naming a customer is a superadmin's (routes/websites._customer_group) #}
             <div class="col-sm-6" id="ws-add-customer" hidden>
@@ -98,7 +98,7 @@
           <div class="form-check mt-2">
             <input class="form-check-input" type="checkbox" id="ws-add-online" aria-describedby="ws-add-online-help">
             <label class="form-check-label small" for="ws-add-online">Put it online when it is installed</label>
-            <div id="ws-add-online-help" class="form-text mt-0">Opens ports 80 and 443 and gets a certificate. Its domain must point at this host first. If it will need your password, it is asked now.</div>
+            <div id="ws-add-online-help" class="form-text mt-0"></div>
           </div>
           {% endif %}
         </form>

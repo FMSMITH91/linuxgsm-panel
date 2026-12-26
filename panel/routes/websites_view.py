@@ -212,7 +212,14 @@ def _hosts():
     if not current_user.is_superadmin:
         rows = rows.filter(RemoteServer.id.in_(sorted(_wa.admin_website_hosts(current_user)) or [0]))
     local = db.or_(RemoteServer.is_local.is_(True), RemoteServer.auth_method == "local")
-    return [{"id": r.id, "name": r.name} for r in rows.order_by(db.case((local, 0), else_=1), RemoteServer.id).all()]
+    modes = _exposures()
+    return [{"id": r.id, "name": r.name, "exposure": modes.get(r.id, "public")}
+            for r in rows.order_by(db.case((local, 0), else_=1), RemoteServer.id).all()]
+
+
+def _exposures():
+    """{host id: how visitors reach its sites (public, restricted or tunnel)}, for each host with a web proxy row."""
+    return {p.remote_id: p.exposure_mode for p in WebsiteProxy.query.all()}
 
 
 def _quota():
@@ -559,6 +566,7 @@ def site_answer(site, probe, install):
     tunnel = tunnel_mode(site.remote_id)
     out = {"success": True, "site": _site_block(site, admin, probe), "install": install, "logs": _failed_logs(site),
            "domains": [domain_json(site, d, tunnel) for d in site.domains], "tunnel": _tunnel_part(tunnel),
+           "exposure": _exposures().get(site.remote_id, "public"),
            "site_cert": site_cert_json(site),
            "dns": {"a": [v for t, v in records if t == "A"], "aaaa": [v for t, v in records if t == "AAAA"]},
            "can": {"manage": manage, "files": _holds(site, EDIT_WEBSITE_FILES), "admin": admin}}

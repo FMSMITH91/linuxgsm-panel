@@ -1011,7 +1011,11 @@
         <details class="uid-about mb-1">
           <summary class="small text-secondary"><span>Public SSH from the internet</span> (<span>port</span> <span data-ssh-public-ports>…</span>) <span class="ms-1">Currently: <strong id="ssh-mode">…</strong></span>
             <i class="bi bi-info-circle uid-about-i" aria-hidden="true"></i></summary>
+          {% if status and status.tailscale_ssh.enabled %}
           <p class="small text-secondary mb-1">Tailscale SSH keeps working regardless — rate-limit or disable public SSH once you're on the tailnet.</p>
+          {% else %}
+          <p class="small text-secondary mb-1">With the tailscale0 interface allowed, SSH to this host's tailnet address keeps working regardless — rate-limit or disable public SSH once you're on the tailnet.</p>
+          {% endif %}
         </details>
         <div class="d-flex gap-2 flex-wrap">
           <button class="btn btn-sm btn-outline-secondary" data-ssh-btn="allow" data-action="sshMode" data-args='["allow"]' title="Open the SSH port to the internet">Allow</button>

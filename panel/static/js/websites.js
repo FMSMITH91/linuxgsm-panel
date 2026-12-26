@@ -95,6 +95,8 @@
     options(WS.el('ws-add-node-version'), (d.runtimes || {}).node);
     options(WS.el('ws-add-host-id'), d.hosts, function (h) { return h.name; });
     WS.show('ws-add-host', (d.hosts || []).length > 1);
+    WS.addHosts = d.hosts || [];
+    window.wsAddHost();
     var cust = WS.el('ws-add-customer-id');
     if (cust) {
       options(cust, [{id: '', name: WS.T('No customer: administrators only')}].concat(d.customers || []), function (c) { return c.name; });
@@ -348,7 +350,7 @@
     var wrap = WS.node('div', 'w-100 d-flex flex-wrap gap-2 align-items-center');
     wrap.id = 'ws-result-online';
     wrap.appendChild(WS.button(WS.T('Put it online'), 'globe', 'wsFinishOnline', [], 'btn-success'));
-    wrap.appendChild(WS.node('span', 'small text-secondary', WS.T('This opens ports 80 and 443 to the internet and gets a certificate for its domains. Each domain must point at this host first.')));
+    wrap.appendChild(WS.node('span', 'small text-secondary', WS.onlineNote(d.exposure)));
     var msg = WS.node('div', 'w-100 small');
     msg.id = 'ws-result-msg';
     msg.setAttribute('role', 'status');
@@ -535,3 +537,11 @@
     });
   };
 })();
+
+// ── the add dialog's host: what putting a site online does differs by how visitors reach that host ──
+window.wsAddHost = function () {
+  var WS = window.WS, help = WS.el('ws-add-online-help'), sel = WS.el('ws-add-host-id');
+  if (!help || !sel) return;
+  var h = (WS.addHosts || []).filter(function (x) { return String(x.id) === sel.value; })[0] || {};
+  help.textContent = WS.onlineNote(h.exposure) + ' ' + WS.T('If it will need your password, it is asked now.');
+};
