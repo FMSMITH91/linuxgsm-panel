@@ -535,7 +535,11 @@ def _write_archive(tmp, dest, passphrase):
     """Stage the members in the temp dir `tmp` and write the archive to the claimed `dest`.
 
     Encrypted under `passphrase` when it is set. Raises on any failure; create_backup cleans up.
+    The packing is seconds of compression on a large history, so it runs on a worker thread
+    (run_off_hub) and the panel keeps answering. The copy comes first and stays here, so the key
+    ring's lock is never held while a thread is waited for.
     """
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
     # Under the key ring's lock: a rotation or the removal of a retired key between the database
     # copy and the key copy would pair panel.db with a ring missing a key its values need.
     with cred_key_lock():
@@ -544,6 +548,11 @@ def _write_archive(tmp, dest, passphrase):
                             (CRED_KEY_FILE, "cred_key")):
             if os.path.exists(src):
                 shutil.copy2(src, os.path.join(tmp, member))
+    run_off_hub(_pack_archive, tmp, dest, passphrase)
+
+
+def _pack_archive(tmp, dest, passphrase):
+    """The archive of the members staged in `tmp`, compressed (and encrypted) to `dest`."""
     # Built inside the temp dir when encrypting, so a plaintext archive never exists in
     # data/backups even briefly — a crash mid-encrypt must not leave an unencrypted skeleton
     # key sitting in the directory the user thinks is encrypted.
@@ -1142,9 +1151,15 @@ _SHAPE_OBJECTS = {"TRIGGER": i18n.Sentence("a trigger"), "VIEW": i18n.Sentence("
                   "VIRTUAL": i18n.Sentence("a virtual table")}
 
 
+def _integrity_rows(con):
+    """Every page of the database checked by SQLite itself, which takes a worker thread on a large one."""
+    return con.execute("PRAGMA integrity_check").fetchall()
+
+
 def _schema_refusal(con):
     """Why the schema of the database on `con` could change or hide a value, or None."""
-    ok = [r[0] for r in con.execute("PRAGMA integrity_check").fetchall()]
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
+    ok = [r[0] for r in run_off_hub(_integrity_rows, con)]
     if ok != ["ok"]:
         # An index is a SECOND copy of the values it covers, and SQLite answers a query from it
         # whenever it covers every column asked for — measured: with an index whose entries
@@ -1321,7 +1336,8 @@ def _restore_bad_rows(db_path, fernet):
     # cannot vouch for. Raises sqlite3.Error for a file SQLite cannot read.
     #
     # Read-only: nothing in the archive's database runs or changes while it is being checked.
-    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(db_path), uri=True)
+    # check_same_thread off: _schema_refusal hands the connection to a worker thread and waits for it.
+    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(db_path), uri=True, check_same_thread=False)
     try:
         found, shape_problem = _restore_shape(con)
         if shape_problem:
