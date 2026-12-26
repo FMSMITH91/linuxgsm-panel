@@ -6,6 +6,7 @@
 3. A server a wipe, a world reset or the nightly update stopped runs again whatever cut the job off (a dropped
    connection, a panel that restarted), its world is deleted at most once, and a reset that left it down is no success.
    The panel does not restart itself meanwhile, a person's Stop is kept, and three failed starts end in an alert.
+4. JSON nested deeper than the parser goes reads as unreadable instead of raising.
 
 HOW IT RUNS. On part12's app with its transport tripwire armed and every host call stubbed. A timed call is stopped by
 a timer when it passes its limit, so a pattern that does not end fails its check instead of holding the suite.
@@ -19,11 +20,12 @@ from unit.part12 import (P9_ADMIN, P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9_clien
 from panel.core import config as _cfg350, terminal as _term350
 from panel.db.models import GameServer as _GS350, db as _db350
 from panel.ops import system_ops as _so350
-from panel.ops.ssh_manager import _core as _core350
-from panel.routes import _shared as _sh350, server_detail as _sd350, server_files as _sf350, wipe_schedule as _wr350
-from panel.services import (cod_mods as _cod350, console_secrets as _cs350, game_updates as _gu350,
-                            game_updates_run as _gr350, host_reboot as _hr350, lgsm_players as _lgp350,
-                            monitoring as _mon350, notifications as _nt350, stopped_servers as _ss350,
+from panel.ops.ssh_manager import _core as _core350, cron as _cron350, game as _game350
+from panel.routes import (_shared as _sh350, mc_lists as _ml350, server_detail as _sd350, server_files as _sf350,
+                          wipe_schedule as _wr350)
+from panel.services import (cod_mods as _cod350, console_secrets as _cs350, fctr_mods as _fm350, game_updates as _gu350,
+                            game_updates_run as _gr350, host_reboot as _hr350, lgsm_players as _lgp350, mc_packs as _mcp350,
+                            modrinth as _mr350, monitoring as _mon350, notifications as _nt350, stopped_servers as _ss350,
                             wipe_schedule as _ws350, world_reset as _wwr350)
 
 _trips350 = len(_P9_TRIPPED)
@@ -472,6 +474,35 @@ def _stopped350():
 
 
 _stopped350()
+
+
+# ── 4. JSON a game account or an outside service sent, nested deeper than the parser goes ──────────
+def _nested350():
+    deep = "[" * 400000
+    asks = {"a world's pack list (mc_packs.world_list)": lambda: _mcp350.world_list(deep),
+            "a server jar's version.json (mc_packs._jar_id)": lambda: _mcp350._jar_id(deep),
+            "Factorio's mod-list.json (fctr_mods.mod_list)": lambda: _fm350.mod_list(deep),
+            "Paper's version_history.json (modrinth.paper_mc_version)": lambda: _mr350.paper_mc_version(deep),
+            "a whitelist (mc_lists.mcl_parse)": lambda: _ml350.mcl_parse(deep),
+            "a player count's reply (cron._gamedig_reply)": lambda: _cron350._gamedig_reply(None, "p350", "x"),
+            "a batch of them (cron._batch_reply)": lambda: _cron350._batch_reply(deep),
+            "a player list's (game._gamedig_players_from_output)": lambda: _game350._gamedig_players_from_output('{"p":' + deep)}
+    _p9_patch(_core350, "shell_as_game_user", lambda *a, **k: (deep, "", 0))
+    got = {}
+    for name, ask in asks.items():
+        try:
+            got[name] = ask()
+        except RecursionError:
+            got[name] = "RecursionError"
+    _p9_restore_all()
+    eq("JSON nested 400,000 deep reads as not readable, like any other text that is not the file's shape", got,
+       dict.fromkeys(asks))
+    eq("...(control) the same readers read a normal file",
+       (_mcp350.world_list("[]"), _mcp350._jar_id('{"id": "1.21.4"}'),
+        _mr350.paper_mc_version('{"currentVersion": "1.21.4-212-abc (MC: 1.21.4)"}')), ([], "1.21.4", "1.21.4"))
+
+
+_nested350()
 
 
 eq("part 350: nothing it drove reached a real transport (part12's tripwire, armed)", _P9_TRIPPED[_trips350:], [])
