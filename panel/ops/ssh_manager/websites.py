@@ -78,6 +78,8 @@ TUNNEL_REFUSED = ("Cloudflare refused the tunnel's token, so no visitor gets thr
                   "Cloudflare's dashboard, paste it again, then apply.")
 TUNNEL_FAILED = ("The tunnel connector did not start on the host. Check its token, and that the host can reach the "
                  "internet, then apply again.")
+TUNNEL_NOT_REMOVED = ("The old tunnel connector could not be stopped and removed on the host, so it may still be connected "
+                      "to Cloudflare. Check that the host answers, then apply again.")
 OK_GUARD = "The egress guard is on: websites cannot reach this host's other addresses."
 OK_QUOTA = "The website's disk quota is set."
 NO_QUOTA = "This host's file system has no user quotas, so the panel measures the website's disk use instead."
@@ -990,12 +992,31 @@ def _tunnel_token_ok(token):
     return bool(token) and len(token) <= 4096 and not any(c in token for c in "\r\n\x00 ")
 
 
+def _tunnel_remove(remote, acct, unit):
+    """Stop the tunnel connector and take its unit and token off the host: (ok, sentence).
+
+    Stopping alone left the unit in place, wanted by the account's user manager, which runs from boot: the
+    connector was back at the next reboot, holding its connection with the token still on the disk. The files go
+    first, so a connector that will not stop now is still not started again. A host that never had the account has
+    no connector.
+    """
+    out, _err, rc = _core.run_command(remote, "if id -u -- %s >/dev/null 2>&1; then echo account=yes; else "
+                                      "echo account=no; fi" % _ws()._q(acct), timeout=30, sudo=False)
+    if rc == 0 and "account=no" in (out or ""):
+        return True, OK_TUNNEL
+    files = '"$HOME"/%s/%s.container "$HOME"/tunnel/token' % (_ws().QUADLET_DIR, _ws().TUNNEL_UNIT)
+    ok, out = _as_site(remote, acct, _ws()._ENV + (
+        "rm -f -- %s || exit 1; systemctl --user stop %s 2>/dev/null; systemctl --user daemon-reload || exit 1; "
+        "case \"$(systemctl --user show -p ActiveState --value %s)\" in inactive|failed) echo tunnel=removed ;; "
+        "*) exit 1 ;; esac" % (files, unit, unit)))
+    return (True, OK_TUNNEL) if ok and "tunnel=removed" in out else (False, TUNNEL_NOT_REMOVED)
+
+
 def tunnel_apply(remote, proxy):
-    """Start, restart or stop the outbound tunnel connector for exposure mode 'tunnel'."""
+    """Start or restart the outbound tunnel connector for exposure mode 'tunnel', or remove it for any other."""
     acct, unit = _ws().TUNNEL_ACCOUNT, _ws().unit_service(_ws().TUNNEL_UNIT)
     if proxy is None or proxy.exposure_mode != "tunnel" or not proxy.tunnel_provider:
-        _as_site(remote, acct, _ws()._ENV + "systemctl --user stop %s 2>/dev/null; true" % unit)
-        return True, OK_TUNNEL
+        return _tunnel_remove(remote, acct, unit)
     token = _secret(proxy.tunnel_token_enc)
     if not _tunnel_token_ok(token):
         return False, "The tunnel token is missing or not one line. Paste it again."

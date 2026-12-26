@@ -1,6 +1,7 @@
 """Part 346 of the unit suite: file and crontab operations that act on exactly what they checked.
 
 4. A crontab line that is not UTF-8 text survives a rewrite, and the upgrade pass leaves such a crontab.
+5. Leaving tunnel mode removes the connector's unit and token, and says when it could not.
 
 HOW IT RUNS. part12's app and database, through the routes; the panel's own shell text runs in real bash
 with /home/ws<id> moved under a scratch folder. What the site's code would do is a shell function in
@@ -170,6 +171,44 @@ def _s4_crontab(st):
         _HOOK346["path"] = ""
 
 
+# ── 5. Leaving tunnel mode ──────────────────────────────────────────────────────────────────────
+def _s5_tunnel(st):
+    from panel.services import websites as ws
+    home = "%s/home/%s" % (_TREE346, ws.TUNNEL_ACCOUNT)
+    unit = "%s/%s/%s.container" % (home, ws.QUADLET_DIR, ws.TUNNEL_UNIT)
+    token = home + "/tunnel/token"
+    bindir = _TREE346 + "/sysbin"
+    _put346(bindir + "/systemctl", b'#!/bin/sh\necho "$*" >> "$HOME/calls"\n'
+            b'case "$*" in *"-p ActiveState"*) cat "$HOME/state";; esac\n', 0o755)
+    said = {"account": "account=yes"}
+    _p9_patch(_core346, "run_command", lambda *a, **k: (said["account"], "", 0))
+    from panel.routes import _shared
+    _p9_patch(_shared, "game_account_write_refusal", lambda *a, **k: None)
+    applied = []
+    _p9_patch(_w346, "reconcile_proxy", lambda remote: applied.append(1) or (True, "applied"))
+    row = _NS346(exposure_mode="public", tunnel_provider="", tunnel_token_enc="", last_error="")
+    _HOOK346.update(text="", path=bindir)
+    try:
+        got = {}
+        for state in ("inactive", "active"):
+            _put346(unit, b"unit")
+            _put346(token, b"tk")
+            _put346(home + "/state", state.encode() + b"\n")
+            got[state] = _wpr346._apply(st.remote, row) + (_os346.path.exists(unit), _os346.path.exists(token))
+        eq("tunnel: leaving tunnel mode takes the connector's unit and token off the host, so a reboot does not start it",
+           got["inactive"], (True, "applied", False, False))
+        eq("tunnel: a connector that would not stop is said, its files are gone all the same, and the new mode is applied",
+           (got["active"], len(applied)), ((False, _sw346.TUNNEL_NOT_REMOVED, False, False), 2))
+        check("tunnel: the account's user manager is told its unit is gone",
+              b"daemon-reload" in _read346(home + "/calls"), "")
+        said["account"] = "account=no"
+        _os346.remove(home + "/calls")
+        eq("tunnel: a host that never had a connector is left alone (control)",
+           (_sw346.tunnel_apply(st.remote, row), _os346.path.exists(home + "/calls")), ((True, _sw346.OK_TUNNEL), False))
+    finally:
+        _HOOK346["path"] = ""
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _seams346():
     _p9_patch(_core346, "shell_as_game_user", _run346)
@@ -205,7 +244,7 @@ with _p9.app_context():
         _p9_arm(who="part346")
         _seams346()
         _st346 = _state346()
-        for _step346 in (_s4_crontab,):
+        for _step346 in (_s4_crontab, _s5_tunnel):
             _why346 = _ran346(_step346, _st346)
             check("part346: %s ran to the end" % _step346.__name__, not _why346, _why346)
         eq("part346: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips346:], [])
