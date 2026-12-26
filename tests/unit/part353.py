@@ -428,6 +428,14 @@ def _doc353(*parts):
         return fh.read()
 
 
+def _s353_https_doc():
+    text = _doc353("docs", "https.md")
+    eq("https.md: the command that opens a Let's Encrypt certificate to the panel runs the root-owned installer, never "
+       "a bare install.sh (the panel account's checkout) as root",
+       (_re353.findall(r"sudo [^`]*bash install\.sh", text), "sudo PANEL_TLS_LE_NAMES=panel.example.com bash "
+        "/usr/local/lib/linuxgsm-panel/install.sh" in text), ([], True))
+
+
 def _s353_app_updates():
     apps = _doc353("docs", "websites.md")
     eq("docs: no line says the panel updates an installed web app (its Update renews the container, never the app's "
@@ -466,5 +474,5 @@ else:
 _s353_sources()
 _s353_review_lines()
 _run_app353()
-for _step353 in (_s353_app_updates, _s353_nightly, _s353_delete_host,):
+for _step353 in (_s353_https_doc, _s353_app_updates, _s353_nightly, _s353_delete_host,):
     _step353()
