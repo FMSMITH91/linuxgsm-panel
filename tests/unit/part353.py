@@ -361,6 +361,19 @@ def _s353_unsigned_before():
         _p293._blob293(rig, "main/%s.name" % tests)), (0, True, None))
 
 
+# ── 5. the docs and the dialog ──────────────────────────────────────────────────────────────────
+def _doc353(*parts):
+    with open(os.path.join(_root, *parts), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _s353_app_updates():
+    apps = _doc353("docs", "websites.md")
+    eq("docs: no line says the panel updates an installed web app (its Update renews the container, never the app's "
+       "files)", ("keeps SMF current" in apps, "never the app's files" in apps,
+                  "updates images and app cores" in _doc353("docs", "THREAT-MODEL.md")), (False, True, False))
+
+
 _s353_schedules()
 if _sh353.which("git") and _sh353.which("ssh-keygen"):
     os.makedirs(_p293._TMP293, exist_ok=True)      # part293 removed its scratch folder when it ended
@@ -372,3 +385,5 @@ else:
     skip("signing: the catalog shown first, new sources named, unsigned commits before", "git or ssh-keygen is not installed")
 _s353_sources()
 _s353_review_lines()
+for _step353 in (_s353_app_updates,):
+    _step353()

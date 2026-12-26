@@ -154,8 +154,9 @@ services to use only the signed catalog for every app. [websites-runtime.md](web
 has the details.
 
 **An existing site is not changed by any of this.** WordPress keeps itself up to date through WordPress's
-own update servers, which its site may reach. The other apps' existing sites are updated from the app's
-own admin page.
+own update servers, which its site may reach. The other apps' existing sites (phpBB, Drupal, MyBB, SMF) are
+updated by you, from the app's own admin page: the panel's Update renews the site's container image (the web
+server and PHP), never the app's files, and the panel does not say when an installed app is behind.
 
 ## How visitors reach your sites
 
@@ -689,7 +690,8 @@ apps are the exception: each may reach its own project's update servers, so its 
 
 Simple Machines Forum has no list: its admin centre checks that it connected straight to its own server and throws
 away any answer that came through a proxy, so its version and news boxes stay empty unless a superadmin gives the
-site full outbound. The site's own Update (the panel's) keeps SMF current either way.
+site full outbound. The panel's Update does not update SMF either (it renews the site's container, not the app's
+files): watch simplemachines.org for a new release and install it from SMF's own package manager.
 
 It goes through a small proxy that connects only to those servers on port 443, trying each of their checked
 addresses in turn, and answers name lookups for those servers only; every other name and host is refused. When it
@@ -772,7 +774,7 @@ The site's own error log is always readable on its Overview tab.
 
 The Overview shows what the site runs, as you know it: "WordPress 7.1.5 · PHP 8.4", "phpBB 3.3.19 · PHP 8.4",
 "PHP 8.3" or "Node.js 22", each product with its own version (an app is named by what the panel installed, with the
-version it installed or updated to; the container's image name and id are only the line's tooltip), and what it uses:
+version it installed: updating the app from its own pages does not change it here; the container's image name and id are only the line's tooltip), and what it uses:
 memory, disk and CPU,
 read from the host when the page is opened. A figure that cannot be read says so and why (the site is not
 running, the host did not answer, or Podman's own words), never an empty bar. On a host that does not let
