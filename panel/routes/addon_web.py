@@ -411,9 +411,14 @@ def _answer(start_response, stream, head, method, raw_rest, link, prefix, gate):
     status = _status(head)
     if kind and method != "HEAD" and head.status not in (204, 304):
         return _rewritten(start_response, (stream, head, gate), method, kind, prefix, headers)
-    length = head.get("Content-Length")
-    if length.isdecimal() and "chunked" not in head.get("Transfer-Encoding").lower():
-        headers.append(("Content-Length", length))
+    try:
+        length = _http.content_length(head)
+    except _http.UpstreamError:
+        stream.close()
+        gate.release()
+        raise _Refusal(502, _NO_ANSWER) from None
+    if length is not None and "chunked" not in head.get("Transfer-Encoding").lower():
+        headers.append(("Content-Length", str(length)))
     start_response(status, headers)
     return _Streamed(_http.body(stream, head, method), stream, gate)
 
