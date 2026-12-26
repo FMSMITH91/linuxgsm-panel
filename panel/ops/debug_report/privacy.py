@@ -19,7 +19,9 @@ The order inside scrub: the checkout, data dir, virtualenv and home paths are no
 traceback frame keeps its module and loses the account), then the syslog host field, then the known
 names (longest first, case-insensitive, never inside a longer word), then the generic patterns that
 need no names (*.ts.net, login URLs, URL userinfo, IP addresses by class, long ids, SteamIDs,
-'@github' logins, SQLAlchemy bound parameters), and last system_ops._redact. The map is never
+'@github' logins, SQLAlchemy bound parameters, a chat's or chat user's id, a website's account, the
+host of a URL outside _OPEN_HOSTS and any domain on a website or web proxy line), and last
+system_ops._redact. The map is never
 logged or printed: only the tokens and counts are. The footer counts every replacement, as the
 number of distinct values: what was pseudonymised (a token that stands for a value) apart from what
 was redacted (a fixed marker that stands for nothing).
@@ -34,6 +36,7 @@ from panel.ops import system_ops as _so
 from panel.ops.debug_report._base import finding
 
 _MIN_NAME = 3
+_MIN_LABEL = 5      # a domain's own word alone; a shorter one is too often an ordinary word
 # Names that are words of the report or of the platform. Pseudonymising them would mangle the
 # report ("Ubuntu 24.04" -> "[account-1] 24.04") and hide nothing: they identify no one.
 _STOP_WORDS = frozenset((
@@ -58,6 +61,7 @@ _STOP_WORDS = frozenset((
     "withheld", "failed", "secret", "account", "domain", "steamid", "ts-name", "tailscale-url",
     "panel-host", "site-domain", "site-title", "ntfy-topic", "ntfy-host", "tailnet-name", "tag",
     "group", "name", "login", "cut", "end", "parameters",
+    "site", "sites", "website", "websites", "chat", "site-account",
 ))
 ETC_PASSWD = "/etc/passwd"  # nosec B105 - a file path, not a password
 ETC_GROUP = "/etc/group"
@@ -83,7 +87,33 @@ _GENERIC = (
     (re.compile(r"(?<![\w.-])[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.ts\.net\b"), "[ts-name]", "ts-name"),
     (re.compile(r"(?<![\w.-])[\w.-]{1,64}@github\b"), "[login]", "login"),
     (re.compile(r"STEAM_[0-5]:[01]:\d{1,12}|\[U:1:\d{1,12}\]"), "[steamid]", "steamid"),
+    # A chat's or a chat user's id: Telegram's have 5 to 13 digits, too few for _LONG_ID_RE.
+    (re.compile(r"(?i)\b(chat(?:[_ ]id)?|telegram(?:[_ ]user)?|from user)([ =:#]{1,3})-?\d{5,}\b"), r"\1\2[id]", "id"),
+    # A website's account is 'ws' and its row's id: one of a site deleted since is in no table.
+    (re.compile(r"(?<![A-Za-z0-9])ws\d{1,9}(?![A-Za-z0-9])"), "[site-account]", "site-account"),
 )
+# Hosts a URL in the log may name: the services the panel, LinuxGSM and the hosts' package managers use.
+# They say which download failed, and name no one. The host of any other URL is somebody's.
+_OPEN_HOSTS = (
+    "github.com", "githubusercontent.com", "ghcr.io", "linuxgsm.com", "linuxgsm.sh", "telegram.org", "t.me",
+    "discord.com", "discord.gg", "discordapp.com", "ntfy.sh", "tailscale.com", "tailscale.io", "pypi.org",
+    "pythonhosted.org", "python.org", "nodejs.org", "npmjs.org", "npmjs.com", "ubuntu.com", "debian.org",
+    "launchpad.net", "launchpadcontent.net", "nodesource.com", "docker.io", "docker.com", "quay.io",
+    "letsencrypt.org", "zerossl.com", "cloudflare.com", "mariadb.org", "mysql.com", "php.net", "wordpress.org",
+    "phpbb.com", "composer.org", "packagist.org", "golang.org", "caddyserver.com", "steampowered.com",
+    "steamcontent.com", "steamcommunity.com", "steamstatic.com", "mojang.com", "minecraft.net", "papermc.io",
+    "modrinth.com", "maxmind.com", "mozilla.com", "mozilla.org", "googleapis.com", "windows.com", "apple.com",
+    "owasp.org",
+)
+_DOMAIN_RX = r"(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,63})(?!\.?[\w-])"
+_URL_HOST_RE = re.compile(r"(?<=://)" + _DOMAIN_RX)
+_BARE_DOMAIN_RE = re.compile(r"(?<![\w./@<>\]-])" + _DOMAIN_RX)
+# A line about a website or the web proxy, past its logger's own dotted name: any domain there is a site's.
+_SITE_LINE_RE = re.compile(r"(?i)^(.*?\b(?:website|web proxy|page cache|allow list|caddy)s?\b)([^\n]*)", re.M)
+# The last part of a file's name, not of a domain's.
+_FILE_ENDS = frozenset(("py", "sh", "js", "ts", "mjs", "cjs", "json", "html", "css", "php", "go", "conf", "ini", "yml",
+                        "yaml", "toml", "log", "txt", "md", "service", "timer", "socket", "container", "gz", "tar",
+                        "zip", "sql", "db", "lock", "pem", "key", "crt", "env", "ph", "caddyfile"))
 _IPV4_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d])")
 # Not preceded by a hex digit, ':' or '.', so a match starts at the first character an address can
 # start at, even when a word is glued to it ('src2a01:...'); up to 45 characters, so a full-form
@@ -245,9 +275,59 @@ def _read_db_names(st):
     _read_host_names(st)
     _read_server_names(st)
     for model, col, kind in ((User, User.username, "user"), (ServerTag, ServerTag.name, "tag"),
-                             (Group, Group.name, "group")):
+                             (Group, Group.name, "group"), (User, User.display_name, "user")):
         for ident, name in db.session.query(model.id, col):
             st.add(name, kind, ident)
+    _read_site_names(st)
+    if not st.cred_key_missing:         # the column is encrypted: see _read_host_names
+        for (chat,) in db.session.query(User.telegram_chat).filter(User.telegram_chat != ""):
+            st.add(str(chat or ""), "id")
+            st.add(str(chat or "").lstrip("-"), "id")
+
+
+def _read_site_names(st):
+    """Hosted websites: each one's name, account and domains, and the other hosts their settings name.
+
+    The DNS records the panel made are read too, the removed ones with them: a domain taken off a site is
+    still in older log lines.
+    """
+    from urllib.parse import urlsplit
+    from panel.db.models import Website, WebsiteDomain, WebsiteProxy, db
+    from panel.db.website_models import WebsiteDnsRecord
+    for sid, name, account in db.session.query(Website.id, Website.name, Website.account):
+        st.add(name, "site", sid)
+        st.add(account, "site-account", sid)
+    for did, domain in db.session.query(WebsiteDomain.id, WebsiteDomain.domain):
+        _add_domain(st, domain, did)
+    for row in db.session.query(WebsiteDnsRecord.domain, WebsiteDnsRecord.zone_name, WebsiteDnsRecord.name):
+        for value in row:
+            _add_domain(st, value)
+    for (url,) in db.session.query(WebsiteProxy.allow_url).filter(WebsiteProxy.allow_url != ""):
+        try:
+            _add_domain(st, urlsplit(str(url)).hostname)
+        except ValueError:
+            continue                    # not a URL: the generic rules still apply
+
+
+def _add_domain(st, domain, ident=None):
+    """Map a domain (`ident`: its WebsiteDomain row), each parent of it, and the label that is its owner's own word.
+
+    A log names 'example.org' for a site on shop.example.org, and a project or a folder is often called
+    by that word alone. The first token found stands for all of them.
+    """
+    domain = str(domain or "").strip().strip(".").lower()
+    labels = domain.split(".")
+    if len(labels) < 2:
+        return
+    kind = "other-domain" if ident is None else "domain"
+    st.add(domain, kind, ident)
+    for i in range(1, len(labels) - 1):
+        st.add(".".join(labels[i:]), kind, ident)
+    # 'co' of example.co.uk is the registry's, not the owner's.
+    own = labels[-3] if len(labels) > 2 and len(labels[-2]) <= 3 else labels[-2]
+    # ...and 'github' of site.github.io is a service's.
+    if len(own) >= _MIN_LABEL and not any(own in host.split(".") for host in _OPEN_HOSTS):
+        st.add(own, kind, ident)
 
 
 def _read_host_names(st):
@@ -769,10 +849,24 @@ def _account_at(st, found):
     return _sub
 
 
+def _site_domains(text, st):
+    """The host of every URL outside _OPEN_HOSTS, and every domain on a website's line, as [domain]."""
+    def _sub(m):
+        host = m.group(0).lower()
+        if host.rsplit(".", 1)[-1] in _FILE_ENDS or any(host == h or host.endswith("." + h) for h in _OPEN_HOSTS):
+            return m.group(0)
+        st.hit("domain-shape", host)
+        return "[domain]"
+    if "://" in text:
+        text = _URL_HOST_RE.sub(_sub, text)
+    return _SITE_LINE_RE.sub(lambda m: m.group(1) + _BARE_DOMAIN_RE.sub(_sub, m.group(2)), text)
+
+
 def _generic(text, st, found=None):
     for rx, repl, kind in _GENERIC:
         _count_generic(rx, repl, kind, text, st)
         text = rx.sub(repl, text)
+    text = _site_domains(text, st)
     sub = _ip_sub(st)
     for rx in (_IP_DOTTED_NAME_RE, _IP_DASHED_NAME_RE):
         text = rx.sub(_ip_in_name(st), text)
@@ -1032,13 +1126,15 @@ _FOOTER_KINDS = (("host", "host"), ("server", "game server"), ("user", "panel us
                  ("panel-host", "panel hostname"), ("tailnet-name", "Tailscale name"),
                  ("ts-name", "*.ts.net name"), ("login", "@github login"),
                  ("site-title", "site title"), ("site-domain", "site domain"),
+                 ("site", "website"), ("domain", "website domain"), ("other-domain", "website setting's domain"),
+                 ("site-account", "website account"),
                  ("ntfy-topic", "ntfy topic"), ("ntfy-host", "ntfy server"),
                  ("id", "long id"), ("steamid", "SteamID"), ("home", "home-directory path"))
 # Replaced by a fixed marker, not a token: nothing in the report stands for the value.
 _REDACTED_KINDS = (("redact:email", "email-shaped string"),
                    ("redact:token", "long token"), ("redact:secret", "key=value secret"),
                    ("secret", "configured secret"), ("url", "URL credential or login link"),
-                   ("sql-params", "SQL parameter list"),
+                   ("sql-params", "SQL parameter list"), ("domain-shape", "other domain"),
                    ("tailscale-domain", "Tailscale health-message domain"),
                    ("tailscale-issuer", "Tailscale health-message certificate issuer"))
 
@@ -1087,7 +1183,7 @@ def footer(ctx):
               "virtualenv as <venv>, the root-owned helper's directory as <panel-lib> and "
               "gamedig's as <gamedig>, home directories as /home/[user]. Counts are of distinct "
               "values. Tokens are the same in every section; [host-N], [server-N], [user-N], "
-              "[tag-N] and [group-N] carry the row's database id.")]
+              "[tag-N], [group-N], [site-N] and [domain-N] carry the row's database id.")]
     if st.pattern_error:
         lines.append("- **Pattern redaction FAILED** (%s): every section body was withheld."
                      % st.pattern_error)
@@ -1096,7 +1192,8 @@ def footer(ctx):
                      "pattern redaction covers them. Review host and server names before posting."
                      % (source, why))
     lines.append("- Not covered: names under %d characters, common words, and names deleted "
-                 "since (an IP address is still caught by the IP rule; a host NAME deleted since "
-                 "is not). This is a best-effort pass: review the report before posting it."
+                 "since (an IP address, a URL's host and a domain on a website's line are still caught "
+                 "by their rules; a host or website NAME deleted since is not). This is a best-effort pass: "
+                 "review the report before posting it."
                  % _MIN_NAME)
     return lines
