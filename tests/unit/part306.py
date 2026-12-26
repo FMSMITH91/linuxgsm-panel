@@ -572,10 +572,10 @@ def _f27_build_scan():
     cf = sub.containerfile
     stage = cf[cf.index(" AS build"):cf.index("\nFROM ${BASE_IMAGE}")]
     floor = _re306.search(r"--with golang\.org/x/net/html@v([0-9]+)\.([0-9]+)\.([0-9]+) ", stage)
-    eq("F27d (website-proxy-install-cache, the Containerfile its build reads): golang.org/x/net is raised to v0.62.0 "
-       "or later (Caddy 2.11.9 asks for v0.60.0, CVE-2026-78661 in the linked HTML parser) as a minimum through --with, "
+    eq("F27d (website-proxy-install-cache, the Containerfile its build reads): golang.org/x/net is raised to v0.64.0 "
+       "or later (Caddy 2.11.9 asks for v0.60.0: CVE-2026-78661, CVE-2026-97044 in the linked code) as a minimum through --with, "
        "never a --replace that would pin it and could take a later Caddy's newer x/net back down",
-       (rc, bool(floor) and tuple(int(n) for n in floor.groups()) >= (0, 62, 0), "--replace" in stage), (0, True, False))
+       (rc, bool(floor) and tuple(int(n) for n in floor.groups()) >= (0, 64, 0), "--replace" in stage), (0, True, False))
     zfloor = _re306.search(r"--with github\.com/klauspost/compress@v([0-9]+)\.([0-9]+)\.([0-9]+) ", stage)
     eq("F27d2 (website-proxy-install-cache, the Containerfile its build reads): github.com/klauspost/compress is raised "
        "to v1.20.2 or later (Caddy 2.11.9 asks for v1.20.1, CVE-2026-116591 in its zstd decoder) through --with",

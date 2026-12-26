@@ -9,7 +9,7 @@
       "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:5826e8e0239d65fc02d3bc1312598cbf329452152b4f334b1296cb4e1637fae3"
     },
     "iw4madmin": {
-      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7",
+      "base": "mcr.microsoft.com/dotnet/aspnet@sha256:a84a78a01d38f9fe54058562a507c0fc24f9193625a4d3df124755a985d14d72",
       "sha256": "5c00c45297e3ee80cbc3d042561253a4673319ff3c5e641ab89aae6a1977fe1e",
       "tag": "2026.2.4.1-prerelease"
     }
@@ -30,8 +30,8 @@
       "version": "2.11.9"
     },
     "caddy_cache": {
-      "base": "docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
-      "builder": "docker.io/library/caddy@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707",
+      "base": "docker.io/library/caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
+      "builder": "docker.io/library/caddy@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb",
       "caddy": "2.11.9",
       "module": "github.com/caddyserver/cache-handler",
       "version": "v0.17.0"
@@ -658,8 +658,8 @@
     "tunnel": {
       "cloudflare": {
         "certs": "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
-        "image": "docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254",
-        "version": "2026.12.0"
+        "image": "docker.io/cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+        "version": "2026.12.2"
       }
     },
     "wordpress": {

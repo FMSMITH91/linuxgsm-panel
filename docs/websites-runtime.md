@@ -178,7 +178,7 @@ a failure is shown on the security settings card, saying which part failed (the 
 install), with the reason and the build's last lines in the panel's log. A container
 build from the pinned Caddy builder image runs `xcaddy` with the module at the exact version the catalog
 names. Go checks every module against its checksum database. Where the pinned Caddy asks for a library version
-with a known flaw, the build raises it to the fixed version (today golang.org/x/net to v0.62.0, and github.com/klauspost/compress to v1.20.5); that only sets a
+with a known flaw, the build raises it to the fixed version (today golang.org/x/net to v0.64.0, and github.com/klauspost/compress to v1.20.5); that only sets a
 minimum, so a later Caddy that needs a newer one still gets it. The build runs with every capability dropped
 and on the host's own network, so Podman sets up no network of its own: it never turns on the host's IP
 forwarding or adds firewall chains. The binary is then taken out of the image, written beside the installed
@@ -275,7 +275,7 @@ issue, scoped to the package (and, where it can be, the file) it is in, with its
 after which the scan fails again (OWASP Vulnerable Dependency Management Cheat Sheet, cases 2 and 5). For the
 websites:
 
-- **npm's bundled tar, in the Node.js images (until 2026-12-24).** CVE-2026-140118, CVE-2026-140119,
+- **npm's bundled tar, in the Node.js images (until 2026-12-31).** CVE-2026-140118, CVE-2026-140119,
   CVE-2026-140229, CVE-2026-140230, CVE-2026-140231, CVE-2026-140234, CVE-2026-140235, CVE-2026-140236,
   CVE-2026-140238, CVE-2026-140239, CVE-2026-140240, CVE-2026-140241, CVE-2026-140244, CVE-2026-140245,
   CVE-2026-140246, CVE-2026-140247, CVE-2026-140248, CVE-2026-140249, CVE-2026-140250, CVE-2026-140251 and
@@ -285,11 +285,6 @@ websites:
   `npm ci` installs, which the app's lockfile pins by sha512 from npm's registry, so an attack needs a
   malicious package the app itself depends on. npm's releases are checked daily; the entries and the build's
   tar step go when npm bundles tar 8.
-- **Go 1.27.4 and golang.org/x/net 0.62.0, in the page cache's Caddy build and the tunnel connector (until
-  2026-12-24).** CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050 and
-  CVE-2026-97053, published 2026-12-16: denial of service through crafted headers or host names, and an
-  HTTPS-proxy information leak. The fixed builds (a Caddy builder image with Go 1.27.5, cloudflared 2026.12.1)
-  are not out a week yet; they reach panels through the catalog when they are.
 
 ### Newer releases from their publishers
 
