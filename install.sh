@@ -4571,6 +4571,14 @@ if [[ "${IS_UPDATE}" -eq 1 ]]; then
 
     # ── Health check FAILED → roll back to the snapshot ──
     warn "Health check FAILED (last HTTP status: ${HEALTH_CODE}). Rolling back to ${FROM_VER}…"
+    # From here to the restart the panel is part old, part new: a dropped SSH session or a stop of the
+    # job that runs this does not cut it off half-way.
+    trap '' HUP TERM
+    # Stopped before anything is removed. A new version that hangs, or answers 5xx, failed the health
+    # check while RUNNING, and so does one that restarts every few seconds: it kept its database open
+    # while the files were replaced under it, and what it still wrote (its -wal above all) then lay
+    # beside the restored database, which SQLite would read it into.
+    svc stop linuxgsm-panel.service || true
     # Restore code (remove tracked files that the new version may have added, then unpack).
     # We only wipe app files, never data/ or venv (venv is rebuilt below anyway).
     ${TREE_SUDO:-} find "${PANEL_DIR}" -mindepth 1 -maxdepth 1 \
@@ -4595,9 +4603,20 @@ if [[ "${IS_UPDATE}" -eq 1 ]]; then
      ${PANEL_DIR}/data is INCOMPLETE — the database and encryption keys are missing. Restore by hand from:
        ${BACKUP}/data.tgz"
         fi
+        # A -wal or -shm that did not come out of the snapshot belongs to another database than the one
+        # just restored (a service that could not be stopped writes one at once): never left beside it.
+        _rb_names="$(${TREE_SUDO:-} tar -tzf "${BACKUP}/data.tgz" 2>/dev/null)" || _rb_names=""
+        for _rb_side in panel.db-wal panel.db-shm; do
+            [[ $'\n'"${_rb_names}"$'\n' == *$'\n'"./${_rb_side}"$'\n'* ]] \
+                || ${TREE_SUDO:-} rm -f -- "${PANEL_DIR}/data/${_rb_side}" || true
+        done
     fi
     install_deps || true
-    [[ "${RUN_AS_ROOT}" -eq 1 ]] && _chown_panel_tree
+    # A warning, not the end: a chown that fails under `set -e` stopped the script here, with the panel
+    # down and neither message below printed.
+    if [[ "${RUN_AS_ROOT}" -eq 1 ]]; then
+        _chown_panel_tree || warn "Some of the panel's files could not be given back to '${PANEL_USER}' — continuing with the restart."
+    fi
     ensure_tree_modes
     restore_service_unit
     svc daemon-reload || true

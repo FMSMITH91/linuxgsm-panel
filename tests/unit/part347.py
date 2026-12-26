@@ -4,6 +4,8 @@
    clones into a folder only root can reach, hands the tree over as the panel's account, and runs the venv's pip
    as that account; a tree that is away for the instant it is looked at is not read as root's; an update never
    clones. Controls: a person's first install, an install over a kept data/, a failed one that can be retried.
+2. install.sh's rollback after a failed health check: the service stops before anything is removed, a -wal or -shm
+   that is not the snapshot's goes, a failing chown or a stop half-way does not leave the panel down.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -265,3 +267,68 @@ check("install.sh: pip's warning about a home its account cannot write is not re
 check("install.sh: the fresh path drops its staging folder only after the last root-owned piece came from it",
       0 < _INS347.index("\n    install_recovery_command\n    _fresh_stage_done")
       < _INS347.index("\n    # Own everything as the service user"), "")
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 2. install.sh: the rollback after a failed health check
+# ════════════════════════════════════════════════════════════════════════════════════════════
+_ROLLBACK347 = _cut347(_INS347, '\n    warn "Health check FAILED', "\nfi\n\n# ═══")
+
+
+def _rollback347(tag, wal=False, chown_rc=0, late=""):
+    """The rollback over a panel the new version broke; (rc, output, log, the panel folder).
+
+    `wal`: the snapshot holds a panel.db-wal of its own. `late`: shell run as the snapshot's data is unpacked,
+    the way a service that is still up writes at that moment.
+    """
+    d = _dir347(tag)
+    pd, backup, old = (os.path.join(d, n) for n in ("panel-dir", "backup", "old"))
+    _put347(os.path.join(old, "app.py"), "OLD\n")
+    _put347(os.path.join(old, "data", "panel.db"), "OLD DB\n")
+    if wal:
+        _put347(os.path.join(old, "data", "panel.db-wal"), "OLD WAL\n")
+    _put347(os.path.join(pd, "app.py"), "NEW\n")
+    _put347(os.path.join(pd, "data", "panel.db"), "NEW DB\n")
+    _put347(os.path.join(pd, "data", "panel.db-wal"), "NEW WAL\n")
+    os.makedirs(backup)
+    rc, out = _bash347(
+        "set -euo pipefail\nPANEL_DIR=%s\nBACKUP=%s\nPANEL_USER=%s\nRUN_AS_ROOT=1\nHEALTH_CODE=500\nFROM_VER=1\n"
+        "TO_VER=2\nTREE_SUDO=''\n" % (pd, backup, _ME347) + _SAY347
+        + "tar -C %s --exclude=./data -czf %s/code.tgz .\ntar -C %s/data -czf %s/data.tgz .\n" % (old, backup, old, backup)
+        + 'svc() { echo "SVC $1 $(cat "$PANEL_DIR/app.py" 2>/dev/null)" >> "$LOG"; }\n'
+        'tar() { command tar "$@" || return; case "$*" in *-xzf*data.tgz*) %s;; esac; }\n' % (late or ":")
+        + "install_deps() { :; }\nensure_tree_modes() { :; }\nrestore_service_unit() { :; }\n"
+        "_chown_panel_tree() { return %d; }\nhealth_check() { HEALTH_CODE=302; echo HEALTH >> \"$LOG\"; }\n" % chown_rc
+        + _ROLLBACK347 + "\n", d, {"LOG": os.path.join(d, "log")})
+    with open(os.path.join(d, "log"), encoding="utf-8") as fh:
+        return rc, out, fh.read().splitlines(), pd
+
+
+def _text347(*path):
+    try:
+        with open(os.path.join(*path), encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+_r347 = _rollback347("rb")
+check("install.sh rollback: the service is stopped before the first file of the new version is removed, and "
+      "started once the old one is back",
+      _r347[2] == ["SVC stop NEW", "SVC daemon-reload OLD", "SVC restart OLD", "HEALTH"], repr(_r347))
+check("install.sh rollback: ...and the old code and database are in place again (control)",
+      _text347(_r347[3], "app.py") == "OLD" and _text347(_r347[3], "data", "panel.db") == "OLD DB"
+      and "Rollback succeeded" in _r347[1], repr(_r347))
+_r347 = _rollback347("rb-late", late='echo LATE > "$PANEL_DIR/data/panel.db-wal"; echo x > "$PANEL_DIR/data/panel.db-shm"')
+check("install.sh rollback: a panel.db-wal or -shm that is not the snapshot's is not left beside the restored database",
+      _text347(_r347[3], "data", "panel.db-wal") is None and _text347(_r347[3], "data", "panel.db-shm") is None
+      and _text347(_r347[3], "data", "panel.db") == "OLD DB", repr((_r347, os.listdir(os.path.join(_r347[3], "data")))))
+_r347 = _rollback347("rb-wal", wal=True)
+check("install.sh rollback: ...while the snapshot's own -wal, which holds its last writes, stays (control)",
+      _text347(_r347[3], "data", "panel.db-wal") == "OLD WAL", repr(_r347))
+_r347 = _rollback347("rb-chown", chown_rc=1)
+check("install.sh rollback: a chown that fails is a warning, and the service is still started and checked",
+      _r347[2][-2:] == ["SVC restart OLD", "HEALTH"] and "WARN Some of the panel's files" in _r347[1], repr(_r347))
+_r347 = _rollback347("rb-term", late="kill -TERM $$; kill -HUP $$")
+check("install.sh rollback: a stop or a dropped session half-way does not leave the panel down",
+      _r347[2][-1:] == ["HEALTH"] and _text347(_r347[3], "app.py") == "OLD", repr(_r347))
