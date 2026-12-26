@@ -4,7 +4,7 @@ Moved out of register_routes() verbatim — see panel/routes/__init__.py for why
 """
 from flask import (flash, jsonify, redirect, render_template, request, url_for)
 from flask_login import (current_user, login_required)
-from panel.core import (clock, terminal)
+from panel.core import (clock, pattern_match, terminal)
 from panel.core.panel_state import (_cron_restart_pending, _install_jobs, _install_lock, r36j_route_job,
                                      r36j_route_jobs)
 from panel.db.models import (_NO_BIRTH, CUSTOM_ARG_DEFAULT_PATTERN, CUSTOM_ARG_PLACEHOLDER,
@@ -1648,6 +1648,10 @@ def _register_moderation(app):
             return jsonify({"success": False, "message": _log_and_generic("moderation failed")}), 500
 
 
+_PATTERN_TOO_SLOW = ("That value took too long to check against this command's pattern, so nothing was run. "
+                     "Ask a superadmin to simplify the pattern.")
+
+
 def _r18a_custom_line(cmd):
     """(the console line custom command `cmd` runs, None), or (None, why) when it is refused.
 
@@ -1665,12 +1669,19 @@ def _r18a_custom_line(cmd):
         # shell-injection half of the guard still held (the default charset has no
         # metacharacters); the AUTHORIZATION half — "this mod may change the map, but only to
         # these three" — did nothing at all. Driven through the real route to confirm it.
+        pattern = cmd.effective_pattern()
         try:
-            pattern = re.compile(cmd.effective_pattern())
+            re.compile(pattern)
         except re.error:
             # A bad STORED pattern must not become a bypass — fall back to the safe default.
-            pattern = re.compile(CUSTOM_ARG_DEFAULT_PATTERN)
-        if not pattern.fullmatch(value):
+            pattern = CUSTOM_ARG_DEFAULT_PATTERN
+        # The default runs in linear time. A pattern somebody wrote may not, and the match never yields, so
+        # it runs where it can be stopped (panel/core/pattern_match.py).
+        matched = (re.fullmatch(pattern, value) is not None if pattern == CUSTOM_ARG_DEFAULT_PATTERN
+                   else pattern_match.fullmatch(pattern, value))
+        if matched is None:
+            return None, i18n.tr(_PATTERN_TOO_SLOW)
+        if not matched:
             return None, (i18n.tr("Invalid value for {label}.", label=cmd.argument_label)
                           if cmd.argument_label else i18n.tr("Invalid value for argument."))
         final = final.replace(CUSTOM_ARG_PLACEHOLDER, value)
