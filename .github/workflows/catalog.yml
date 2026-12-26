@@ -4,8 +4,13 @@ name: Catalog
 # the `catalog` branch, not on main: a new app version (a Renovate digest, the website apps' releases,
 # a CDN's ranges) is a pull request into `catalog`, signed and published from there by
 # tools/sign-catalog.sh, so it reaches panels with no panel commit and no release. `catalog` is main
-# plus catalog changes; tools/sign-release.sh merges main into it after each release, so its
-# workflows and checks stay main's.
+# plus catalog changes; tools/sign-release.sh opens a pull request that brings main into it after each
+# release, so its workflows and checks stay main's.
+#
+# The branch's ruleset takes pull requests alone, with this job and the image scan passed on the branch
+# brought up to date with `catalog`, signed commits, no force push and no deletion, for everyone. The pull
+# request that brings main in must be merged with a merge commit: after a squash, git no longer knows that
+# main's files are main's, and this job fails until main is merged in properly.
 #
 # This job is what a catalog change must pass, beside the image scan (addon-images.yml runs on the
 # same pull requests and pushes): the change is panel/addon_images/catalog.json alone (anything else
@@ -52,7 +57,8 @@ jobs:
           set -euo pipefail
           git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
           # Three dots: what `catalog` changed since the main commit it last took (a merge of main
-          # brings main's own files, which are main's history and not counted).
+          # brings main's own files, which are main's history and not counted: any other file that is not
+          # byte for byte that main commit's is).
           changed="$(git diff --name-only refs/remotes/origin/main...HEAD)"
           printf 'changed since main:\n%s\n' "${changed:-(nothing)}"
           other="$(printf '%s\n' "${changed}" | grep -vx -e '' -e 'panel/addon_images/catalog.json' || true)"

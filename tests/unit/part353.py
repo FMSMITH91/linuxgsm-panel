@@ -17,10 +17,13 @@ HOW IT RUNS. The workflow files are read as text with part29's readers, and a wa
 bash. The signing scripts run over part293's throwaway repository, key and stand-in GitHub CLI. The setting goes
 through part12's app and part302's helper rig; nothing reaches a host (part12's tripwire is armed).
 """
+import json as _json353
 import os
 import re as _re353
+import shutil as _sh353
 
-from unit.part01 import _root, check, eq
+from unit import part293 as _p293
+from unit.part01 import _root, check, eq, skip
 from unit.part29 import _code29, _job29, _run29, _runbody29, _steps29, _wf29
 
 # The jobs whose failure says something about an outside source, not about the commit their check lands on.
@@ -72,4 +75,283 @@ def _s353_schedules():
           and code.count("WARN_ONLY:") == 1)
 
 
+# ── 2. the catalog is shown before it is signed ─────────────────────────────────────────────────
+_BLUEMAP353 = "ghcr.io/bluemap-minecraft/bluemap"
+_OTHER353 = "ghcr.io/someone-else/bluemap"
+# part293's stand-in, which also moves `catalog` to a commit nobody was shown while sign-release publishes.
+_MOVEGH353 = r'''#!/bin/bash
+case "$1 $2" in
+    "api --paginate") cat "${FAKEGH293_CHECKS}" ;;
+    "release view") [ ! -s "${MOVE353}" ] || git --git-dir "${BARE353}" update-ref refs/heads/catalog "$(cat "${MOVE353}")"
+                    exit 1 ;;
+    *) exit 0 ;;
+esac
+'''
+
+
+def _bluemap353(source, digit):
+    """Today's catalog with BlueMap's image at `source`, its digest 64 times `digit`."""
+    src = _json353.loads(_p293._read293(_p293._CATALOG293))
+    return _p293._src293(dict(src, addons=dict(src["addons"], bluemap={"image": source + "@sha256:" + digit * 64})))
+
+
+def _catalog353(rig, text):
+    """Commit `text` as the catalog on the `catalog` branch and go back to main; the commit id."""
+    _p293._git293("-C", rig["dev"], "fetch", "-q", "origin", "+refs/heads/catalog:refs/remotes/origin/catalog")
+    _p293._git293("-C", rig["dev"], "checkout", "-q", "--detach", "refs/remotes/origin/catalog")
+    sha = _p293._commit293(rig, {"panel/addon_images/catalog.json": text}, branch="catalog")
+    _p293._git293("-C", rig["dev"], "checkout", "-q", "main")
+    return sha
+
+
+def _main353(rig, files):
+    return _p293._commit293(rig, files)
+
+
+def _release353(rig, sha, *flags, typed=None, **extra):
+    argv = ["bash", os.path.join(_root, "tools", "sign-release.sh")] + (["--yes"] if typed is None else [])
+    return _p293._run293(argv + list(flags) + [sha], cwd=rig["dev"], env=_p293._env293(rig, **extra),
+                         input="" if typed is None else typed + "\n")
+
+
+def _published353(rig):
+    """(the published catalog's BlueMap image, the commit it came from)."""
+    pub = _json353.loads(_p293._blob293(rig, "catalog/latest.json") or "{}")
+    return (pub.get("addons", {}).get("bluemap", {}).get("image", ""),
+            (_p293._blob293(rig, "catalog/latest.source") or " ").split()[-1:])
+
+
+def _rig353():
+    """A rig whose main and catalog are signed once, catalog holding BlueMap's image at digest aaaa."""
+    rig = _p293._rig293()
+    base = _main353(rig, {"panel/a.py": "A = 1\n"})
+    _p293._git293("-C", rig["dev"], "push", "-q", "origin", base + ":refs/heads/catalog")
+    _p293._checks293(rig["sb"], _p293._GREEN293 + _p293._CATGREEN293)
+    _catalog353(rig, _bluemap353(_BLUEMAP353, "a"))
+    first = _release353(rig, base)
+    return rig, first.returncode == 0 and _published353(rig)[0].endswith("a" * 64)
+
+
+def _order353(out, *marks):
+    """Whether every mark is in `out`, in this order."""
+    at = [out.find(m) for m in marks]
+    return -1 not in at and at == sorted(at)
+
+
+def _s353_shown():
+    rig, ready = _rig353()
+    cat = _catalog353(rig, _bluemap353(_BLUEMAP353, "b"))
+    rel = _main353(rig, {"panel/a.py": "A = 2\n"})
+    line = "bluemap.image: %s@sha256:%s -> %s@sha256:%s" % (_BLUEMAP353, "a" * 64, _BLUEMAP353, "b" * 64)
+    no = _release353(rig, rel, typed="0" * 12)
+    eq("sign-release: the catalog's changes (each value, old and new) are printed before the typed confirmation, and a "
+       "wrong answer signs neither the release nor the catalog",
+       (ready, _order353(no.stdout, line, "Type the first 12 characters"), no.returncode != 0,
+        _published353(rig)[0][-64:], _p293._blob293(rig, "main/%s.sig" % rel)),
+       (True, True, True, "a" * 64, None))
+    yes = _release353(rig, rel)
+    eq("sign-release --yes: the catalog's changes are printed before anything is signed, then that commit is published "
+       "(control: a digest in the same repository needs no name)",
+       (yes.returncode, _order353(yes.stdout, line, "--yes given", "sign-catalog: published"), _published353(rig)),
+       (0, True, ("%s@sha256:%s" % (_BLUEMAP353, "b" * 64), [cat])))
+
+
+def _s353_moved():
+    rig, ready = _rig353()
+    shown = _catalog353(rig, _bluemap353(_BLUEMAP353, "c"))
+    unseen = _catalog353(rig, _bluemap353(_BLUEMAP353, "d"))
+    _p293._git293("--git-dir", rig["bare"], "update-ref", "refs/heads/catalog", shown)
+    _p293._write293(rig["gh"], _MOVEGH353)
+    move = os.path.join(rig["sb"], "move")
+    _p293._write293(move, unseen)
+    rel = _main353(rig, {"panel/a.py": "A = 3\n", "docs/CHANGELOG.md": _CHANGELOG353 % ("A fix.", "")})
+    r = _release353(rig, rel, MOVE353=move, BARE353=rig["bare"])
+    tip = _p293._git293("--git-dir", rig["bare"], "rev-parse", "refs/heads/catalog")
+    eq("sign-release: a commit that reaches `catalog` after its changes were shown is not signed; the one shown is",
+       (ready, r.returncode, tip == unseen, _published353(rig)),
+       (True, 0, True, ("%s@sha256:%s" % (_BLUEMAP353, "c" * 64), [shown])))
+
+
+def _s353_new_source():
+    rig, ready = _rig353()
+    cat = _catalog353(rig, _bluemap353(_OTHER353, "e"))
+    rel = _main353(rig, {"panel/a.py": "A = 4\n"})
+    no = _release353(rig, rel)
+    eq("sign-release --yes: a catalog whose image comes from another repository than the published one is not signed "
+       "(the release is), and the output names the field, both repositories and the option that accepts it",
+       (ready, no.returncode, _published353(rig)[0][-64:], _p293._blob293(rig, "main/%s.sig" % rel) is not None,
+        "NEW SOURCE: addons.bluemap.image is now taken from %s (published: %s)" % (_OTHER353, _BLUEMAP353) in no.stdout,
+        "--allow-source " + _OTHER353 in no.stdout, "will NOT be signed" in no.stdout),
+       (True, 0, "a" * 64, True, True, True, True))
+    direct = _p293._sign293(rig, cat, SIGN_CATALOG_BRANCH="catalog")
+    wrong = _p293._sign293(rig, cat, "--allow-source", _BLUEMAP353, SIGN_CATALOG_BRANCH="catalog")
+    typed = _p293._sign293(rig, cat, typed=cat[:12], SIGN_CATALOG_BRANCH="catalog")
+    eq("sign-catalog: ...nor by itself, with --yes, with another source named or with the commit id typed",
+       ([r.returncode != 0 for r in (direct, wrong, typed)], _published353(rig)[0][-64:]), ([True] * 3, "a" * 64))
+    review = _p293._sign293(rig, cat, "--review", "--allow-source", _OTHER353, SIGN_CATALOG_BRANCH="catalog")
+    kept = _published353(rig)[0][-64:]
+    ok = _release353(rig, rel, "--allow-source", _OTHER353)
+    eq("sign-release --allow-source <repository>: the same catalog is published once its new repository is named "
+       "(control); --review alone signs nothing",
+       (review.returncode, kept, ok.returncode, _published353(rig)),
+       (0, "a" * 64, 0, ("%s@sha256:%s" % (_OTHER353, "e" * 64), [cat])))
+
+
+# GitHub's half of the sync: refs, merges and pull requests, on the rig's own bare repository.
+_SYNCGH353 = r'''#!/bin/bash
+printf '%s\n' "$*" >> "${FAKEGH293_LOG}"
+val() { local k="$1"; shift; for a in "$@"; do case "$a" in "$k="*) printf '%s' "${a#*=}" ;; esac; done; }
+export GIT_DIR="${BARE353}"
+case "$*" in
+    "api --paginate"*) cat "${FAKEGH293_CHECKS}" ;;
+    "release view"*) exit 1 ;;
+    *"/git/refs "*) git show-ref -q --verify "$(val ref "$@")" && exit 1
+                    git update-ref "$(val ref "$@")" "$(val sha "$@")" ;;
+    *"/merges "*) b="refs/heads/$(val base "$@")"; h="$(val head "$@")"
+                  tree="$(git merge-tree --write-tree "$b" "$h" 2>/dev/null)" || exit 1
+                  git merge-base --is-ancestor "$h" "$b" \
+                      || git update-ref "$b" "$(git commit-tree -p "$b" -p "$h" -m merge "${tree%%$'\n'*}")" ;;
+    *"/pulls?"*) cat "${BARE353}/pull" 2>/dev/null; exit 0 ;;
+    *"/pulls "*) echo 7 | tee "${BARE353}/pull" ;;
+esac
+'''
+
+
+def _catalog_job353(rig, sha):
+    """The Catalog job's "alone" step on commit `sha`: (passed, its error line)."""
+    _p293._git293("-C", rig["dev"], "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    _p293._git293("-C", rig["dev"], "checkout", "-q", "--detach", sha)
+    r = _p293._run293(["bash", "-c", _p293._catalog_step293()], cwd=rig["dev"], env=_p293._ENV293)
+    _p293._git293("-C", rig["dev"], "checkout", "-q", "-f", "main")
+    return r.returncode == 0, [ln for ln in r.stdout.split("::error::")[1:]]
+
+
+def _s353_sync():
+    rig, ready = _rig353()
+    _p293._write293(rig["gh"], _SYNCGH353)
+
+    def ref(name):
+        return _p293._git293("--git-dir", rig["bare"], "rev-parse", "refs/heads/" + name)
+
+    def holds(sha, branch="catalog-sync"):
+        return _p293._run293(["git", "--git-dir", rig["bare"], "merge-base", "--is-ancestor", sha, "refs/heads/" + branch],
+                             cwd=rig["dev"], env=_p293._ENV293).returncode == 0
+    tip = ref("catalog")
+    one = _main353(rig, {"panel/a.py": "A = 6\n"})
+    r1 = _release353(rig, one, BARE353=rig["bare"])
+    eq("sign-release (sync): main reaches `catalog` as a pull request from catalog-sync, `catalog`'s tip plus the release "
+       "merged by GitHub; `catalog` itself is not moved, and the output says how to merge it",
+       (ready, r1.returncode, ref("catalog") == tip, holds(tip), holds(one),
+        "gh pr merge 7 --merge (never --squash)" in r1.stdout), (True, 0, True, True, True, True))
+    cat = _catalog353(rig, _bluemap353(_BLUEMAP353, "f"))
+    two = _main353(rig, {"panel/a.py": "A = 7\n"})
+    r2 = _release353(rig, two, BARE353=rig["bare"])
+    log = _p293._read293(os.path.join(rig["sb"], "gh.log"))
+    eq("sign-release (sync): the next release brings the same open pull request up to date, with the newer main and what "
+       "`catalog` gained since, and opens no second one",
+       (r2.returncode, holds(cat), holds(two), len(_re353.findall("(?m)/pulls -f", log)), "#7" in r2.stdout),
+       (0, True, True, 1, True))
+    sync = ref("catalog-sync")
+    _p293._git293("-C", rig["dev"], "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    _p293._git293("-C", rig["dev"], "checkout", "-q", "--detach", sync)
+    extra = _p293._commit293(rig, {"panel/a.py": "A = 8\n"}, branch="catalog-extra")
+    _p293._git293("-C", rig["dev"], "checkout", "-q", "main")
+    squash = _p293._git293("--git-dir", rig["bare"], "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                           "commit-tree", "-p", cat, "-m", "squashed", sync + "^{tree}")
+    _p293._git293("--git-dir", rig["bare"], "update-ref", "refs/heads/catalog-squash", squash)
+    got = [_catalog_job353(rig, s) for s in (sync, extra, squash)]
+    eq("catalog.yml: the Catalog job passes the sync pull request (every file but the catalog is main's) and fails one "
+       "that also changes a file main brought, or that was squashed so main's files are no longer main's",
+       ([g[0] for g in got], ["panel/a.py" in "".join(g[1]) for g in got]), ([True, False, False], [False, True, True]))
+    _p293._git293("--git-dir", rig["bare"], "update-ref", "refs/heads/catalog", ref("catalog-sync"))
+    os.remove(os.path.join(rig["bare"], "pull"))
+    r3 = _release353(rig, two, BARE353=rig["bare"])
+    check("sign-release (sync): with main already in `catalog` no pull request is opened (control)",
+          r3.returncode == 0 and "pull request" not in r3.stdout + r3.stderr, r3.stdout[-300:] + r3.stderr[-300:])
+
+
+def _s353_sync_conflict():
+    rig, ready = _rig353()
+    _p293._write293(rig["gh"], _SYNCGH353)
+    tip = _p293._git293("--git-dir", rig["bare"], "rev-parse", "refs/heads/catalog")
+    rel = _main353(rig, {"panel/addon_images/catalog.json": _bluemap353(_BLUEMAP353, "9")})
+    r = _release353(rig, rel, BARE353=rig["bare"])
+    eq("sign-release (sync): when main and `catalog` changed the same pin the release is signed all the same, `catalog` "
+       "is not moved, and the output says to merge the two by hand on catalog-sync",
+       (ready, r.returncode, _p293._blob293(rig, "main/%s.sig" % rel) is not None,
+        _p293._git293("--git-dir", rig["bare"], "rev-parse", "refs/heads/catalog") == tip,
+        "merge both into the branch catalog-sync by hand" in r.stderr, "gh pr merge" in r.stdout),
+       (True, 0, True, True, True, False))
+
+
+def _moved353(edit):
+    """The sources sign-catalog asks about when today's catalog, edited by `edit`, follows today's."""
+    src = _json353.loads(_p293._read293(_p293._CATALOG293))
+    new = _json353.loads(_json353.dumps(src))
+    edit(new)
+    return [(s, f) for s, f, _was in _p293._AC293.new_sources(src, new)]
+
+
+def _s353_sources():
+    def php(doc):
+        doc["sites"]["php"]["9.0"] = {"image": "docker.io/library/php@sha256:" + "1" * 64, "eol": "2031-12-31"}
+
+    def digest(doc):
+        doc["sites"]["static"]["image"] = "docker.io/nginx/nginx-unprivileged@sha256:" + "1" * 64
+        doc["sites"]["recipes"]["drupal"].update(version="11.9.9", url="https://ftp.drupal.org/files/projects/drupal-11.9.9.tar.gz")
+
+    def tunnel(doc):
+        doc["sites"]["tunnel"]["cloudflare"]["image"] = "docker.io/library/php@sha256:" + "1" * 64
+
+    def caddy(doc):
+        asset = doc["sites"]["caddy"]["assets"]["amd64"]
+        asset["url"] = asset["url"].replace("github.com/caddyserver/", "github.com/someone-else/")
+
+    def drupal(doc):
+        doc["sites"]["recipes"]["drupal"]["url"] = "https://downloads.example.invalid/drupal-11.9.9.tar.gz"
+
+    def follow(doc):
+        doc["upstream"]["releases"]["cloudflared"] = "someone-else/cloudflared"
+
+    def module(doc):
+        doc["sites"]["caddy_cache"]["module"] = "github.com/someone-else/cache-handler"
+
+    eq("sign-catalog (sources): another registry or repository of an image (one the catalog uses elsewhere included), "
+       "another site or GitHub repository of a download, a release followed in another repository and another cache "
+       "module are each asked about",
+       [_moved353(e) for e in (tunnel, caddy, drupal, follow, module)],
+       [[("docker.io/library/php", "sites.tunnel.cloudflare.image")],
+        [("github.com/someone-else/caddy", "sites.caddy.assets.amd64.url")],
+        [("downloads.example.invalid", "sites.recipes.drupal.url")],
+        [("someone-else/cloudflared", "upstream.releases.cloudflared")],
+        [("github.com/someone-else/cache-handler", "sites.caddy_cache.module")]])
+    eq("sign-catalog (sources): a new digest, a new release from the same site and a new PHP version from the "
+       "repository the others use are not (control)", [_moved353(digest), _moved353(php)], [[], []])
+
+
+def _s353_review_lines():
+    ac = _p293._AC293
+    old = {"sites": {"presets": {"x": ["1.0.0.0/24", "2.0.0.0/24"]}, "cert": "a" * 300, "steps": [{"type": "a"}]}}
+    new = {"sites": {"presets": {"x": ["2.0.0.0/24", "3.0.0.0/24"]}, "cert": "b" * 300, "steps": [{"type": "\x1b[2K"}]}}
+    got = ac.changes(old, new)
+    eq("sign-catalog (review): every value that differs is a line of printable ASCII: what a list lost and gained, a "
+       "long value's length and SHA-256, and an escape sequence written out, never sent to the terminal",
+       (len(got), "removed 1.0.0.0/24; added 3.0.0.0/24" in got[1], "(300 characters, sha256 " in got[0],
+        got[2], ac.changes(old, old)),
+       (3, True, True, '  sites.steps.0.type: a -> "\\u001b[2K"', []))
+
+
+# ── 3. a release that follows an unsigned commit ────────────────────────────────────────────────
+_CHANGELOG353 = "# Changelog\n\n## [Unreleased]\n\n### 2026-03-04\n\n- **%s** It works again.\n%s"
+
+
 _s353_schedules()
+if _sh353.which("git") and _sh353.which("ssh-keygen"):
+    os.makedirs(_p293._TMP293, exist_ok=True)      # part293 removed its scratch folder when it ended
+    for _step353 in (_s353_shown, _s353_moved, _s353_new_source, _s353_sync, _s353_sync_conflict):
+        _step353()
+    _sh353.rmtree(_p293._TMP293, ignore_errors=True)
+else:
+    skip("signing: the catalog shown first, new sources named, unsigned commits before", "git or ssh-keygen is not installed")
+_s353_sources()
+_s353_review_lines()

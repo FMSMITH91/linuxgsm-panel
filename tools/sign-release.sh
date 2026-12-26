@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sign a release: tools/sign-release.sh [--yes] <full commit id> [branch]   (branch defaults to main)
+# Sign a release: tools/sign-release.sh [--yes] [--allow-source <name>]... <full commit id> [branch]
+# (branch defaults to main; --allow-source goes to tools/sign-catalog.sh, see step 5b)
 #
 # A panel installs an update only when the commit carries a signature made with the release SSH
 # key (install.sh, "Release signatures"). GitHub signs every squash merge with its own key, which
@@ -14,7 +15,8 @@
 #      to the workflows, release-signers, install.sh or tools/panel-helper. Then it asks you to
 #      type the first 12 characters of the commit id. --yes skips the typing only when stdin is
 #      not a terminal (a script), and still prints all of it. The signature says only that you
-#      ran this: read what it shows before you type;
+#      ran this: read what it shows before you type. For main it also shows, before that question, what
+#      step 5b would sign: every value the add-on catalog changes (tools/sign-catalog.sh --review);
 #   2b. builds the message every host builds for itself, and signs it with ssh-keygen -Y sign
 #      (namespace linuxgsm-panel-release) using SIGN_RELEASE_KEY (default ~/.ssh/id_ed25519_signing);
 #   3. verifies that signature against the repository's release-signers, as a host would;
@@ -29,11 +31,15 @@
 #      panel runs (a panel on it shows the release before it), through a private index: your
 #      checkout, its index and HEAD are not touched. The commit is signed like any other (git
 #      commit-tree -S). A re-run after a failed release publishes it and adds the name;
-#   5b. for main, runs tools/sign-catalog.sh on the `catalog` branch's tip (the add-on catalog, signed in
-#      its own namespace linuxgsm-panel-addons): it publishes that commit's
+#   5b. for main, runs tools/sign-catalog.sh on the commit of the `catalog` branch whose changes step 2 showed,
+#      never on a later tip (the add-on catalog, signed in its own namespace linuxgsm-panel-addons). A catalog
+#      whose review failed, or that takes something from a new source not named with --allow-source, is not
+#      signed: the release is, and this says so. It publishes that commit's
 #      panel/addon_images/catalog.json when it differs from the published catalog or the published one
-#      nears its expiry, and does nothing otherwise; then merges <sha> into `catalog` (GitHub's merges
-#      API, so the merge commit is GitHub-signed), which keeps that branch's workflows and checks main's.
+#      nears its expiry, and does nothing otherwise; then opens the pull request that brings <sha> into
+#      `catalog` (branch catalog-sync, merge commits made and signed by GitHub), which keeps that branch's
+#      workflows and checks main's. `catalog` takes pull requests only, each with its Catalog and image
+#      scan checks passed: merge this one when they have, with a merge commit (this prints the command);
 #      Without a `catalog` branch it signs <sha>'s own catalog, as before. A failure is reported,
 #      never fatal: re-run tools/sign-catalog.sh <catalog tip>;
 #   6. pushes that branch, and for main starts the deploy of <sha> (gh workflow run deploy.yml),
@@ -52,10 +58,17 @@ die() { echo "sign-release: $*" >&2; exit 1; }
 
 YES=0
 ARGS=()
-for a in "$@"; do
-    if [[ "${a}" = "--yes" ]]; then YES=1; else ARGS+=("${a}"); fi
+ALLOW=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --yes) YES=1 ;;
+        --allow-source) [[ $# -ge 2 ]] || die "--allow-source needs the source's full name."; ALLOW+=("$1" "$2"); shift ;;
+        *) ARGS+=("$1") ;;
+    esac
+    shift
 done
-[[ ${#ARGS[@]} -ge 1 && ${#ARGS[@]} -le 2 ]] || die "usage: tools/sign-release.sh [--yes] <full commit id> [branch]"
+[[ ${#ARGS[@]} -ge 1 && ${#ARGS[@]} -le 2 ]] \
+    || die "usage: tools/sign-release.sh [--yes] [--allow-source <name>]... <full commit id> [branch]"
 SHA="${ARGS[0]}"
 BRANCH="${ARGS[1]:-main}"
 # --yes is for a script feeding this, never for a person at a terminal: a person types the id.
@@ -141,10 +154,33 @@ if [[ -n "${FLAGGED}" ]]; then
     echo "################################################################################"
 fi
 echo "================================================================================"
+# 2a. The add-on catalog step 5b would sign, shown before the question that covers it. CAT is the commit shown,
+#     and the only one signed: `catalog` can move while this waits for an answer, and what arrived then was
+#     not seen. CAT_OK is 1 only for a catalog that was shown and may be signed.
+CAT=""
+CAT_BRANCH=""
+CAT_OK=0
+if [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_CATALOG:-}" != "1" ]]; then
+    if git fetch --quiet --no-tags "${REMOTE}" "+refs/heads/catalog:refs/remotes/${REMOTE}/catalog" 2>/dev/null; then
+        CAT="$(git rev-parse --verify "refs/remotes/${REMOTE}/catalog^{commit}")"
+        CAT_BRANCH="catalog"
+    elif git cat-file -e "${SHA}:panel/addon_images/catalog.json" 2>/dev/null; then
+        CAT="${SHA}"
+        CAT_BRANCH="main"
+    fi
+fi
+if [[ -n "${CAT}" ]]; then
+    if SIGN_CATALOG_BRANCH="${CAT_BRANCH}" bash "${TOOLS_DIR}/sign-catalog.sh" --review \
+        ${ALLOW[@]+"${ALLOW[@]}"} "${CAT}" < /dev/null 2>&1; then
+        CAT_OK=1
+    else
+        echo "sign-release: the add-on catalog will NOT be signed by this run (the release still can be)."
+    fi
+fi
 if [[ "${YES}" -eq 1 ]]; then
     echo "--yes given (stdin is not a terminal): signing without the typed confirmation."
 else
-    printf 'Type the first 12 characters of the commit id to sign it: '
+    printf 'Type the first 12 characters of the commit id to sign it and any catalog changes shown above: '
     ANSWER=""
     read -r ANSWER || ANSWER=""
     [[ "${ANSWER}" = "${SHA:0:12}" ]] || die "'${ANSWER}' does not match ${SHA:0:12}; nothing was signed."
@@ -356,20 +392,41 @@ else
 fi
 unset GIT_INDEX_FILE
 
+# sync_catalog <sha>: open (or bring up to date) the pull request that merges main's <sha> into `catalog`. The branch
+# is catalog's tip plus main, so the Catalog job sees no file but the catalog differ from main's. Nothing is pushed to
+# `catalog` itself, and nothing merged: its ruleset asks for a pull request whose checks passed on that exact content.
+sync_catalog() {
+    local tip api='repos/{owner}/{repo}' number
+    tip="$(git ls-remote "${REMOTE}" refs/heads/catalog | cut -f1)"
+    [[ -n "${tip}" ]] || return 1
+    ! { git fetch --quiet --no-tags "${REMOTE}" "${tip}" && git merge-base --is-ancestor "$1" "${tip}"; } 2>/dev/null \
+        || return 0
+    # The branch is left over when an earlier one was not merged yet: it takes what `catalog` gained since.
+    "${GH[@]}" api --silent "${api}/git/refs" -f ref=refs/heads/catalog-sync -f sha="${tip}" 2>/dev/null \
+        || "${GH[@]}" api --silent "${api}/merges" -f base=catalog-sync -f head="${tip}" \
+            -f commit_message="Merge catalog ${tip:0:12} into catalog-sync" || return 1
+    "${GH[@]}" api --silent "${api}/merges" -f base=catalog-sync -f head="$1" \
+        -f commit_message="Merge main ${1:0:12} into catalog" || return 1
+    number="$("${GH[@]}" api "${api}/pulls?state=open&base=catalog&head={owner}:catalog-sync" \
+        --jq '.[0].number // empty')" || return 1
+    [[ -n "${number}" ]] || number="$("${GH[@]}" api "${api}/pulls" -f base=catalog -f head=catalog-sync \
+        -f title="Merge main into catalog" -f body="Merge with a merge commit, never a squash (.github/workflows/catalog.yml says why)." --jq .number)" || return 1
+    echo "sign-release: pull request #${number} brings main ${1:0:12} into catalog; when its checks have passed: gh pr merge ${number} --merge (never --squash)"
+}
+
 # 5b. The add-on catalog, after the release signature is pushed (sign-catalog fetches the branch again
-#     and commits on top of it). The commit's checks were read before this was run; sign-catalog reads
-#     them itself, and the typed confirmation above covers it (--yes, stdin not a terminal).
-if [[ "${BRANCH}" = "main" ]] && [[ "${SIGN_RELEASE_NO_CATALOG:-}" != "1" ]]; then
-    if git fetch --quiet --no-tags "${REMOTE}" "+refs/heads/catalog:refs/remotes/${REMOTE}/catalog" 2>/dev/null; then
-        CAT="$(git rev-parse --verify "refs/remotes/${REMOTE}/catalog^{commit}")"
-        SIGN_CATALOG_BRANCH=catalog bash "${TOOLS_DIR}/sign-catalog.sh" --yes "${CAT}" < /dev/null \
-            || echo "sign-release: the add-on catalog was not published; run: tools/sign-catalog.sh ${CAT}" >&2
-        "${GH[@]}" api --silent "repos/{owner}/{repo}/merges" -f base=catalog -f head="${SHA}" \
-            -f commit_message="Merge main ${SHA:0:12} into catalog" \
-            || echo "sign-release: main was not merged into catalog; merge ${SHA:0:12} into it by hand" >&2
-    elif git cat-file -e "${SHA}:panel/addon_images/catalog.json" 2>/dev/null; then
-        SIGN_CATALOG_BRANCH=main bash "${TOOLS_DIR}/sign-catalog.sh" --yes "${SHA}" < /dev/null \
-            || echo "sign-release: the add-on catalog was not published; run: SIGN_CATALOG_BRANCH=main tools/sign-catalog.sh ${SHA}" >&2
+#     and commits on top of it): the commit shown at 2a, which the confirmation above covers (--yes, stdin not a
+#     terminal), and no later one. sign-catalog reads the commit's checks itself.
+if [[ -n "${CAT}" ]]; then
+    if [[ "${CAT_OK}" -eq 1 ]]; then
+        SIGN_CATALOG_BRANCH="${CAT_BRANCH}" bash "${TOOLS_DIR}/sign-catalog.sh" --yes \
+            ${ALLOW[@]+"${ALLOW[@]}"} "${CAT}" < /dev/null || CAT_OK=0
+    fi
+    [[ "${CAT_OK}" -eq 1 ]] \
+        || echo "sign-release: the add-on catalog was not published; read it, then run: SIGN_CATALOG_BRANCH=${CAT_BRANCH} tools/sign-catalog.sh ${CAT}" >&2
+    if [[ "${CAT_BRANCH}" = "catalog" ]]; then
+        sync_catalog "${SHA}" \
+            || echo "sign-release: no pull request brings main ${SHA:0:12} into catalog yet (a conflict in catalog.json?); merge both into the branch catalog-sync by hand, push it, and open a pull request into catalog" >&2
     fi
 fi
 

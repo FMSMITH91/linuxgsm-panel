@@ -194,9 +194,13 @@ pin) are a catalog panels fetch and verify, so a new add-on image needs no panel
 `panel/addon_images/catalog.json` on the catalog's own branch, `catalog` (main plus catalog changes), so
 a new app version needs no commit on `main` and no release either. A pull request into `catalog` must
 change that file alone and pass the panels' own catalog check (`.github/workflows/catalog.yml`) and the
-"Add-on images" scan (Trivy and hadolint over exactly what the catalog names); `main`'s copy is the
-floor each panel ships. `tools/sign-catalog.sh` (run after a catalog pull request is merged, and by
-`tools/sign-release.sh` for every `main` commit it signs, which then merges `main` into `catalog`)
+"Add-on images" scan (Trivy and hadolint over exactly what the catalog names); GitHub's ruleset on the branch
+refuses, for everyone, a direct or force push, an unsigned commit and a pull request without both checks passed.
+`main`'s copy is the floor each panel ships. `tools/sign-catalog.sh` (run after a catalog pull request is merged, and by
+`tools/sign-release.sh` for every `main` commit it signs, which then opens the pull request that brings `main` into `catalog`)
+prints every value that differs from the published catalog before it asks for the confirmation, signs exactly
+the commit it showed, and refuses an image, a download or a followed release that comes from another registry,
+site or repository than the published one until the signer names it (`--allow-source`). It
 signs it with the release key
 in its own namespace, `linuxgsm-panel-addons`, so a catalog signature never passes as a release
 signature, nor the reverse, and publishes it on `release-signatures` as `catalog/<seq>.json` and
