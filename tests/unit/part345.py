@@ -431,6 +431,9 @@ def _s6_alerts(st):
         with open(cfg, "w", encoding="utf-8") as f:
             f.write('steampass="p345-hidden"\nntfytopic="${steampass}"\n')
         _p9_patch_sm("shell_as_game_user", shell)
+        # The account's own check asks the host unless an earlier part left its answer cached: answered here.
+        from panel.routes import server_files
+        _p9_patch(server_files, "game_account_write_refusal", lambda *a, **k: None)
         r = st.su.post("/api/server/%d/alerts" % P9_GS, json={"values": {
             "discordwebhook": "https://example.org/${steampass}", "ntfytopic": "${steampass}", "discordalert": "on"}})
         with open(cfg, encoding="utf-8") as f:
