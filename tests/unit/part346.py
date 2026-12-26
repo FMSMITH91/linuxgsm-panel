@@ -39,7 +39,8 @@ from panel.routes import websites_proxy as _wpr346
 _TREE346 = _tmp346.mkdtemp(prefix="p346-")
 _ROWS346 = []
 # What runs in front of the panel's shell text: {"text": shell functions}, "" for none.
-_HOOK346 = {"text": "", "path": "", "after": None}
+_HOOK346 = {"text": "", "path": ""}
+_AFTER346 = []          # called with each command's text once it ran
 
 
 def _shell346(user, sh, feed=None, timeout=60):
@@ -61,8 +62,7 @@ def _run346(_server, user, sh, timeout=30, selfname=None, scope=False, stdin_tex
     feed = None if stdin_text is None else b"".join(
         c if isinstance(c, bytes) else c.encode() for c in ([stdin_text] if isinstance(stdin_text, (str, bytes)) else stdin_text))
     r = _shell346(user, sh, feed, timeout)
-    after = _HOOK346["after"]
-    if callable(after):
+    for after in _AFTER346:
         after(sh)
     return r.stdout.decode("utf-8", "replace").strip(), r.stderr.decode("utf-8", "replace"), r.returncode
 
@@ -118,7 +118,8 @@ def _state346():
 
 def _fresh346(st):
     """A document root with sub/a.txt, and beside it the folder the site's code must not reach."""
-    _HOOK346.update(text="", after=None)
+    _HOOK346.update(text="")
+    _AFTER346.clear()
     _shutil346.rmtree(st.home, ignore_errors=True)
     _put346(st.root + "/sub/a.txt", b"one\n")
     _put346(st.out + "/a.txt", b"host file\n")
@@ -161,7 +162,7 @@ def _s1_planted(st):
     # mode, and again as its text arrives.
     for command in ("chmod", "base64"):
         _fresh346(st)
-        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- 0o666: the mode a save must keep, in this test's temp dir
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- 0o666: the mode to keep, in a temp dir
         _os346.chmod(st.root + "/sub/a.txt", 0o666)  # nosec B103 - the mode a save must keep
         _os346.chmod(st.out + "/a.txt", 0o600)
         _HOOK346["text"] = ('%s() { for f in ./.paneltmp-*; do command rm -f -- "$f"; ln -s "%s" "$f"; done; '
@@ -313,7 +314,7 @@ def _s1_download(st):
     r = st.c.get(st.base + "download?path=sub/a.txt")
     eq("site files: a download is the file (control)", (r.status_code, r.data), (200, b"one\n"))
     _fresh346(st)
-    _HOOK346["after"] = link
+    _AFTER346.append(link)
     r = st.c.get(st.base + "download?path=sub/a.txt")
     check("site files: a download is held to the document root while it streams (the file swapped for a link after "
           "its size was read)", b"host" not in r.data, repr(r.data[:80]))
@@ -509,7 +510,8 @@ def _cleanup346():
 def _ran346(step, st):
     """Run one section; "" when it ran to its end, else its traceback."""
     import traceback
-    _HOOK346.update(text="", path="", after=None)
+    _HOOK346.update(text="", path="")
+    _AFTER346.clear()
     try:
         step(st)
         return ""
