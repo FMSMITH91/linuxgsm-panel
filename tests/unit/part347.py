@@ -291,8 +291,8 @@ check("install.sh: a fresh install takes root's own pieces from root's staging f
       "straight from a tree the panel's account can swap",
       _s347[0][1] == "ROOT'S\n" and "THE PANEL'S" not in _s347[1][1], repr(_s347))
 _PIP347 = ('pip() { case " $* " in *" --no-cache-dir "*) ;; *) echo "WARNING: The directory is not owned or is not writable'
-           ' by the current user.";; esac; echo "%s"; }\n' + _fn347(_INS347, "_pip_check_deps") + "_pip_check_deps pip\n")
-_p347 = [_bash347(_PIP347 % line, _TMP347) for line in
+           ' by the current user.";; esac; echo "$LINE"; }\n' + _fn347(_INS347, "_pip_check_deps") + "_pip_check_deps pip\n")
+_p347 = [_bash347(_PIP347, _TMP347, {"LINE": line}) for line in
          ("No broken requirements found.", "flask 3 requires jinja2, which is not installed.")]
 check("install.sh: pip's warning about a home its account cannot write is not read as a missing package, while a "
       "missing one still is (control)", [rc for rc, _o in _p347] == [0, 1], repr(_p347))
