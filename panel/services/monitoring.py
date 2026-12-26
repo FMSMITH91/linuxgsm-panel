@@ -1134,10 +1134,14 @@ def _monitor_pass():
     # B3's bans and kicks are read after the commit below; which servers, before it (no reload of every row).
     b3_watch = b3_events.watched(_by_remote, probes)
     status_changed = False
-    for remote in remotes:
-        probe = probes.get(remote.id) or {"reachable": False}
-        if _monitor_host(remote, probe, _th, _by_remote.get(remote.id, ())):
-            status_changed = True
+    # no_autoflush: a status set for one host or server would otherwise be written by the next query of
+    # the loop (a server's tags), and SQLite's one write lock then held across the SSH calls a server
+    # going down costs. The statuses are written together by the commit below.
+    with db.session.no_autoflush:
+        for remote in remotes:
+            probe = probes.get(remote.id) or {"reachable": False}
+            if _monitor_host(remote, probe, _th, _by_remote.get(remote.id, ())):
+                status_changed = True
     if status_changed:
         try:
             db.session.commit()
