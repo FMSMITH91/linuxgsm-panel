@@ -61,6 +61,8 @@
       st.file = p;
       WS.el('wf-editing').textContent = '/' + p;
       WS.el('wf-text').value = d.content || '';
+      // U+FFFD stands for each byte that is not UTF-8 text; the server refuses a save that would write it over them.
+      WS.el('wf-msg').textContent = (d.content || '').indexOf('\ufffd') < 0 ? '' : WS.T('This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.');
       WS.show('wf-editor', true);
     });
   };

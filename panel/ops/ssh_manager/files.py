@@ -393,7 +393,7 @@ def _write_folder_sh(user, selfname=None):
             'cd -P -- "./$seg" || exit 1; k; done; ')
 
 
-def _write_file_as_user(server, user, abspath, data_bytes, selfname=None):
+def _write_file_as_user(server, user, abspath, data_bytes, selfname=None, before=""):
     """Write bytes to a file as the game user, in ONE command, the bytes on its stdin as base64.
 
     Round trips are the whole cost here. Every run_command is a separate SSH exec, and uploading a
@@ -415,9 +415,10 @@ def _write_file_as_user(server, user, abspath, data_bytes, selfname=None):
     file keeps the umask default, which is what `>` gave it before.
 
     With `selfname`, a target that resolves to the live console's log is refused on the host
-    (_r23b_console_frag) before any byte is staged.
+    (_r23b_console_frag) before any byte is staged. `before` is shell run with the target "./$nm" in
+    the folder the command is in, before anything is staged (write_file's _CR_CHECK).
     """
-    ok, msg = _write_one_shot(server, user, abspath, data_bytes, selfname)
+    ok, msg = _write_one_shot(server, user, abspath, data_bytes, selfname, before)
     if not ok:
         # A host-side refusal's mark (_r31j_console_mark), as its fixed text.
         said = next((text for mark, text in _r34b_write_marks() if mark in (msg or "")), None)
@@ -432,7 +433,7 @@ def _r34b_write_marks():
             (_R32J_RESERVED_MARK, R34B_WRITE_RESERVED), (_LOGIN_MARK, LOGIN_FILE_REFUSED))
 
 
-def _write_one_shot(server, user, abspath, data_bytes, selfname=None):
+def _write_one_shot(server, user, abspath, data_bytes, selfname=None, before=""):
     """Write `data_bytes` in ONE guarded command: decode stdin to a staged copy, keep mode, rename."""
     # `mv -T`: the destination is the file's own name, never a directory to move INTO. Plain
     # `mv -f tmp cfg`, with a folder named cfg there, put the file inside it as cfg/<staged name>
@@ -447,7 +448,7 @@ def _write_one_shot(server, user, abspath, data_bytes, selfname=None):
     # (the connection stalled, the panel stopped) ends the decode early with exit 0 at a 4-character
     # boundary, and the part decoded so far replaced the file as "Saved".
     dest, held = '"./$nm"', "/proc/self/fd/9"
-    inner = (_login_guard(_core._quote(f"/home/{user}"), "p") + _write_folder_sh(user, selfname)
+    inner = (_login_guard(_core._quote(f"/home/{user}"), "p") + _write_folder_sh(user, selfname) + before
              + _STAGE_SWEEP
              + f"s=$(mktemp -u ./{_STAGE_PREFIX}XXXXXXXXXX) || exit 1; trap 'rm -f -- \"$s\"' EXIT; "
              # Private until it has the mode of the file it replaces, when there is one.
@@ -1505,10 +1506,11 @@ _READ_BEGIN = "__LGSMP_FILE_BEGIN__"
 _READ_END = "__LGSMP_FILE_END__"
 
 
-def read_file(server, user, relpath, max_bytes=1048576):
+def read_file(server, user, relpath, max_bytes=1048576, exact=False):
     """Read a text file from the game user's home. Returns (content, error).
 
-    Refuses binaries and files larger than max_bytes.
+    Refuses binaries and files larger than max_bytes; with `exact`, one that is not UTF-8 text too
+    (else what is not shows as U+FFFD, and write_file refuses to save it back).
     """
     ap = _safe_abspath(user, relpath)
     if ap is None:
@@ -1563,7 +1565,7 @@ def read_file(server, user, relpath, max_bytes=1048576):
         f"1) echo __BINARY__;; *) echo __UNREADABLE__;; esac"
     )
     out, _err, _rc = _core.shell_as_game_user(server, user, _guarded(user, ap, inner), timeout=20)
-    return _read_file_reply(out, _rc)
+    return _read_file_reply(out, _rc, exact)
 
 
 # What read_file's script prints INSTEAD of a frame, and what each one tells the editor.
@@ -1575,7 +1577,7 @@ _READ_REFUSALS = {
 }
 
 
-def _decode_read_frame(framed):
+def _decode_read_frame(framed, exact=False):
     """The (content, error) for the base64 text between read_file's sentinels."""
     if not framed:
         return "", None          # a genuinely empty file, framed and confirmed
@@ -1583,14 +1585,16 @@ def _decode_read_frame(framed):
         import base64 as _b64
         # errors="replace" matches what the text transport did for a file that is not valid
         # UTF-8: grep -qI calls it text, and the editor still has to show something.
-        return _b64.b64decode(framed, validate=True).decode("utf-8", "replace"), None
+        return _b64.b64decode(framed, validate=True).decode("utf-8", "strict" if exact else "replace"), None
+    except UnicodeDecodeError:
+        return None, NOT_EXACT
     except Exception:
         # No path in the line: it is the browser's text (OWASP Logging Cheat Sheet, "Data to exclude").
         _core._log.warning("read_file: the framed body was not valid base64")
         return None, "Could not read that file — the host did not answer. Nothing has been changed."
 
 
-def _read_file_reply(out, _rc):
+def _read_file_reply(out, _rc, exact=False):
     """Turn read_file's script output into (content, error) — see read_file."""
     if _r12b_outside_home(out):
         return None, "Invalid path"
@@ -1603,7 +1607,7 @@ def _read_file_reply(out, _rc):
     i = body.find(_READ_BEGIN)
     j = body.rfind(_READ_END)
     if i != -1 and j > i:
-        return _decode_read_frame(body[i + len(_READ_BEGIN):j].strip())
+        return _decode_read_frame(body[i + len(_READ_BEGIN):j].strip(), exact)
     # No frame, and none of the three sentinels above: the read never got as far as `cat`. This
     # used to `return body, None` — i.e. "" with no error — and that is destructive, not merely
     # wrong. run_command does not raise on the local or Tailscale transports; it returns
@@ -1722,6 +1726,97 @@ def _rawlts_refusal(server, user, ap, data):
 
 # write_file's answer for contents that cannot be written as UTF-8 (a lone surrogate in JSON).
 R14B_NOT_TEXT = "The file contents must be text."
+# ...and for text the editor could not show, or a save could not keep, exactly as the file has it.
+NOT_EXACT = ("This file has characters that are not UTF-8 text, so the editor cannot show them, and saving "
+             "it here would destroy them. Download it, edit it in its own encoding, then upload it. "
+             "Nothing was saved.")
+MIXED_LINE_ENDS = ("This file mixes Windows and Unix line endings in the part you edited, so saving it here "
+                   "would change lines you did not touch. Download it, edit it, then upload it. "
+                   "Nothing was saved.")
+# Asked in the write's own command: the file there now has carriage returns, and the text sent has none
+# (a browser's text box turns every line ending into LF). Printed instead of writing.
+_CR_MARK = "__HAS_CR__"
+_CR_CHECK = ("if [ -f \"./$nm\" ] && LC_ALL=C grep -q \"$(printf '\\r')\" \"./$nm\" 2>/dev/null; "
+             f"then echo {_CR_MARK}; exit 14; fi; ")
+
+
+def _same_run(a, b, room):
+    """How many items `a` and `b` start with in common, at most `room`."""
+    n = 0
+    while n < room and a[n] == b[n]:
+        n += 1
+    return n
+
+
+def _middle_ends(old, new, ends):
+    """The line endings for the edited lines `new` that replaced `old` (which ended with `ends`), or None.
+
+    One ending all through the old lines is the new lines' too. Where the old lines mix them, a line's
+    own ending is known only when no line moved: as many lines as before, and none of the changed ones
+    the text of another.
+    """
+    if len(set(ends)) == 1:
+        return ends[:1] * len(new)
+    was = set(old)
+    if len(old) == len(new) == len(ends) and all(o == n or n not in was for o, n in zip(old, new)):
+        return ends
+    return None
+
+
+def _keep_line_ends(original, edited):
+    """`edited` (its lines ended with LF by a text box) with the line endings `original` has, or None.
+
+    Every line nobody changed keeps the ending it had. None when that cannot be told: the edited part
+    mixed endings and its lines moved.
+    """
+    parts = re.split(r"(\r\n|\r|\n)", original)
+    old, ends, new = parts[0::2], parts[1::2], edited.split("\n")
+    room = min(len(old), len(new))
+    head = _same_run(old, new, room)
+    tail = _same_run(old[::-1], new[::-1], room - head)
+    stop_old, stop_new = len(old) - tail, len(new) - tail
+    kept, changed, last = ends[:min(head, len(new) - 1)], ends[head:stop_old], ends[stop_old:]
+    # The lines whose ending has to be found: the edited ones, and an old last line that had none.
+    want = len(new) - 1 - len(kept) - len(last)
+    if want > 0:
+        near = (kept or ends)[-1:] or ["\n"]
+        mid = _middle_ends(old[head:stop_old], new[head:stop_new], changed) if changed else near * want
+        if mid is None:
+            return None
+        changed = (mid + near * want)[:want]
+    else:
+        changed = []
+    out = "".join(ln + end for ln, end in zip(new, kept + changed + last + [""]))
+    # A lone CR that came to stand before a LF would read as one ending, not two.
+    return out if re.sub(r"\r\n?", "\n", out) == edited else None
+
+
+def _exact_refusal(server, user, relpath, content):
+    """Why saving `content` would destroy text the editor could not show, else None.
+
+    U+FFFD stands in the editor for every byte that is not UTF-8 text (_decode_read_frame). A file that
+    really holds that character is exact, and one that is not there yet has nothing to lose.
+    """
+    if "\ufffd" not in content:
+        return None
+    was, err = read_file(server, user, relpath, exact=True)
+    return err if was is None and err != _READ_REFUSALS["__NOFILE__"] else None
+
+
+def _write_kept_ends(server, user, ap, relpath, content, selfname):
+    """write_file's write: the file's own line endings kept when the text came from a text box."""
+    if "\r" in content:
+        return _write_file_as_user(server, user, ap, content.encode(), selfname)     # sent as it is meant
+    ok, msg = _write_file_as_user(server, user, ap, content.encode(), selfname, before=_CR_CHECK)
+    if ok or _CR_MARK not in (msg or ""):
+        return ok, msg
+    was, err = read_file(server, user, relpath)
+    if was is None:
+        return False, err
+    kept = _keep_line_ends(was, content)
+    if kept is None:
+        return False, MIXED_LINE_ENDS
+    return _write_file_as_user(server, user, ap, kept.encode(), selfname)
 
 
 # An instance's _default.cfg is LinuxGSM's copy of lgsm/config-default/config-lgsm/<game>/_default.cfg,
@@ -1739,6 +1834,9 @@ def write_file(server, user, relpath, content, selfname=None):
 
     `selfname` (the LinuxGSM script name) refuses the live console's log, by name and resolved,
     while the server's console is attached (_r23b_console_frag).
+
+    What nobody edited is written back as it was: the file's own line endings are kept
+    (_write_kept_ends), and a file the editor could not show exactly is refused (_exact_refusal).
     """
     ap = _safe_abspath(user, relpath)
     if ap is None:
@@ -1749,10 +1847,11 @@ def write_file(server, user, relpath, content, selfname=None):
         return False, LOGIN_FILE_REFUSED     # by name here; resolved on the host (_login_guard)
     if not _is_text(content or ""):
         return False, R14B_NOT_TEXT        # a lone surrogate: .encode() below raised, a 500
-    refusal = _rawlts_refusal(server, user, ap, content or "")
+    text = content or ""
+    refusal = _rawlts_refusal(server, user, ap, text) or _exact_refusal(server, user, relpath, text)
     if refusal:
         return False, refusal
-    return _write_file_as_user(server, user, ap, (content or "").encode(), selfname)
+    return _write_kept_ends(server, user, ap, relpath, text, selfname)
 
 
 # upload_file returns this as its message when the target exists and overwrite wasn't granted.
@@ -2763,5 +2862,5 @@ _WRITE_REASONS = frozenset({
     "Invalid path", "Invalid filename", "Invalid account or script name",
     _RAWLTS_REFUSED, _RAWLTS_UNCHECKED, UPLOAD_CHECK_FAILED, R14B_NOT_TEXT,
     LGSM_TIMESTAMPS_REFUSED, LGSM_CONFIG_UNREAD, LGSM_CONFIG_TOO_BIG, WRITE_CONSOLE, R31J_CONSOLE_UNREAD, R34B_WRITE_RESERVED,
-    CMPC_DEFAULT_CFG_REFUSED, LOGIN_FILE_REFUSED,
+    CMPC_DEFAULT_CFG_REFUSED, LOGIN_FILE_REFUSED, NOT_EXACT, MIXED_LINE_ENDS,
 })

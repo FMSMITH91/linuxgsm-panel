@@ -3,6 +3,8 @@
 1. A website's own code plants a link, or swaps a folder for one, while the panel's file manager works:
    save, upload, create, rename, delete, read, unpack and download stay inside the document root.
 2. A save keeps its mode, leaves no staged copy, and clears the ones an earlier one was killed over.
+3. The raw editors change only what was edited: a file that is not UTF-8 text is refused, and the line
+   endings nobody touched are kept.
 4. A crontab line that is not UTF-8 text survives a rewrite, and the upgrade pass leaves such a crontab.
 5. Leaving tunnel mode removes the connector's unit and token, and says when it could not.
 
@@ -348,6 +350,73 @@ def _s2_staged(st):
        (_p9_json(r).get("success"), _read346(st.root + "/run.sh"), left), (False, b"y\n", []))
 
 
+# ── 3. The raw editors ──────────────────────────────────────────────────────────────────────────
+_CFG346 = "serverfiles/csgo/cfg/server.cfg"
+
+
+def _edit346(st, data, change=None, raw=False):
+    """`data` opened and saved as a browser does (its line endings LF), `change` applied: (answer, bytes after)."""
+    rel = "lgsm/config-lgsm/%s/%s.cfg" % ((st.game.lgsm_name,) * 2) if raw else _CFG346
+    path = _put346("%s/%s" % (st.ghome, rel), data)
+    api = "/api/server/%d/" % st.game.id
+    if raw:
+        text = data.decode("utf-8", "replace")
+    else:
+        text = _p9_json(st.c.get(api + "file?path=" + rel)).get("content") or ""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = change(text) if change else text
+    r = st.c.post(api + ("config" if raw else "file"), json={"raw": text} if raw else {"path": rel, "content": text})
+    return _p9_json(r), _read346(path)
+
+
+def _s3_utf8(st):
+    latin = "name=Caf\xe9\nport=1\n".encode("latin-1")
+    for raw in (False, True):
+        where = "Raw config box" if raw else "file editor"
+        got, after = _edit346(st, latin, lambda t: t.replace("port=1", "port=2"), raw=raw)
+        eq("raw editor (%s): a file that is not UTF-8 text is not saved over, and the answer says so" % where,
+           (got.get("success"), after, "not UTF-8" in str(got.get("message"))), (False, latin, True))
+        got, after = _edit346(st, "name=Caf\xe9 \ufffd\n".encode(), lambda t: t + "port=2\n", raw=raw)
+        eq("raw editor (%s): UTF-8 text saves, U+FFFD of its own included (control)" % where,
+           (got.get("success"), after), (True, "name=Caf\xe9 \ufffd\nport=2\n".encode()))
+    _fresh346(st)
+    _put346(st.root + "/l.php", latin)
+    r = _p9_json(st.c.post(st.base + "save", json={"path": "l.php", "content": "name=Caf\ufffd\nport=2\n"}))
+    eq("raw editor (website): a file that is not UTF-8 text is not saved over",
+       (r.get("success"), _read346(st.root + "/l.php")), (False, latin))
+
+
+def _s3_line_ends(st):
+    crlf = b"a=1\r\nb=2\r\n\r\nc=3\r\n"
+    for raw in (False, True):
+        got, after = _edit346(st, crlf, raw=raw)
+        eq("raw editor (%s): a CRLF file saved without an edit is the same file" % ("raw" if raw else "file"),
+           (got.get("success"), after), (True, crlf))
+    cases = {
+        "a changed line": (crlf, lambda t: t.replace("b=2", "b=9"), b"a=1\r\nb=9\r\n\r\nc=3\r\n"),
+        "a line added at the end": (crlf, lambda t: t + "d=4\n", crlf + b"d=4\r\n"),
+        "an added line after a last line with no ending": (b"a\r\nb", lambda t: t + "\nc", b"a\r\nb\r\nc"),
+        "a line removed": (crlf, lambda t: t.replace("b=2\n", ""), b"a=1\r\n\r\nc=3\r\n"),
+        "one place in a mixed file": (b"a\r\nb\nc\r\nd\n", lambda t: t.replace("b", "bb"), b"a\r\nbb\nc\r\nd\n"),
+        "two places in a mixed file": (b"a\r\nb\nc\r\nd\ne\n", lambda t: t.replace("a", "A").replace("d", "D"),
+                                       b"A\r\nb\nc\r\nD\ne\n"),
+        "an LF file": (b"a\nb\n", lambda t: t + "c\n", b"a\nb\nc\n"),
+        "the last line removed": (b"a\r\nb", lambda t: "a", b"a"),
+        "everything cleared": (crlf, lambda t: "", b""),
+    }
+    for name, (data, change, want) in cases.items():
+        got, after = _edit346(st, data, change)
+        eq("raw editor: %s keeps every other line's ending" % name, (got.get("success"), after), (True, want))
+    mixed = b"a\r\nb\nc\r\nd\ne\n"
+    got, after = _edit346(st, mixed, lambda t: "new\n" + t.replace("d\n", "").replace("a", "A"))
+    eq("raw editor: a mixed file whose lines moved is refused rather than guessed",
+       (got.get("success"), after, "mixes" in str(got.get("message"))), (False, mixed, True))
+    _fresh346(st)
+    _put346(st.root + "/w.ini", crlf)
+    st.c.post(st.base + "save", json={"path": "w.ini", "content": crlf.decode().replace("\r", "")})
+    eq("raw editor (website): a CRLF file saved without an edit is the same file", _read346(st.root + "/w.ini"), crlf)
+
+
 # ── 4. Crontabs ─────────────────────────────────────────────────────────────────────────────────
 def _s4_crontab(st):
     bindir, tab = _TREE346 + "/bin", _TREE346 + "/crontab"
@@ -450,7 +519,8 @@ with _p9.app_context():
         _p9_arm(who="part346")
         _seams346()
         _st346 = _state346()
-        for _step346 in (_s1_planted, _s1_write_swaps, _s1_new_folder, _s1_paths, _s1_read, _s1_extract, _s1_download, _s2_staged, _s4_crontab, _s5_tunnel):
+        for _step346 in (_s1_planted, _s1_write_swaps, _s1_new_folder, _s1_paths, _s1_read, _s1_extract, _s1_download,
+                         _s2_staged, _s3_utf8, _s3_line_ends, _s4_crontab, _s5_tunnel):
             _why346 = _ran346(_step346, _st346)
             check("part346: %s ran to the end" % _step346.__name__, not _why346, _why346)
         eq("part346: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips346:], [])

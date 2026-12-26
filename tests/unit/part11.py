@@ -3618,7 +3618,7 @@ try:
 
     # ── LinuxGSM config write: an invalid key never becomes a line ──────────────────────────────
     _written = []
-    _F._write_file_as_user = lambda server, user, ap, data, selfname=None: (_written.append((ap, data)), (True, ""))[1]
+    _F._write_file_as_user = lambda server, user, ap, data, selfname=None, before="": (_written.append((ap, data)), (True, ""))[1]
     _fl_rc(("__NOFILE__", "", 0))
     eq("lgsm config write: a key that is not an identifier is skipped; a fresh instance cfg is "
        "just the valid updates",
