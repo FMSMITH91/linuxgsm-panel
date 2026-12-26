@@ -769,7 +769,9 @@ access log alone never do.
 ## Access logs
 
 Off by default, for visitors' privacy. When an administrator turns them on for a site, visitor
-addresses are shortened before they are kept, and they are kept for the days set in Security settings.
+addresses are shortened before they are kept, and they are kept for the days set in Security settings (7 by
+default, 1 to 90). The proxy's journal is one file a day and whole files are deleted, so an entry can stay up to a
+day longer. The days are for every website on every host; a host whose helper is older than this setting keeps 7.
 The site's own error log is always readable on its Overview tab.
 
 The Overview shows what the site runs, as you know it: "WordPress 7.1.5 · PHP 8.4", "phpBB 3.3.19 · PHP 8.4",

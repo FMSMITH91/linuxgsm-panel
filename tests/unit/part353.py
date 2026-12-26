@@ -23,7 +23,9 @@ import re as _re353
 import shutil as _sh353
 
 from unit import part293 as _p293
+from unit import part302 as _p302
 from unit.part01 import _root, check, eq, skip
+from unit.part12 import _P9_TRIPPED, _p9, _p9_arm, _p9_patch, _p9_restore_all
 from unit.part29 import _code29, _job29, _run29, _runbody29, _steps29, _wf29
 
 # The jobs whose failure says something about an outside source, not about the commit their check lands on.
@@ -361,6 +363,65 @@ def _s353_unsigned_before():
         _p293._blob293(rig, "main/%s.name" % tests)), (0, True, None))
 
 
+# ── 4. how long access logs are kept ────────────────────────────────────────────────────────────
+def _journal353(text):
+    """website-proxy-apply run by the helper on configuration `text`: (exit status, journald's settings, restarts)."""
+    kept, doc = [], _json353.dumps({"caddyfile": text, "files": {}})
+
+    def verb():
+        with open(_p302._H302.WEB_JOURNAL_CONF, "w", encoding="utf-8") as fh:
+            fh.write("[Journal]\nMaxRetentionSec=7day\n")           # what an older helper wrote
+        rc = _p302._H302.do_website_proxy_apply(["reload"], doc)
+        with open(_p302._H302.WEB_JOURNAL_CONF, encoding="utf-8") as fh:
+            kept.extend(ln for ln in fh.read().split("\n") if ln.startswith("Max"))
+        _p302._H302.do_website_proxy_apply(["reload"], doc)
+        return rc
+    rc, _out, calls, _conf, _tree = _p302._helper302(verb, {})
+    return rc, kept, len([c for c in _p302._systemctl302(calls) if "journald" in c[-1]])
+
+
+def _s353_log_days(st):
+    texts = []
+    _p9_patch(_p302._sw302, "proxy_apply",
+              lambda remote, text, *a, **k: texts.append(text) or (True, _p302._sw302.OK_APPLIED))
+    su = _p302._Client302(st.su.id)
+    try:
+        codes = [su.post("/websites/proxy/options", json={"options": {"access_log_days": n}}).status_code
+                 for n in (30, 7)]
+    finally:
+        _p302._cfg302.update_config(_p302._forget302)
+    first, last = (texts + ["\n\n", "\n\n"])[:2]
+    eq("Security settings (POST /websites/proxy/options, Keep access logs): the days reach the host's journal settings, "
+       "one file a day so whole files can be deleted on time, and its journal is restarted once, not at every apply",
+       (codes, len(texts), _journal353(first)), ([200, 200], 2, (0, ["MaxRetentionSec=30day", "MaxFileSec=1day"], 1)))
+    eq("Security settings (Keep access logs): back at 7 days the configuration names no days and the host keeps 7 "
+       "(control)", ("access-log-days" in last, _journal353(last)),
+       (False, (0, ["MaxRetentionSec=7day", "MaxFileSec=1day"], 1)))
+    lines = first.split("\n")
+    forged = "\n".join([lines[0], ""] + lines[2:] + ["# access-log-days 90", ""])
+    eq("website-proxy-apply: only the configuration's second line sets the days (a line further down, a custom rule's, "
+       "does not), and a number over 90 is not taken",
+       [_journal353(x)[1][:1] for x in (forged, "\n".join([lines[0], "# access-log-days 99"] + lines[2:]))],
+       [["MaxRetentionSec=7day"]] * 2)
+
+
+def _run_app353():
+    trips = len(_P9_TRIPPED)
+    with _p9.app_context():
+        st = None
+        try:
+            _p9_arm(who="part353")
+            _p9_patch(_p302._sw302, "ports_apply", lambda *a, **k: (True, _p302._sw302.OK_PORTS))
+            _p9_patch(_p302._sw302, "tunnel_apply", lambda *a, **k: (True, _p302._sw302.OK_TUNNEL))
+            st = _p302._state302()
+            _s353_log_days(st)
+            eq("part353: nothing reached a host (part12's tripwire)", _P9_TRIPPED[trips:], [])
+        finally:
+            _p9_restore_all()
+            if st is not None:
+                _p302._cleanup302(st)
+
+
 # ── 5. the docs and the dialog ──────────────────────────────────────────────────────────────────
 def _doc353(*parts):
     with open(os.path.join(_root, *parts), encoding="utf-8") as fh:
@@ -385,5 +446,6 @@ else:
     skip("signing: the catalog shown first, new sources named, unsigned commits before", "git or ssh-keygen is not installed")
 _s353_sources()
 _s353_review_lines()
+_run_app353()
 for _step353 in (_s353_app_updates,):
     _step353()

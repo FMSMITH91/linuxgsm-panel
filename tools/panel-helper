@@ -2683,8 +2683,14 @@ LogNamespace=lgsm-web-proxy
 [Install]
 WantedBy=multi-user.target
 """
-# Access logs (off unless a site turns them on) are kept 7 days in the proxy's own journal namespace.
-WEB_JOURNAL_TEXT = "# Written by linuxgsm-panel: the web proxy's own journal.\n[Journal]\nMaxRetentionSec=7day\n"
+# Access logs (off unless a site turns them on) are kept 7 days in the proxy's own journal namespace, or the days the
+# configuration names on its second line (websites_proxy._log_days_line). journald deletes whole files, and starts a
+# new one only once a month by itself: a file a day is what makes the days true.
+WEB_LOG_DAYS = 7
+WEB_JOURNAL_TEXT = ("# Written by linuxgsm-panel: the web proxy's own journal.\n[Journal]\nMaxRetentionSec=%dday\n"
+                    "MaxFileSec=1day\n")
+WEB_JOURNAL_UNIT = "systemd-journald@lgsm-web-proxy.service"
+_WEB_LOG_DAYS_RE = re.compile(r"[^\n]*\n# access-log-days ([1-9][0-9]?)\n")
 WEB_REBIND_UNIT_TEXT = """# Written by linuxgsm-panel: the web proxy's listen addresses, re-read (website-proxy-rebind).
 [Unit]
 Description=linuxgsm-panel web proxy listen addresses
@@ -3000,7 +3006,7 @@ def do_website_proxy_install(args, content):
     _web_write(WEB_PROXY_UNIT_FILE, WEB_PROXY_UNIT_TEXT.encode(), WEB_FILE_ROOT)
     _web_write(WEB_REBIND_UNIT_FILE, WEB_REBIND_UNIT_TEXT.encode(), WEB_FILE_ROOT)
     _web_write(WEB_REBIND_TIMER_FILE, WEB_REBIND_TIMER_TEXT.encode(), WEB_FILE_ROOT)
-    _web_write(WEB_JOURNAL_CONF, WEB_JOURNAL_TEXT.encode(), WEB_FILE_ROOT)
+    _web_write(WEB_JOURNAL_CONF, (WEB_JOURNAL_TEXT % WEB_LOG_DAYS).encode(), WEB_FILE_ROOT)
     if not os.path.exists(WEB_PROXY_CONF):
         empty = WEB_CONF_HEAD + ": no site yet.\n{\n\tadmin off\n\tpersist_config off\n}\nhttp:// {\n\tabort\n}\n"
         _web_write(WEB_PROXY_CONF, empty.encode(), WEB_FILE_PROXY, 0, pw.pw_gid)
@@ -3253,10 +3259,25 @@ def do_website_proxy_apply(args, content):
     sys.stdout.write("valid=yes\nbind=%s\n" % " ".join(binds))
     rc = _web_start(old, pw)
     if rc == 0:
+        _web_keep_logs(text)
         _web_prune_certs(files)
         if guard is not None:
             _web_guard_apply(guard, pw)       # its outcome is printed (guard=); the proxy runs either way
     return rc
+
+
+def _web_keep_logs(text):
+    """Keep the proxy's journal for the days the running configuration `text` names (WEB_LOG_DAYS when it names none).
+
+    journald reads its settings only when it starts, so its instance for the proxy is restarted when they changed; it
+    keeps the proxy's log stream across that (systemd's file descriptor store).
+    """
+    m = _WEB_LOG_DAYS_RE.match(text)
+    days = int(m.group(1)) if m and int(m.group(1)) <= 90 else WEB_LOG_DAYS
+    want = (WEB_JOURNAL_TEXT % days).encode()
+    if _web_read(WEB_JOURNAL_CONF) != want:
+        _web_write(WEB_JOURNAL_CONF, want, WEB_FILE_ROOT)
+        _run_quiet([resolve("systemctl"), "try-restart", WEB_JOURNAL_UNIT], timeout=60)
 
 
 def _web_log_dir_first(guard, pw):

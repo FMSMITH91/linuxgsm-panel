@@ -287,7 +287,7 @@ def _s2_start():
         rc, out, calls, _conf, _t = _helper302(lambda: _H302.do_website_proxy_apply([arg], _doc302()), {})
         eq("website-proxy-apply %s (verb): the proxy is enabled AND restarted, so a running proxy loads the new file "
            "and one left running comes back after a reboot" % arg,
-           (rc, _systemctl302(calls)),
+           (rc, [c for c in _systemctl302(calls) if c[-1] != _H302.WEB_JOURNAL_UNIT]),       # its journal: part353
            (0, [["daemon-reload"], ["enable", _UNIT302], ["enable", "--now", _TIMER302], ["restart", _UNIT302]]))
     host = {"states": [_LOOPING302], "journal": "starting\n" + _BUSY_JSON302 + "\n"}
     rc, out, calls, conf, _t = _helper302(lambda: _H302.do_website_proxy_apply(["start"], _doc302()), host)
