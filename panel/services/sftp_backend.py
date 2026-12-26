@@ -356,7 +356,7 @@ class Backend:
         self.call(FSETSTAT, lambda m: (m.add_string(handle), pack_attrs(m, attrs)))
 
     def setstat_open(self, path, attrs):
-        """setstat of a file or folder through an open handle: the open is held to `hold`, a chmod by path is not."""
+        """Set the attributes of a file or folder through an open handle: the open is held to `hold`, a chmod by path is not."""
         mode = self.stat(path).get("mode", 0)
         if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
             raise BackendError(PERMISSION_DENIED, "Only a file's or a folder's permissions and times can be changed.")

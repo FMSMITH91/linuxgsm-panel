@@ -156,7 +156,7 @@ def _heads349(repo, tags):
 
 
 def _wp349(version, build="1"):
-    """WordPress's version check naming `version`, with that version's images on Docker Hub."""
+    """The WordPress version check naming `version`, with that version's images on Docker Hub."""
     up = {_WPAPI349: _json349.dumps({"offers": [{"response": "upgrade", "current": version}]}).encode()}
     up.update(_heads349("wordpress", {"%s-%s" % (version, t): "wp %s %s b%s" % (version, t, build) for t in _WPTAGS349}))
     return up
@@ -272,7 +272,7 @@ def _s349_release_gone():
 
 
 def _s349_source_down():
-    """WordPress 99.1 in use over the catalog's, then its version check down, then the registry, then both back."""
+    """Release 99.1 of WordPress in use over the catalog's, then its version check down, then the registry, then both back."""
     _day349(0, _wp349("99.1"))
     first = _wpstate349()
     _day349(7, _wp349("99.1"))
@@ -302,7 +302,7 @@ def _s349_files_changed():
 
 
 def _s349_new_images():
-    """phpBB's archive replaced under the same version on day 5: when it is taken, and with which checksum."""
+    """An archive of phpBB replaced under the same version on day 5: when it is taken, and with which checksum."""
     url = "https://download.phpbb.com/pub/release/3.3/3.3.99/phpBB-3.3.99.zip"
     api = {"https://version.phpbb.com/phpbb/versions.json": _json349.dumps({"stable": {"3.3": {"current": "3.3.99"}}}).encode()}
     out = []
@@ -313,7 +313,7 @@ def _s349_new_images():
 
 
 def _s349_wp_images_at_take():
-    """WordPress's image rebuilt while the release waits: the release is taken with the digest its tag has then."""
+    """The WordPress image rebuilt while the release waits: the release is taken with the digest its tag has then."""
     _day349(0, _wp349("99.1", "1"))
     _day349(6, _wp349("99.1", "2"))
     _day349(7, _wp349("99.1", "3"))
@@ -365,7 +365,7 @@ _DAYS349 = 200
 
 
 def _php_days349(rnd):
-    """PHP's tag on each day: rebuilt now and then, a bad build up for one, two or five days."""
+    """The PHP tag on each day: rebuilt now and then, a bad build up for one, two or five days."""
     n, bad, out = 0, 0, []
     for day in range(_DAYS349):
         n += rnd.random() < 0.12
@@ -381,7 +381,7 @@ def _released349(fmt, bad, on, bad_on):
 
 def _world349():
     """[(PHP's label, WordPress's version, its image build, Caddy's version, what is down)] for each day."""
-    rnd = _rnd349.Random(1224)
+    rnd = _rnd349.Random(1224)  # nosec B311 - a seeded, reproducible history, not a secret
     php = _php_days349(rnd)
     wp = _released349("99.%d", "99.66", (30, 75, 76, 140), (50, 51, 110))
     caddy = _released349("2.50.%d", "2.66.0", (20, 90, 150, 153), (60, 61, 62, 120))
@@ -472,7 +472,8 @@ eq("resolver: an archive replaced under the same version starts its age again an
    _clean349(_s349_new_images), ["", "", "", "e"])
 eq("resolver: a release is taken with the images its tags have on that day, not the ones first seen",
    _clean349(_s349_wp_images_at_take), ("99.1", _sha349("wp 99.1 php8.3-apache b3")))
-_old349, _mix349 = _clean349(_s349_migrated)
+_moved349 = _clean349(_s349_migrated)
+_old349, _mix349 = _moved349[0], _moved349[1]
 _was349 = (_PHP349 + _sha349("php 1"), _b1_349)
 eq("resolver: a result kept by release 2026.12.19 is read on: no pin moves at the next pass or under a changed catalog, "
    "and the digest it was waiting for is taken when its week is over",
