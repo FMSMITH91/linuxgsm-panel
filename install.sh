@@ -1653,6 +1653,7 @@ _fresh_fetch() {
             || die "Could not move the unfinished install at ${PANEL_DIR} aside. Move it away and run this again."
         warn "An unfinished install was at ${PANEL_DIR}; it is now at ${aside} (delete it when you no longer need it)."
     fi
+    rm -rf -- "${HELPER_DIR}"/.fresh.*     # of an install that was killed (this run holds the lock)
     install -d -o root -g root -m 0755 "${HELPER_DIR}" && FRESH_STAGE="$(mktemp -d "${HELPER_DIR}/.fresh.XXXXXX")" \
         || die "Could not create a folder under ${HELPER_DIR} to fetch the panel into. Nothing was installed."
     trap _fresh_abort EXIT
@@ -4108,6 +4109,61 @@ print(b.strip() if isinstance(b, str) else "")' 2>/dev/null)" || _b=""
     [[ -n "${_b}" ]] && [[ "${_b}" != "${TRUSTED_BRANCH}" ]] || return 0
     printf '%s' "${_b}"
 }
+
+# ── One installer at a time ──
+# Two runs at once (the panel's Update and a person over SSH, say) stop, replace and restart the same
+# service and folder under each other, and a rollback of one restores a snapshot the other took half-way.
+# So the first one takes a lock, and a second one stops, having changed nothing. It never waits: a panel's
+# update that waited would run later, on a decision made before. In /run, which only root writes, 0600: any
+# account that could open the file could hold it for good. A per-user install's is that account's own.
+INSTALL_LOCK="/run/linuxgsm-panel-install.lock"
+if [[ "${RUN_AS_ROOT}" -ne 1 ]]; then
+    INSTALL_LOCK="/run/user/$(id -u)/linuxgsm-panel-install.lock"
+    [[ -w "${INSTALL_LOCK%/*}" ]] || INSTALL_LOCK="${HOME}/.linuxgsm-panel-install.lock"
+fi
+
+# When process $1 started (field 22 of its stat, after its name): with the pid, it names one process.
+_proc_start() {
+    local _s
+    _s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+    read -ra _s <<< "${_s##*) }"
+    printf '%s' "${_s[19]:-}"
+}
+
+# Is process $1 one this run was started from (this script calling itself)?
+_proc_above() {
+    local _p=$$
+    while [[ "${_p}" =~ ^[0-9]+$ ]] && [[ "${_p}" -gt 1 ]]; do
+        _p="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/${_p}/status" 2>/dev/null)" || return 1
+        [[ "${_p}" != "$1" ]] || return 0
+    done
+    return 1
+}
+
+_take_install_lock() {
+    local _me _pid="" _start="" _try _fd=""
+    _me="$$ $(_proc_start "$$" || true)"
+    (umask 077; : >> "${INSTALL_LOCK}") 2>/dev/null || true
+    if ! command -v flock >/dev/null 2>&1 || [[ ! -w "${INSTALL_LOCK}" ]] || ! exec {_fd}>>"${INSTALL_LOCK}"; then
+        warn "Could not lock ${INSTALL_LOCK}: make sure no other install or update runs at the same time."
+        return 0
+    fi
+    if ! flock -n "${_fd}"; then
+        # Held: by the run it names, or by something that run started and left behind. Read again before the
+        # second is believed: a run that took the lock this instant has not written its name yet.
+        for _try in 1 2 3; do
+            read -r _pid _start < "${INSTALL_LOCK}" || true
+            if [[ "${_pid}" =~ ^[0-9]+$ ]] && [[ "$(_proc_start "${_pid}" || true)" = "${_start:-none}" ]]; then
+                if _proc_above "${_pid}"; then return 0; fi
+                die "Another install or update of the panel is already running on this host (process ${_pid}).
+     Nothing was changed. Wait for it to finish, then run this again if it is still needed."
+            fi
+            [[ "${_try}" -eq 3 ]] || sleep 1
+        done
+    fi
+    printf '%s\n' "${_me}" > "${INSTALL_LOCK}" || true
+}
+_take_install_lock
 
 # ── Is this a fresh install or an update of an existing one? ──
 IS_UPDATE=0

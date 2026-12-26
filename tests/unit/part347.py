@@ -8,6 +8,7 @@
    that is not the snapshot's goes, a failing chown or a stop half-way does not leave the panel down.
 3. uninstall.sh on a machine that hosts websites: it says they stop working before it asks, and names what it leaves.
 4. The helper's 30-minute limit on the installer: it is asked to stop and gets to finish its own recovery.
+5. install.sh: a second run while one is working stops, a nested one does not, nothing left over blocks the next.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -451,3 +452,57 @@ check("helper self-update: ...with minutes to do it in, before it is killed",
 _l347 = _limit347("l-ok", 'echo ran >> "$0.log"; exit 3\n', slow=False)
 check("helper self-update: ...while one that ends in time is reported by its own exit status (control)",
       _l347 == ("3", "ran"), repr(_l347))
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 5. install.sh: one run at a time
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# From the lock to the fresh-or-update decision, as install.sh runs them.
+_GATE347 = _cut347(_INS347, "\n# ── One installer at a time ──",
+                   "\n# ═════════════════════════════════════════════════════════\n# UPDATE PATH")
+
+
+def _gate347(d, after="", before=""):
+    """A script holding install.sh's lock and its decision over the panel folder in `d`, then `after`."""
+    path = os.path.join(d, "gate-%d.sh" % len(os.listdir(d)))
+    _put347(path, "set -euo pipefail\nPANEL_DIR=%s/panel\nUNIT_FILE=%s/unit\nPANEL_USER=%s\nRUN_AS_ROOT=1\n"
+            % (d, d, _ME347) + _ASROOT347 + _PLACE347 + _fn347(_INS347, "_panel_started_run") + before
+            + _GATE347.replace("/run/linuxgsm-panel-install.lock", d + "/lock") + "\necho WENT-ON\n" + after, 0o700)
+    return path
+
+
+_ld347 = _dir347("lock")
+_first347 = _gate347(_ld347, 'echo > "%s/held"\nread -r _ || true\n' % _ld347)
+_p347 = _sp347.Popen(["bash", _first347], stdin=_sp347.PIPE, stdout=_sp347.DEVNULL,  # nosec B603 B607 - own script
+                     stderr=_sp347.STDOUT)
+try:
+    for _ in range(400):
+        if os.path.exists(os.path.join(_ld347, "held")) or _p347.poll() is not None:
+            break
+        _time347.sleep(0.05)
+    _k347 = _bash347("bash " + _gate347(_ld347), _ld347)
+finally:
+    _p347.stdin.close()
+    _p347.wait(30)
+check("install.sh: a second run while one is working stops at once, names it, and changes nothing",
+      _k347[0] == 1 and "already running on this host (process %d)" % _p347.pid in _k347[1] and "WENT-ON" not in _k347[1],
+      repr(_k347))
+_k347 = _bash347("bash " + _gate347(_ld347), _ld347)
+check("install.sh: ...and once that one has ended, the next run goes on (control)", _k347 == (0, "WENT-ON\n"), repr(_k347))
+check("install.sh: the lock is its owner's alone to open, so no other account can hold it",
+      os.stat(os.path.join(_ld347, "lock")).st_mode & 0o777 == 0o600, "")
+_k347 = _bash347("bash " + _gate347(_ld347, "bash %s\n" % _gate347(_ld347)), _ld347)
+check("install.sh: a run started by the run that holds the lock goes on (the script calling itself)",
+      _k347 == (0, "WENT-ON\nWENT-ON\n"), repr(_k347))
+_k347 = _bash347("bash %s\nbash %s\n" % (_gate347(_ld347, "sleep 20 >/dev/null 2>&1 &\necho $! > %s/kid\n" % _ld347),
+                                        _gate347(_ld347)), _ld347)
+os.kill(int(_text347(_ld347, "kid")), 15)
+check("install.sh: ...and a run that ended does not hold up the next through something it left running",
+      _k347 == (0, "WENT-ON\nWENT-ON\n"), repr(_k347))
+_k347 = _bash347("bash " + _gate347(_ld347, before="flock() { return 127; }\ncommand() { [ \"$2\" != flock ] && "
+                                                   "builtin command \"$@\"; }\n"), _ld347)
+check("install.sh: a host with no flock is warned and installs as before",
+      _k347[0] == 0 and "WARN Could not lock" in _k347[1] and _k347[1].endswith("WENT-ON\n"), repr(_k347))
+_f347 = _fresh347("f-killed", setup='mkdir -p "$HELPER_DIR/.fresh.old/tree"\n')
+check("install.sh: a staging folder an install that was killed left behind is removed by the next one",
+      _f347[0] == 0 and _stages347(_f347[3]) == [], repr((_f347, _stages347(_f347[3]))))
