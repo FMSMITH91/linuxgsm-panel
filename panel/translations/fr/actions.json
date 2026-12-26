@@ -96,7 +96,6 @@
   "Not imported:": "Non importé :",
   "Not in its LinuxGSM config: read from LinuxGSM when imported": "Absent de sa configuration LinuxGSM : lu depuis LinuxGSM à l'importation",
   "Incorrect password.": "Mot de passe incorrect.",
-  "Invalid authentication code or backup code.": "Code d'authentification ou code de secours invalide.",
   "Invalid username or password.": "Nom d'utilisateur ou mot de passe invalide.",
   "Pick a file or a folder to download, not the whole home directory.": "Choisissez un fichier ou un dossier à télécharger, pas tout le répertoire personnel.",
   "Please sign in to continue.": "Veuillez vous connecter pour continuer.",

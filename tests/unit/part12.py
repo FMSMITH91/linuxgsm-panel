@@ -1892,7 +1892,7 @@ try:
             raise r
         return r
 
-    def _sf_write_cfg(remote, user, lgsm, settings):
+    def _sf_write_cfg(remote, user, lgsm, settings, literal=False):
         _sf_writes.append(("cfg", user, lgsm, dict(settings)))
         r = _sf_write_result[0]
         if isinstance(r, Exception):

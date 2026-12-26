@@ -31,7 +31,7 @@ check.
 
 ### Customers (websites)
 
-A customer is an ordinary panel account in a **customer group**, made by the Websites page's *Add customer*. Below a superadmin, nobody can give a customer group anything but `view_websites`, `edit_website_files`, `manage_website` and `create_websites`, nor any host or game server, so a customer sees only their own sites. Customers must set up 2FA before using the panel (Settings, on by default, OWASP's recommended value). A delegated admin cannot join, edit or hand out a group that reaches a site they cannot reach themselves with the same permission, nor take over (edit or delete) an account that can.
+A customer is an ordinary panel account in a **customer group**, made by the Websites page's *Add customer*. Below a superadmin, nobody can give a customer group anything but `view_websites`, `edit_website_files`, `manage_website` and `create_websites`, nor any host or game server, so a customer sees only their own sites. Customers must set up 2FA before using the panel (Settings, on by default, OWASP's recommended value). A delegated admin cannot join, edit or hand out a group that reaches a site they cannot reach themselves with the same permission, nor take over (edit or delete) an account that can. The same goes for a permission added to a group, a host given to a group with `manage_websites`, a customer added, and an invite when it is redeemed: each needs the permission on that very website or host, not just on some other one.
 
 ### The panel owner
 
@@ -56,7 +56,7 @@ it is also where you manage them: **Add a database** (choose the game server, gi
 **Manage** button per database that opens it:
 
 - **Connection**: host, port, database, user and password, each with a copy button (revealing or copying
-  the password is audited). The password shows as dots until **Show the password** is pressed, and goes back to
+  the password is audited, and asks for your own password again when you signed in a while ago). The password shows as dots until **Show the password** is pressed, and goes back to
   dots by itself after 30 seconds or when you leave the tab.
 - **Tables**: each table's approximate row count, size and columns, and its rows 50 at a time. Long values
   are cut (**Show all** reads the whole one), binary values show their length, and a NUL character inside

@@ -127,6 +127,7 @@ def _install():
     from panel.ops.ssh_manager import portscan as _sm_ps
     # The SFTP service's: the broker starts the service, the backend starts sftp-server as a game account.
     from panel.services import sftp_backend as _sftp_bk, sftp_broker as _sftp_br
+    from panel.core import pattern_match as _pat      # runs a custom command's pattern in a child Python
 
     # ONE shim object, shared by every target — not one per module. The real `subprocess` IS one
     # object that all of them import, and a test that reaches for it expects that: part01 patches
@@ -139,7 +140,8 @@ def _install():
     _shim = _make_shim(_greened)
     _targets = (system_ops, backup, db_maintenance, tailscale_integration, terminal_session,
                 _dr_systemd, _dr_install, _dr_network,
-                _sm_core, _sm_cron, _sm_files, _sm_game, _sm_fw, _sm_gmod, _sm_hosts, _sm_ps, _sftp_bk, _sftp_br)
+                _sm_core, _sm_cron, _sm_files, _sm_game, _sm_fw, _sm_gmod, _sm_hosts, _sm_ps, _sftp_bk, _sftp_br,
+                _pat)
     for mod in _targets:
         if getattr(mod, "subprocess", None) is not None:
             mod.subprocess = _shim

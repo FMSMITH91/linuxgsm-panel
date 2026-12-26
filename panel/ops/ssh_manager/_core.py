@@ -24,8 +24,7 @@ from panel.core.config import decrypt_secret
 from panel.core.stdin_chunks import stdin_bytes as _stdin_bytes, stdin_pieces as _stdin_pieces, write_channel_stdin
 from panel.core.validation import HOST_RE as _HOST_RE, canonical_host, checked_key_path, global_ipv4, oserror_text
 from panel.security import privileged as _priv
-from panel.ops import live_read as _live
-from panel.ops import netdev as _netdev
+from panel.ops import conn_changes as _conn_changes, live_read as _live, netdev as _netdev
 # ── Per-remote caches, and forgetting a host that no longer exists ────────────────────────────
 # Several modules in this package memoise an answer PER HOST, keyed by RemoteServer.id. A
 # remote_server table without AUTOINCREMENT (one panel/db/id_sequence.py could not rebuild) hands
@@ -244,6 +243,7 @@ def _register_remote_invalidation():
             if not any(state.attrs[a].history.has_changes()
                        for a in _CONN_IDENTITY_ATTRS + _CONN_AUTH_ATTRS):
                 return      # a rename or a stats-cache write must not churn the pool
+            _conn_changes.note(target)      # before the closes, which yield
             # The key this ROW opened (correct even when host/user/port have just been rewritten),
             # and the key it spells NOW (the case where only the credential moved).
             _close_key(_remote_conn_keys.get(target.id))
@@ -266,6 +266,7 @@ def _register_remote_cache_invalidation():
     @event.listens_for(RemoteServer, "after_delete")
     def _forget_remote(_mapper, _connection, target):
         try:
+            _conn_changes.note(target)      # a client still connecting to it is not pooled for no one
             forget_remote_caches(target.id)
         except Exception:
             _log.debug("per-remote cache prune failed for a deleted remote", exc_info=True)
@@ -1170,6 +1171,7 @@ def get_connection(server, force_new=False, pooled=True):
         return None
 
     key = _conn_key(server.username, server.host, server.port)
+    read_at = _conn_changes.read_at(server)
     cached = _live_pooled_client(key, force_new)
     if cached is not None:
         return cached
@@ -1179,6 +1181,7 @@ def get_connection(server, force_new=False, pooled=True):
 
     if not pooled:
         return client      # caller owns it — see the docstring
+    _conn_changes.refuse_replaced(server, read_at, client)
     return _pool_client(server, key, client, force_new)
 
 
@@ -1435,10 +1438,7 @@ def _pool_client(server, key, client, force_new):
             # Another green thread finished connecting to the same host while we were busy
             # doing our own (yielding) network I/O. Keep theirs and close ours so the extra
             # client doesn't leak a socket/transport thread.
-            try:
-                client.close()
-            except Exception:  # nosec B110
-                _log.debug("closing redundant duplicate connection", exc_info=True)
+            _close_quietly(client)
             if getattr(server, "id", None) is not None:
                 _remote_conn_keys[server.id] = key   # this row is holding THEIR client now
             return existing

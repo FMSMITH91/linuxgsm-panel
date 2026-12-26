@@ -546,23 +546,20 @@ def totp_provisioning_uri(secret, username, issuer="LinuxGSM Panel"):
 
 
 def verify_totp(secret, code):
-    """True if `code` is valid for `secret` now (±1 step for clock skew)."""
-    import pyotp
-    if not secret or not code:
-        return False
-    try:
-        return pyotp.TOTP(secret).verify(str(code).strip().replace(" ", ""), valid_window=1)
-    except Exception:
-        return False
+    """True if `code` is valid for `secret` now (verify_totp_step's window)."""
+    return verify_totp_step(secret, code) is not None
 
 
 def verify_totp_step(secret, code):
     """The TOTP timestep `code` matches for `secret`, or None if it matches none of them.
 
-    The steps tried are this one, and one either side for clock skew.
+    The steps tried are this one and the one before it, for the time a code takes to be typed and sent (OWASP
+    Multifactor Authentication Cheat Sheet, "TOTP Seeds and Validation Window": the current step and at most
+    one previous). Not the next one: a phone whose clock runs ahead is told to check it, rather than every
+    account accepting a third code.
 
     verify_totp() answers only yes/no, which is not enough to stop a replay: the same code stays
-    valid for ~90 seconds, so a code observed once (a phishing proxy, a shoulder-surf, a leaked
+    valid for ~60 seconds, so a code observed once (a phishing proxy, a shoulder-surf, a leaked
     log) works again for the rest of its window. Returning WHICH step matched gives the caller
     something to record, so it can refuse a step it has already accepted.
 
@@ -576,7 +573,7 @@ def verify_totp_step(secret, code):
     try:
         totp = pyotp.TOTP(secret)
         now = int(time.time())
-        for delta in (0, -1, 1):
+        for delta in (0, -1):
             t = now + delta * totp.interval
             if hmac.compare_digest(str(totp.at(t)), entered):
                 return t // totp.interval
@@ -2387,10 +2384,10 @@ def _my_group_reach(user):
     mine_servers = {gs.id for gs in get_user_servers(user)}
     # ...and the custom commands, the fourth thing membership hands over (see custom_command_ids).
     mine_commands = custom_command_ids(user)
-    # ...and the websites, paired with the permission held on each (websites_access.held_pairs): a group
+    # ...and the websites, paired with the permission held on each (websites_access.held_grants): a group
     # is reached per (permission, site), the way site_for decides.
-    from panel.services.websites_access import held_pairs
-    return mine, mine_remotes, mine_commands, mine_servers, held_pairs(user)
+    from panel.services.websites_access import held_grants
+    return mine, mine_remotes, mine_commands, mine_servers, held_grants(user)
 
 
 def _group_within_reach(g, reach):
@@ -2409,9 +2406,9 @@ def _row_ids(rows):
 
 
 def _group_site_pairs(g):
-    """The (website permission, site id) pairs group `g` grants."""
-    from panel.services.websites_access import group_pairs
-    return group_pairs(g)
+    """The (website permission, site id) pairs, and whole-host website grants, group `g` gives."""
+    from panel.services.websites_access import group_grants
+    return group_grants(g)
 
 
 def _pairs_within(pairs, held):
@@ -2485,8 +2482,8 @@ def _reach_within_actors(actor, target, mine):
         return False
     # ...and the websites: a peer who can run a customer's site is someone to become, whatever
     # permissions the two share.
-    from panel.services.websites_access import held_pairs
-    if not _pairs_within(held_pairs(target) or set(), mine("sites", lambda: held_pairs(actor))):
+    from panel.services.websites_access import held_grants
+    if not _pairs_within(held_grants(target) or set(), mine("sites", lambda: held_grants(actor))):
         return False
     return ({g.id for g in get_user_servers(target)}
             <= mine("servers", lambda: {g.id for g in get_user_servers(actor)}))

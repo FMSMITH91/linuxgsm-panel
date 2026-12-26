@@ -1600,15 +1600,14 @@ def create_app():
     app.config["PANEL_COMMIT"] = PANEL_COMMIT
     _attach_debug_logging(app, cfg)
 
-    # One-time nudge for installs still sitting on the previous, longer session defaults
-    # (12h idle / 14d remember) → the tighter 8h / 3d. Only touches values left at the old
-    # default, so a deliberately-customized value is never overwritten. Runs once: after
-    # the bump the condition is false, so it won't fire again.
-    _cfg_changed = False
-    if cfg.get("session_lifetime_hours") == 12:
+    # One-time nudge for installs still sitting on the previous, longer session defaults (12h idle / 14d
+    # remember) → the tighter 8h / 3d. Only while no Settings save has stored session_idle_minutes: from then
+    # on a 14 is the operator's own choice, and it went back to 3 at every start.
+    _cfg_changed, _old_form = False, "session_idle_minutes" not in cfg
+    if _old_form and cfg.get("session_lifetime_hours") == 12:
         cfg["session_lifetime_hours"] = 8
         _cfg_changed = True
-    if cfg.get("remember_days") == 14:
+    if _old_form and cfg.get("remember_days") == 14:
         cfg["remember_days"] = 3
         _cfg_changed = True
     if _cfg_changed:

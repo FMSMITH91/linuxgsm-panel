@@ -588,12 +588,16 @@ def _h_auth_kbd(_app, req, spawn):
     slot, _left = account_guard.account_reserve(name, now)
     if slot is None:
         return _kbd_fail(ip, name, now, None, "sign-ins for this name are paused after repeated failures")
+    # The epoch the password is checked against, read before the hash yields. Read after it, a password reset
+    # landing meanwhile gave the session proved with the old password the new epoch; with this one, _session_user
+    # ends it at its first operation.
+    epoch = user.auth_epoch or 0 if user is not None else 0
     why = _kbd_refusal(user, req)
     if why:
         return _kbd_fail(ip, name, now, slot, why)
     account_guard.account_release(slot)
     _release_failure(ip, now)
-    return {"ok": True, "uid": user.id, "epoch": user.auth_epoch or 0, "name": user.username}
+    return {"ok": True, "uid": user.id, "epoch": epoch, "name": user.username}
 
 
 def _kbd_refusal(user, req):

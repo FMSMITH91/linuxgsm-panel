@@ -474,6 +474,9 @@ def _no_store(resp):
 
 def _reveal_answer(gs, r):
     """POST: the database's password, for the viewer's own screen or clipboard; audited, never logged."""
+    if _BUSY.get(r.id) == "password":
+        # A reset is running: the stored password is the one it is replacing, about to stop working.
+        return _say(409, _BUSY_SAID["password"])
     secret = decrypt_secret(r.secret)
     if not secret:
         return _say(500, "The stored password can't be read on this panel.")
@@ -1096,6 +1099,8 @@ def _server_routes(app):
         """The database's password, for the viewer's screen or clipboard (audited, not stored)."""
         if not has_permission(current_user, MANAGE_DATABASES):
             return _say(403, _DENIED)
+        if step_up_needed():          # as a website database's reveal and the admin login's: the password again
+            return step_up_refusal()
         return _row_action(server_id, db_id, _reveal_answer, "reveal")
 
     @app.route("/api/server/<int:server_id>/databases/<int:db_id>/reset-password", methods=["POST"])
