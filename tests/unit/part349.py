@@ -137,7 +137,6 @@ eq("add-on JSON nested too deep to read (health, events, a command's answer, the
 # ── 2. the upstream resolver: the pins in use only ever move forward ────────────────────────────
 _FLOOR349 = _up343._FLOOR343
 _PHP349 = "docker.io/library/php@"
-_REG349 = "https://registry-1.docker.io/v2/library/%s/manifests/%s"
 _WPAPI349 = _src349.WP_CHECK
 _CADDY_API349 = "https://api.github.com/repos/caddyserver/caddy/releases?per_page=10"
 _WPTAGS349 = ("php8.3-apache", "php8.4-apache", "php8.5-apache")
@@ -399,8 +398,8 @@ def _world_up349(world, day):
     php, wp, build, caddy, down = world[day]
     first = min(d for d in range(day + 1) if world[d][3] == caddy)
     up = {**_php_up349(php), **_wp349(wp, str(build)), **_caddy_up349(caddy, _up343._T0343 + first * _up343._DAY343)}
-    for source, test in (("wp", lambda u: u == _WPAPI349), ("github", lambda u: "api.github.com" in u),
-                         ("hub", lambda u: "registry-1.docker.io" in u)):
+    for source, test in (("wp", lambda u: u == _WPAPI349), ("github", lambda u: u.startswith("https://api.github.com/")),
+                         ("hub", lambda u: u.startswith("https://registry-1.docker.io/"))):
         if source in down:
             up.update({u: OSError("down") for u in up if test(u)})
     return up

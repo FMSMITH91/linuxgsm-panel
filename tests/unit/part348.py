@@ -198,7 +198,7 @@ def _loop348():
     try:
         _ua348.loop(_p9)
     except _Stop348:
-        pass
+        pass  # nap() ends the loop that never returns: one pass is what was asked for
     finally:
         _ua348.time = real
     _db348.session.expire_all()
