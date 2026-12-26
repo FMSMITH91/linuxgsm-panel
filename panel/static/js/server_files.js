@@ -308,8 +308,9 @@ function saveConfig(ev){
         // badge on the fields we just wrote — they're now overrides in the instance .cfg.
         var inst=document.getElementById('cfg-form').getAttribute('data-cmpc-inst')||'';
         document.querySelectorAll('#cfg-groups [data-key]').forEach(function(i){
-          i.setAttribute('data-orig', i.value);
+          // What was SENT, not what the field holds now: one changed while the save ran is still unsaved.
           if(settings.hasOwnProperty(i.getAttribute('data-key'))){
+            i.setAttribute('data-orig', settings[i.getAttribute('data-key')]);
             var b=i.parentElement.querySelector('.cfg-set-badge');
             if(b){ b.textContent=inst; b.className='badge cfg-set-badge fs-r55 bg-info text-dark'; }
           }
@@ -1840,9 +1841,10 @@ function saveAlerts(btn){
   fetch(MOUNT+'/api/server/'+serverId+'/alerts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:values})})
     .then(r=>r.json()).then(function(d){
       alertsMsg((d.success?'✓ ':'✗ ')+(d.message||''), d.success?'text-success':'text-danger'); if(btn) btn.disabled=false;
-      // What was saved is the new baseline, so a second Save does not post it again.
+      // What was saved is the new baseline, so a second Save does not post it again: the values sent, so
+      // a field changed while the save ran is still unsaved.
       if(d.success) document.querySelectorAll('[data-alert-toggle],[data-alert-key]').forEach(function(el){
-        el.setAttribute('data-orig', el.hasAttribute('data-alert-toggle') ? (el.checked ? 'on' : 'off') : el.value);
+        var k = el.getAttribute('data-alert-toggle') || el.getAttribute('data-alert-key'); if(values.hasOwnProperty(k)) el.setAttribute('data-orig', values[k]);
       });
     })
     .catch(function(){ alertsMsg('✗ Save failed','text-danger'); if(btn) btn.disabled=false; });
