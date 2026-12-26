@@ -494,6 +494,9 @@ def _sources352():
     check("discord bot: a refused command is logged without the sender's id, and the sender is still told their own",
           len(said) == 1 and "665544332211009988" not in said[0] and "665544332211009988" in "".join(replies),
           repr((said, replies)))
+
+
+def _build352():
     out = "\n".join(["> zephyrclinic@1.0.0 build", "npm error code E404", "npm error 404 https://registry.hollowpine.example/x",
                      "build_rc=1"])
     _p9_patch(_sw352, "_ids", lambda remote, site: ((1000, 1000), {}))
@@ -637,7 +640,7 @@ def _cleanup352():
 
 try:
     for _section352 in (_lock_push352, _lock_monitor352, _lock_domain352, _retry_push352, _retry_transport352,
-                        _retry_channels352, _retry_report352, _daily352, _report352, _sources352, _reboot352, _link352,
+                        _retry_channels352, _retry_report352, _daily352, _report352, _sources352, _build352, _reboot352, _link352,
                         _long_page352, _packing352):
         _p9_arm(who="part352")
         try:
