@@ -838,11 +838,13 @@ def _admin_reveal_answer(remote):
 
 # ── databases kept after their server was removed from the panel ────────────────────────────────
 def _orphans(remote_id):
-    return GameDatabase.query.filter_by(remote_id=remote_id, game_server_id=None).order_by(GameDatabase.id).all()
+    """Databases on this host that belong to no game server and no website (one a website uses is not left over)."""
+    return GameDatabase.query.filter_by(remote_id=remote_id, game_server_id=None, website_id=None).order_by(
+        GameDatabase.id).all()
 
 
 def _orphan_delete_answer(remote, db_id):
-    """POST {"confirm": name}: drop a database whose server is gone from the panel."""
+    """POST {"confirm": name}: drop a database whose server or website is gone from the panel, held for "delete"."""
     r = next((o for o in _orphans(remote.id) if o.id == db_id), None)
     if r is None:
         return _say(404, _NO_SUCH)
@@ -851,6 +853,16 @@ def _orphan_delete_answer(remote, db_id):
     local = _host_row(remote.id)
     if _net.admin_target(remote, local, r)[0] is None:
         return _say(409, _NOT_READY)
+    with database_claim(r.id, "delete") as running:
+        if running is not None:
+            log_action(current_user, "db_delete", target=remote.name, success=False, remote=remote,
+                       detail="%s (refused: %s)" % (r.name, _BUSY_SAID[running]))
+            return _say(409, _BUSY_SAID[running])
+        return _orphan_dropped(remote, local, r)
+
+
+def _orphan_dropped(remote, local, r):
+    """Drop `r` on its host and forget its row; the delete's answer and audit row."""
     name = r.name
     with _r20b_audit_on_raise("db_delete", target=remote.name, detail=name, remote=remote):
         ok, said = drop_row(remote, local, r, None)

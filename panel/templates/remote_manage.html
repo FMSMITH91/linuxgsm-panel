@@ -1158,13 +1158,13 @@
 </div>
 {% endif %}
 
-{# Databases kept on this host after their game server was removed from the panel (routes/databases.py).
+{# Databases kept on this host after their game server or website was removed from the panel (routes/databases.py).
    Hidden (d-none, which the tab switch leaves alone) until host_databases.js finds one. #}
 {% if db_tab().manage %}
 <div class="card mt-3 d-none" data-mtab="overview" id="host-db-card">
-  <div class="card-header"><i class="bi bi-database"></i> Databases with no game server</div>
+  <div class="card-header"><i class="bi bi-database"></i> Databases with no game server or website</div>
   <div class="card-body">
-    <p class="small text-secondary mb-2">These databases belonged to game servers that were removed from the panel. Delete one you no longer need: a copy is kept on the host for 30 days.</p>
+    <p class="small text-secondary mb-2">These databases belonged to game servers or websites that were removed from the panel. Delete one you no longer need: a copy is kept on the host for 30 days.</p>
     <ul class="list-unstyled mb-0 d-flex flex-column gap-1" id="host-db-list"></ul>
   </div>
 </div>
