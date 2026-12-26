@@ -6038,8 +6038,9 @@ check("register_routes: helper closures inside it <= %d (currently %d)"
 # connect and disconnect (step-up), delete a record the panel made, and a site's records, plan and apply (site_for).
 # 404, was 403: panel/routes/websites.py's status of a site's Update running in the background (site_for with
 # MANAGE_WEBSITES, read only).
-check("register_routes: every one of the 404 views is still accounted for",
-      len(_rr_views) + _MOVED_VIEWS == 404,
+# 403, was 404: the app install's undo route is gone (Delete removes a failed install).
+check("register_routes: every one of the 403 views is still accounted for",
+      len(_rr_views) + _MOVED_VIEWS == 403,
       "views inside=%d, moved out=%d" % (len(_rr_views), _MOVED_VIEWS))
 # These two use current_app, which only equals the closed-over `app` inside a request — every
 # caller is a view, so that holds. If they drift back inside a closure, the reasoning stops being

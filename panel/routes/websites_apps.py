@@ -28,7 +28,6 @@ from panel.core.clock import utcnow
 from panel.db.models import Website, db
 from panel.ops.ssh_manager import websites as _sw
 from panel.routes import websites as _w
-from panel.security.auth import MANAGE_WEBSITES
 from panel.services import website_progress as _progress
 from panel.services import websites as _svc
 from panel.services import websites_access as _wa
@@ -483,20 +482,3 @@ def register(app):
         if not _wa.can_create(current_user):
             abort(404)
         return _start(_w.body())
-
-    @app.route("/websites/<int:site_id>/install/undo", methods=["POST"])
-    @login_required
-    def website_install_undo(site_id):
-        import json
-        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        with _LOCK:
-            running = (_JOBS.get(site.id) or {}).get("state") == "running"
-        if running or site.state != "creating" or not site.app_recipe:
-            return _w.say(409, "Only an app install that stopped part-way can be undone.")
-        failed = undo(site, _safe_steps(site), json.loads(site.install_steps_done or "[]"))
-        if failed:
-            return _w.acted(site, "website_app_install", False, "NOT undone: " + "; ".join(failed))
-        _w.audit(site, "website_app_install", "an install cut short was undone")
-        db.session.delete(site)
-        db.session.commit()
-        return _w.done(True, "The half-installed website was removed.")
