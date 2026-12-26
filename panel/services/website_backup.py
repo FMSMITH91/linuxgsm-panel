@@ -196,11 +196,18 @@ class _Listing:
         if kind == "l":
             self.links.add(path)
             return soft is not None and path not in self.seen and link_inside(path, _unquote(soft))
-        if kind == "h" and (hard is None or path in self.seen or _unquote(hard) not in self.files):
-            return False
-        if kind != "d":
+        if kind == "h":
+            return self._hard_ok(path, hard)
+        if kind == "-":
             self.files.add(path)
-        return kind == "h" or (soft is None and hard is None)
+        return soft is None and hard is None
+
+    def _hard_ok(self, path, target):
+        """Whether the hard link `path` is new here and names a file earlier in this archive."""
+        if target is None or path in self.seen or _unquote(target) not in self.files:
+            return False
+        self.files.add(path)
+        return True
 
 
 def archive_problem(lines):

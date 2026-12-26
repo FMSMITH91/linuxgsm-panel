@@ -52,6 +52,7 @@ from panel.services import website_claims as _claims348
 from panel.services import website_disk as _wd348
 
 _TREE348 = _tmp348.mkdtemp(prefix="lgsm-unit-p348-")
+_BLANK348 = ""
 _ROWS348 = {"sites": [], "remotes": [], "users": [], "groups": []}
 _CALLS348 = []          # (what, site id, extra) per stand-in host call
 _ALERTS348 = []
@@ -345,7 +346,7 @@ def _s2_oldest(host, su):
         _create348(su, site)
         os.utime(_home348(site.account) + "/site/backups/" + _backups348(site)[-1], (1000 * (n + 1),) * 2)     # apart by age
     oldest = _backups348(site)[0]
-    code, said = _restore348(su, site, oldest)
+    code = _restore348(su, site, oldest)[0]
     eq("backups (POST /websites/<id>/backups/restore, real tar): restoring the oldest kept backup puts it back and keeps it",
        (code, _text348(_html348(site, "index.php")), oldest in _backups348(site)), (200, "first", True))
     _create348(su, site)
@@ -435,7 +436,7 @@ def _s2_dumps(host, su):
     _write348(_html348(site, "index.php"), "old")
     _create348(su, site)
     before = _backups348(site)[0]
-    row = GameDatabase(remote_id=host.id, website_id=site.id, name="ws%d_app" % site.id, secret="")
+    row = GameDatabase(remote_id=host.id, website_id=site.id, name="ws%d_app" % site.id, secret=_BLANK348)
     _db348.session.add(row)
     _db348.session.commit()
     try:

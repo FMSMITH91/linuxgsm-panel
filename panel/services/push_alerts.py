@@ -88,9 +88,9 @@ _TEST_TITLE = "Test alert"
 _TEST_BODY = "Alerts reach this device."
 _FOLDED_TITLE = "{n} alerts"
 # The page a panel-wide alert opens, relative to the panel's root.
-_PAGE = {"update_available": "settings", "auto_update_failed": "updates", "website_disk": "websites", "backup_failed": "server-management", "admin_login": "logs",
-         "admin_bruteforce": "logs", "account_locked": "logs", "ip_banned": "logs", "ban_spike": "logs",
-         "account_change": "users", "credential_change": "logs", "twofa_enforced": "users"}
+_PAGE = {"update_available": "settings", "auto_update_failed": "updates", "website_disk": "websites",
+         "backup_failed": "server-management", "admin_login": "logs", "admin_bruteforce": "logs", "account_locked": "logs", "ip_banned": "logs",
+         "ban_spike": "logs", "account_change": "users", "credential_change": "logs", "twofa_enforced": "users"}
 
 _QUEUE_MAX = 200
 _BATCH_MAX = 50

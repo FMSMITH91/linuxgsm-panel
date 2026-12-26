@@ -692,6 +692,13 @@ def setting_up(site_id):
     return site_id in _INSTALLING or job_running(site_id)
 
 
+def _keeps_state(site, ok, said):
+    """Whether an install, update or rebuild that answered (`ok`, `said`) leaves the site's state as it was."""
+    if site.state == "removing" or (site.state == "creating" and site.app_recipe):
+        return True
+    return ok and said == _sw.OK_KEPT_STOPPED
+
+
 def note_run_state(site, ok, said):
     """Record on `site` what an install, update or rebuild that ran it left (committed).
 
@@ -699,9 +706,7 @@ def note_run_state(site, ok, said):
     failed with the reason. A site being made by an app install or being removed keeps its state, and so does one
     that was stopped and only got its new files (OK_KEPT_STOPPED).
     """
-    if site.state == "removing" or (site.state == "creating" and site.app_recipe):
-        return
-    if ok and said == _sw.OK_KEPT_STOPPED:
+    if _keeps_state(site, ok, said):
         return
     if ok and site.disk_state == "stopped":
         _disk.forget(site)          # it runs again: its disk use is measured at the next pass
@@ -746,6 +751,14 @@ def _add_route(app):
         return _add(body())
 
 
+def _first_domain(site, data):
+    """Add the add form's domain to the new `site`: what to say about it ("" when none was given or all is well)."""
+    from panel.routes import websites_domains
+    if not field(data, "domain"):
+        return ""
+    return websites_domains.add_first(site, field(data, "domain"), data.get("confirm_shared") in (True, "1", "true", "on")) or ""
+
+
 def _add(data):
     """Add the site the add form describes (the route has checked can_create)."""
     remote, group, refusal = add_target(data)
@@ -757,9 +770,7 @@ def _add(data):
     site = new_site(remote, name, kind, group, extra)
     if site is None:
         return say(403, S_QUOTA)
-    from panel.routes import websites_domains
-    shared_ok = data.get("confirm_shared") in (True, "1", "true", "on")
-    dom_said = websites_domains.add_first(site, field(data, "domain"), shared_ok) if field(data, "domain") else None
+    dom_said = _first_domain(site, data)
     audit(site, "website_create", "created a %s website on %s%s" % (kind, remote.name, " for %s" % group.name if group else ""))
     start_install(site)
     return jsonify({"success": True, "id": site.id, "message": i18n.tr("Website added. It is being set up."),
@@ -1165,6 +1176,11 @@ def _egress_refusal(site, form):
     return step_up_refusal() if changing and step_up_needed() else None
 
 
+def _limit_words(limits):
+    """The limits of a saved Settings form, for the audit log."""
+    return ["%s=%s" % (k, limits[k]) for k in sorted(limits) if k in LIMITS or k == "backup_keep"]
+
+
 def _settings(site, form):
     """The Settings form: {limits: {..., backup_keep}, access_log, full_egress, customer_note}."""
     limits = dict(form.get("limits")) if isinstance(form.get("limits"), dict) else {}
@@ -1177,8 +1193,7 @@ def _settings(site, form):
     refused = refused or _keep(site, limits)
     if refused is not None:
         return refused
-    words = ["%s=%s" % (k, limits[k]) for k in sorted(limits) if k in LIMITS or k == "backup_keep"]
-    words += _settings_flags(site, form)
+    words = _limit_words(limits) + _settings_flags(site, form)
     # The full-internet switch changes the site's network and WordPress's egress proxy: installed again, like a limit.
     changed += ["full_egress"] if bool(site.full_egress) != was["full_egress"] else []
     db.session.commit()

@@ -474,6 +474,15 @@ def _app_apply(site, fields, env_changed, was):
     return ok, said
 
 
+def _app_store(site, fields, env, env_changed):
+    """Store an app's changed `fields`, and its environment when that changed."""
+    for key, value in fields.items():
+        setattr(site, key, value)
+    if env_changed:
+        site.env_enc = encrypt_secret(json.dumps(env, sort_keys=True)) if env else ""
+    db.session.commit()
+
+
 def _app_save(site, form):
     """POST /app: the runtime, commands and port (administrators) and the environment (whoever runs the site)."""
     fields, problems = _app_fields(site, form)
@@ -487,11 +496,7 @@ def _app_save(site, form):
         return _w.say(507, over)
     env_changed = "env" in form or "env_remove" in form
     was = {key: getattr(site, key) for key in fields}
-    for key, value in fields.items():
-        setattr(site, key, value)
-    if env_changed:
-        site.env_enc = encrypt_secret(json.dumps(env, sort_keys=True)) if env else ""
-    db.session.commit()
+    _app_store(site, fields, env, env_changed)
     ok, said = _app_apply(site, fields, env_changed, was)
     return _w.acted(site, "website_app", ok, said or "Saved.", _app_words(fields, env, env_changed))
 
