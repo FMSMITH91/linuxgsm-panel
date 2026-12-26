@@ -11,6 +11,7 @@
 5. install.sh: a second run while one is working stops, a nested one does not, nothing left over blocks the next.
 6. and 7. The update check: commits signed as maintenance use up none of its questions to GitHub, and decide nothing.
 8. The port in the setup link: the one the running panel wrote down, never a stale one.
+9. uninstall.sh over a panel folder that is a link: the folder it names goes too, or is named.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -646,3 +647,37 @@ _running_port347()
 check("app.py: the panel's own start writes the port down",
       "wsgi_serve.serve(app, app.config[\"BOOT_BIND\"], port, ssl_args, on_listen=record_running_port)"
       in _read347("panel", "install", "app.py"), "")
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 9. uninstall.sh: a panel folder that is a link
+# ════════════════════════════════════════════════════════════════════════════════════════════
+_RMTREE347 = _cut347(_UNI347, "\n# ── Remove the panel files (with a guard", "\n# ── Root-owned pieces a PER-USER install creates too")
+
+
+def _unlink347(tag, *files, keep=False):
+    """The uninstaller's file removal, as root, over a link to a folder holding `files`; (output, link, folder)."""
+    d = _dir347(tag)
+    real, link = os.path.join(d, "disk", "panel"), os.path.join(d, "linuxgsm-panel")
+    os.makedirs(real)
+    for f in files:
+        _put347(os.path.join(real, f), "x")
+    os.symlink(real, link)
+    out = _bash347("set -euo pipefail\nPANEL_DIR=%s\nPANEL_USER=lgsmpanel\n" % link + _SAY347
+                   + "id() { echo 0; }\nsudo() { echo \"SUDO $2\"; shift 2; %s; }\n" % ("false" if keep else '"$@"')
+                   + _RMTREE347, d)[1]
+    return out, link, real
+
+
+_n347 = _unlink347("un-link", "panel/install/app.py", "data/panel.db", "data/config.json", ".git/HEAD")
+check("uninstall.sh: a panel folder that is a link has the folder it names removed too, by the panel's account",
+      not os.path.lexists(_n347[1]) and not os.path.exists(_n347[2]) and "SUDO lgsmpanel" in _n347[0]
+      and "still there" not in _n347[0], repr(_n347))
+_n347 = _unlink347("un-keep", "panel/install/app.py", "data/panel.db", keep=True)
+check("uninstall.sh: ...and where that account cannot remove it, it says where the database still is",
+      not os.path.lexists(_n347[1]) and os.path.exists(os.path.join(_n347[2], "data", "panel.db"))
+      and "still there" in _n347[0] and _n347[2] in _n347[0], repr(_n347))
+_n347 = _unlink347("un-other", "notes.txt", "data/mine.txt")
+check("uninstall.sh: ...while a link to a folder that is not a panel's loses only the link (control)",
+      not os.path.lexists(_n347[1]) and os.path.exists(os.path.join(_n347[2], "notes.txt"))
+      and "SUDO" not in _n347[0], repr(_n347))

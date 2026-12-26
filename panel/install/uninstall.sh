@@ -563,8 +563,28 @@ PANEL_PORT="${_r32a_ts_port}"
 # ── Remove the panel files (with a guard against a catastrophic path) ──
 if [[ -n "${PANEL_DIR}" ]] && [[ "${PANEL_DIR}" != "/" ]] && [[ -d "${PANEL_DIR}" ]]; then
     info "Removing the panel files at ${PANEL_DIR}…"
+    # A link there (the panel kept on another disk): rm removes the link and nothing else, and the real
+    # folder, database and encryption keys included, stayed behind "Removed". Its contents go first, as
+    # the panel's account and never as root: the link is in that account's home, so it may name any
+    # folder, and that account can delete only what was its own to delete.
+    _tree="" _as=""
+    if [[ -L "${PANEL_DIR}" ]]; then
+        _tree="$(realpath -e -- "${PANEL_DIR}" 2>/dev/null)" || _tree=""
+        [[ "$(id -u)" -ne 0 ]] || _as="sudo -u ${PANEL_USER}"
+        # Only a panel's folder: one with its app.py and its data/ in it.
+        if [[ "${_tree}" == /*/* ]] && [[ -d "${_tree}/data" ]] \
+           && { [[ -f "${_tree}/panel/install/app.py" ]] || [[ -f "${_tree}/app.py" ]]; }; then
+            (cd / && ${_as} find -P "${_tree}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null) || true
+            rmdir -- "${_tree}" 2>/dev/null || true
+        fi
+    fi
     rm -rf "${PANEL_DIR}"
     ok "Removed ${PANEL_DIR}"
+    if [[ -n "${_tree}" ]] && [[ -e "${_tree}" ]]; then
+        warn "It was a link to ${_tree}, which is still there"
+        warn "  (it can hold the panel's database and encryption keys). If it was the panel's, delete it with:"
+        warn "    sudo rm -rf -- ${_tree}"
+    fi
 fi
 
 # ── Root-owned pieces a PER-USER install creates too ───────────────────────────────────────────
