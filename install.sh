@@ -528,15 +528,24 @@ _release_name() {
 #     directory's owner — an operator who moved the install;
 #   * anything else — a link the panel user made or hard-linked, a file — is the panel user's, so
 #     the step runs as that account and the kernel refuses whatever it could not do itself.
-# Nothing there (a fresh install before its first mkdir) is root's, as before.
+#   * and "root's" only where the panel user cannot put something else a moment later
+#     (_panel_dir_fixed). The answer is used after it was given: a tree renamed away for the instant
+#     of the stat, or a root-owned folder left in that home renamed into its place, answered "root",
+#     and the next step ran the panel's own venv/bin/pip as root.
+# Nothing there is the panel user's too, for the same reason. The one root-owned tree a fresh install
+# has is its staging folder (_fresh_stage), which nobody else can reach.
 _r42i_tree_owner() {
     local st mode n u t
-    st="$(stat -c '%f %h %U' -- "${PANEL_DIR}" 2>/dev/null)" || { echo root; return 0; }
+    if [[ -n "${FRESH_STAGE:-}" ]] && [[ "${PANEL_DIR}" = "${FRESH_STAGE}/tree" ]]; then
+        echo root; return 0
+    fi
+    st="$(stat -c '%f %h %U' -- "${PANEL_DIR}" 2>/dev/null)" || { echo "${PANEL_USER:-root}"; return 0; }
     read -r mode n u <<< "${st}"
     # A mode that is not hex (a stat that does not know %f) is judged as a link would be: unknown.
     [[ "${mode}" =~ ^[0-9a-fA-F]+$ ]] || { echo "${PANEL_USER:-root}"; return 0; }
     mode=$(( 16#${mode} & 0xF000 ))
     if [[ "${mode}" -eq $(( 0x4000 )) ]]; then
+        [[ "${u}" != "root" ]] || _panel_dir_fixed || u="${PANEL_USER:-root}"
         echo "${u}"; return 0
     fi
     if [[ "${mode}" -eq $(( 0xA000 )) ]] && [[ "${u}" = "root" ]] && [[ "${n}" = "1" ]] \
@@ -544,6 +553,21 @@ _r42i_tree_owner() {
         echo "${u}"; return 0
     fi
     echo "${PANEL_USER:-root}"
+}
+
+# Is every directory above PANEL_DIR beyond the panel user's reach, with no link among them? Then
+# only root decides what PANEL_DIR is. False for the usual place, the panel user's own home; true for
+# a home root made before the account existed. Fails closed, without _panel_ids too.
+_panel_dir_fixed() {
+    local p
+    _panel_ids || return 1
+    [[ "${PANEL_DIR}" = /* ]] || return 1
+    p="$(dirname -- "${PANEL_DIR}")"
+    while :; do
+        [[ ! -L "${p}" ]] && [[ -d "${p}" ]] && _panel_cannot_write "${p}" || return 1
+        [[ "${p}" != "/" ]] || return 0
+        p="$(dirname -- "${p}")"
+    done
 }
 
 # Print at most 64 KiB of the file $1 inside PANEL_DIR, or nothing — read AS THE OWNER of
@@ -587,8 +611,8 @@ OWNER_READ_PY
 # chown: it is the target itself under a second name. With fs.protected_hardlinks=0 (the kernel's
 # own default; systemd's sysctl defaults turn it on, a host or container that does not boot through
 # them keeps 0) the panel user can `ln /etc/shadow ~/linuxgsm-panel/x`, and the next update handed
-# /etc/shadow to it. Every update, self-update and rollback runs this, and the panel can force the
-# fresh path too (by deleting its own app.py).
+# /etc/shadow to it. Every update, self-update and rollback runs this, and so does a run by hand
+# over a folder the panel emptied.
 #
 # find -P never follows a link, and -links 1 leaves out a regular file (or anything else) with a
 # second name; directories cannot be hard-linked, so every one of them is taken. -execdir runs
@@ -706,12 +730,12 @@ setup_link_token() {
 # the first start, the health check, and the firewall step all agree. Prints the chosen port.
 #
 # AS THE OWNER of PANEL_DIR when that is not root. Every path this writes is inside data/, and on
-# any re-run after the first chown data/ belongs to the panel user. The panel user can force this
-# path by deleting its own app.py. As root, open("w"), os.replace and os.chmod follow a symlink the
+# a root install data/ belongs to the panel user, who can bring a run by hand here by deleting its own
+# app.py. As root, open("w"), os.replace and os.chmod follow a symlink the
 # panel user planted there (config.json.tmp used to be a fixed name), so root truncated, rewrote
 # and chmodded a file of the panel user's choosing. Dropping to the owner makes the kernel refuse
 # that. The script also refuses symlinks and uses an O_EXCL temp file itself, for the one case
-# that stays root: a fresh install, where root still owns the tree.
+# that stays root: a tree of root's where nobody else can put another (_r42i_tree_owner).
 choose_and_record_port() {
     local desired="${1:-5000}" as_owner="" owner=""
     if [[ "$(id -u)" -eq 0 ]]; then
@@ -1512,8 +1536,12 @@ _choose_update_target() {
 
 # Copy the current checkout into PANEL_DIR (skips venv/data so we never clobber
 # secrets), or clone/pull from git when there's no local checkout.
+#
+# As root it never makes PANEL_DIR and never clones into it: that is an entry in the panel user's home,
+# and `git clone` there ran the hooks of whatever folder that user had put in its place meanwhile. A
+# fresh root install fetches into its own staging folder (_fresh_fetch).
 fetch_code() {
-    mkdir -p "${PANEL_DIR}"
+    [[ "$(id -u)" -eq 0 ]] || mkdir -p "${PANEL_DIR}"
     if [[ -n "${SRC}" ]] && [[ "${SRC}" != "${PANEL_DIR}" ]]; then
         # --no-same-owner: as root, tar would otherwise give the copy SRC's owners. A fresh install
         # then chowns it to the panel user anyway; before that, stage_root_source reads the copy
@@ -1571,11 +1599,124 @@ fetch_code() {
         _gitc reset --hard --quiet "${UPD_TARGET}"
     elif [[ -z "${SRC}" ]]; then
         command -v git >/dev/null 2>&1 || die "git is required to fetch the panel.  apt install -y git"
+        if [[ "$(id -u)" -eq 0 ]] && [[ "$(_r42i_tree_owner)" != "root" ]]; then
+            die "${PANEL_DIR} has no git checkout to update, and root does not clone into a folder the panel's account
+     can replace. Nothing was fetched. To install over it: move ${PANEL_DIR} aside and run this again, or run
+     install.sh from a checkout of your own (cd <checkout> && sudo bash install.sh)."
+        fi
         # --no-single-branch keeps the clone shallow (fast) but fetches EVERY branch tip, so the
         # panel's branch switcher can see + check out non-main branches without re-fetching history.
         git clone --depth 1 --no-single-branch --branch "${DEFAULT_BRANCH}" "${REPO_URL}" "${PANEL_DIR}"
         _check_fresh_clone_signed
     fi
+}
+
+# ── A fresh install as root: fetched where only root can write, then handed over ────────────────
+# PANEL_DIR is in the panel user's home, so on a host where that account already exists (a panel whose
+# files went missing, or were moved away on purpose) it can swap the folder at any moment. Root used
+# to clone there, and build and run the venv there. Now root's part happens in FRESH_STAGE, a 0700
+# folder inside the root-owned HELPER_DIR: the clone (or the copy of the operator's source), its
+# signature check, and every root-owned piece staged from it (stage_root_source and
+# _checkout_is_roots read it there). The panel user itself then unpacks the finished tree into
+# PANEL_DIR, and from there on every step in PANEL_DIR runs as that account.
+#
+# A folder already at PANEL_DIR with code in it is not staged over: it is updated in place as the
+# account that owns it, as before (fetch_code). One that is root's (a first install by an older
+# installer that stopped halfway) is moved aside, by the panel user, and named.
+#
+# OWASP: Authorization Cheat Sheet, "Enforce Least Privileges". It has no page for file-swap races in
+# an installer; the authority for those is CWE-367 (and CWE-250 for the clone and pip run as root).
+FRESH_STAGE=""
+_FRESH_MADE=0
+
+# Is there anything in PANEL_DIR besides data/ and venv/? Those two alone (a panel whose code was
+# removed, or a port put in data/config.json before the install) are installed around, and kept.
+_panel_dir_has_code() {
+    [[ -n "$(find -H "${PANEL_DIR}" -mindepth 1 -maxdepth 1 ! -name data ! -name venv -print -quit 2>/dev/null)" ]]
+}
+
+_fresh_fetch() {
+    local aside
+    if [[ "${RUN_AS_ROOT}" -ne 1 ]]; then
+        fetch_code; return
+    fi
+    if _panel_dir_has_code; then
+        if [[ -L "${PANEL_DIR}" ]] || [[ "$(stat -c '%u' -- "${PANEL_DIR}" 2>/dev/null)" != "0" ]] \
+           || _panel_dir_fixed; then
+            fetch_code; return
+        fi
+        [[ "${SRC}" != "${PANEL_DIR}" ]] || die "This checkout is inside ${PANEL_USER}'s home, where that account can replace it. Move it
+     somewhere only root can write (/root, say) and run install.sh from there. Nothing was installed."
+        aside="${PANEL_DIR}.unfinished-$(date +%Y%m%d-%H%M%S)"
+        (cd / && sudo -u "${PANEL_USER}" mv -T -n -- "${PANEL_DIR}" "${aside}") || true
+        ! _panel_dir_has_code \
+            || die "Could not move the unfinished install at ${PANEL_DIR} aside. Move it away and run this again."
+        warn "An unfinished install was at ${PANEL_DIR}; it is now at ${aside} (delete it when you no longer need it)."
+    fi
+    install -d -o root -g root -m 0755 "${HELPER_DIR}" && FRESH_STAGE="$(mktemp -d "${HELPER_DIR}/.fresh.XXXXXX")" \
+        || die "Could not create a folder under ${HELPER_DIR} to fetch the panel into. Nothing was installed."
+    trap _fresh_abort EXIT
+    mkdir -m 0755 -- "${FRESH_STAGE}/tree"
+    _fresh_fetch_staged
+    _FRESH_MADE=1
+    _fresh_hand_over || die "Could not unpack the panel into ${PANEL_DIR} as ${PANEL_USER}."
+}
+
+# fetch_code with the staging folder as PANEL_DIR: every function it calls sees this local.
+_fresh_fetch_staged() {
+    local PANEL_DIR="${FRESH_STAGE}/tree"
+    fetch_code; return
+}
+
+# Root reads its own staging folder; the panel user makes PANEL_DIR and writes it. Where that account
+# cannot make the folder itself (a home root made, an operator's link to an empty root-owned folder,
+# each beyond its reach), root makes it and gives it over by descriptor, never by name.
+_fresh_hand_over() {
+    local dir=""
+    if [[ -L "${PANEL_DIR}" ]]; then
+        dir="$(_r26a_fixed_target "${PANEL_DIR}")" || dir=""
+    elif _panel_dir_fixed; then
+        dir="${PANEL_DIR}"
+    fi
+    if [[ -n "${dir}" ]]; then
+        _panel_ids || return 1
+        python3 -I - "${dir}" "${_PR_UID}" "$(id -g "${PANEL_USER}")" <<'HAND_OVER_PY' || return 1
+import os, sys
+try:
+    os.mkdir(sys.argv[1], 0o755)
+except FileExistsError:
+    pass
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+if os.fstat(fd).st_uid == 0:
+    os.fchown(fd, int(sys.argv[2]), int(sys.argv[3]))
+HAND_OVER_PY
+    fi
+    (cd / && sudo -u "${PANEL_USER}" mkdir -p -- "${PANEL_DIR}") || return 1
+    tar -C "${FRESH_STAGE}/tree" -cf - . \
+        | (cd / && sudo -u "${PANEL_USER}" tar -C "${PANEL_DIR}" --no-same-owner -xf -)
+}
+
+# Everything root needed from the staging folder is in place.
+_fresh_stage_done() {
+    [[ -n "${FRESH_STAGE}" ]] || return 0
+    trap - EXIT
+    rm -rf -- "${FRESH_STAGE}"
+    FRESH_STAGE=""
+}
+
+# A fresh install that stopped before then: no staging folder left behind, and the tree this run put
+# in PANEL_DIR (there was no code there before) is taken out again by the account that owns it, so the
+# next run starts as a first install does.
+_fresh_abort() {
+    local rc=$?
+    trap - EXIT
+    if [[ "${_FRESH_MADE}" -eq 1 ]]; then
+        (cd / && sudo -u "${PANEL_USER}" find -H "${PANEL_DIR}" -mindepth 1 -maxdepth 1 ! -name data \
+            -exec rm -rf -- {} +) 2>/dev/null || true
+        warn "The install did not finish, so the code it had put in ${PANEL_DIR} was removed (data/ stays). Run it again to retry."
+    fi
+    rm -rf -- "${FRESH_STAGE:?}" 2>/dev/null || true
+    exit "${rc}"
 }
 
 # The fresh clone above takes the branch's tip. On a host with no release key yet (a truly fresh
@@ -1698,14 +1839,13 @@ _venv_stale() {
 # the owner when there is an owner to drop to: the venv is theirs anyway, and a root-built one
 # leaves root-owned files the service then cannot rewrite.
 #
-# The condition is "PANEL_DIR already belongs to PANEL_USER", which is precisely when dropping
-# works. On the FRESH path it does not yet (the chown comes later), and there the requirements
-# came from a clone of REPO_URL that the operator asked for as root — so that path is unchanged.
+# Root itself runs pip only where the tree is root's and nobody but root can swap it
+# (_r42i_tree_owner). Everywhere else it is the panel user, whoever PANEL_DIR reads as belonging to.
 install_deps() {
     local as_owner="" clear="" boot_txt req_txt
     boot_txt="$(panel_file requirements-bootstrap.txt)"; req_txt="$(panel_file requirements.txt)"
     if [[ "$(id -u)" -eq 0 ]] && [[ -n "${PANEL_USER:-}" ]] && [[ "${PANEL_USER}" != "root" ]] \
-       && [[ "$(_r42i_tree_owner)" = "${PANEL_USER}" ]]; then
+       && [[ "$(_r42i_tree_owner)" != "root" ]]; then
         as_owner="sudo -u ${PANEL_USER}"
     fi
     if _venv_stale; then
@@ -1770,7 +1910,9 @@ _pip_check_deps() {
     for pair in eventlet:dnspython paramiko:invoke python-engineio:simple-websocket cffi:pycparser; do
         allowed+="${pair%%:*} [^ ]+ requires ${pair#*:}, which is not installed\\.|"
     done
-    out="$(${as_owner:-} "$@" check 2>&1)" || true
+    # --no-cache-dir: over a home its account cannot write (one root made), pip warns about its cache,
+    # and that warning read as a missing package.
+    out="$(${as_owner:-} "$@" check --no-cache-dir 2>&1)" || true
     bad="$(printf '%s\n' "${out}" | grep -vxE "No broken requirements found\\.|${allowed}" || true)"
     [[ -z "${bad}" ]] && return 0
     printf 'pip check: the panel venv is missing or mismatching what it needs:\n%s\n' "${bad}" >&2
@@ -2365,7 +2507,7 @@ check_origin_trusted() {
 #
 # So when this runs as ROOT, a boundary file comes from something the panel user cannot write:
 #
-#   * a checkout that is still ROOT'S OWN, tree and .git (the fresh path, before the chown). It
+#   * a checkout that is ROOT'S OWN, tree and .git (the fresh path's staging folder, _fresh_fetch). It
 #     is read directly, exactly as before; or else
 #   * the OPERATOR'S SOURCE TREE — `sudo bash install.sh` run from a clone or an unpacked tarball
 #     (SRC, when that is not ${PANEL_DIR}, and only while the installer running is that tree's own)
@@ -2427,7 +2569,11 @@ _rootgit() {
 
 # Does the panel user have no hand in this checkout? True only when every file and directory in
 # it, .git included, is root's. find does not follow symlinks, so a link is judged by its own owner.
+# And nobody else can put another folder there after this looked (_panel_dir_fixed): a root-owned tree
+# left in the panel user's home could be renamed into place for the look and away again.
 _checkout_is_roots() {
+    [[ -z "${FRESH_STAGE:-}" ]] || local PANEL_DIR="${FRESH_STAGE}/tree"   # root's own copy (_fresh_fetch)
+    [[ -n "${FRESH_STAGE:-}" ]] || _panel_dir_fixed || return 1
     [[ -d "${PANEL_DIR}" ]] && [[ ! -L "${PANEL_DIR}" ]] || return 1
     [[ -z "$(find "${PANEL_DIR}" ! -uid 0 -print -quit 2>/dev/null)" ]]
 }
@@ -2727,6 +2873,7 @@ root_source_commit() {
 # is not read this way — nothing checks who can write its .git — so a root update from one leaves
 # the floor to the next update through root's clone.
 _record_own_source_floor() {
+    [[ -z "${FRESH_STAGE:-}" ]] || local PANEL_DIR="${FRESH_STAGE}/tree"   # root's own copy (_fresh_fetch)
     [[ "$(id -u)" -eq 0 ]] && _checkout_is_roots && [[ -d "${PANEL_DIR}/.git" ]] || return 0
     local have=""
     have="$(git -C "${PANEL_DIR}" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null || true)"
@@ -2754,6 +2901,7 @@ _prepare_root_source() {
 }
 
 stage_root_source() {
+    [[ -z "${FRESH_STAGE:-}" ]] || local PANEL_DIR="${FRESH_STAGE}/tree"   # root's own copy (_fresh_fetch)
     local rel="$1" out="${HELPER_DIR}/.stage-$2" osrc="" from=""
     ${H_SUDO} rm -f "${out}" 2>/dev/null || true
     if [[ "$(id -u)" -eq 0 ]] && ! _checkout_is_roots && osrc="$(_operator_src)" \
@@ -3967,10 +4115,28 @@ if [[ -f "$(panel_file app.py)" ]] && [[ -f "${UNIT_FILE}" ]]; then
     IS_UPDATE=1
 fi
 
+# A run the panel started only ever updates the install that is there. Without this, a panel account
+# that moved its own folder away after asking for a self-update sent root down the fresh-install path,
+# which fetches, builds and runs things in that account's home. A person's run by hand may install.
+# (SUDO_UID counts on a root run only: a person installing for themselves may well have used sudo.)
+if [[ "${IS_UPDATE}" -eq 0 ]] \
+   && { [[ -n "${PANEL_SELF_UPDATE:-}" ]] || { [[ "${RUN_AS_ROOT}" -eq 1 ]] && _panel_started_run; }; }; then
+    die "The panel started this update, but there is no complete install at ${PANEL_DIR}
+     (its app.py or its service unit ${UNIT_FILE} is missing), so there is nothing to update.
+     Nothing was fetched or changed. To install or repair it, run install.sh by hand from a shell on this
+     server$([[ "${RUN_AS_ROOT}" -eq 0 ]] || printf ' (as root over SSH, not in the panel terminal)')."
+fi
+
 # ═════════════════════════════════════════════════════════
 # UPDATE PATH  (safe: snapshot → update → health-check → rollback)
 # ═════════════════════════════════════════════════════════
 if [[ "${IS_UPDATE}" -eq 1 ]]; then
+    # A tree root restored by hand into the panel user's home is given back first: every step below
+    # works in it as that account (_r42i_tree_owner).
+    if [[ "${RUN_AS_ROOT}" -eq 1 ]] && [[ ! -L "${PANEL_DIR}" ]] \
+       && [[ "$(stat -c '%u' -- "${PANEL_DIR}" 2>/dev/null)" = "0" ]] && ! _panel_dir_fixed; then
+        _chown_panel_tree || warn "Some files in ${PANEL_DIR} could not be given to ${PANEL_USER}."
+    fi
     FROM_VER="$(panel_version)"
     info "Existing install detected at ${PANEL_DIR} (version ${FROM_VER}). Updating…"
 
@@ -4088,7 +4254,7 @@ if [[ "${IS_UPDATE}" -eq 1 ]]; then
     # directory swapped for a link. TREE_SUDO runs each of those steps as the tree's OWNER instead
     # (from "/", which the owner can always enter), so the kernel refuses anything the panel user
     # could not have done itself. Empty when this is not root, or root owns the tree (a per-user
-    # install, or a tree the fresh path has not chowned yet): the step then runs as before.
+    # install, or a tree of root's nobody else can swap): the step then runs as before.
     TREE_SUDO=""
     if [[ "$(id -u)" -eq 0 ]]; then
         _tree_owner="$(_r42i_tree_owner)"
@@ -4506,20 +4672,20 @@ if command -v apt-get >/dev/null 2>&1; then
 fi
 
 info "[1/4] Fetching the panel into ${PANEL_DIR}…"
-fetch_code
+_fresh_fetch
 
 info "[2/4] Creating virtual environment & installing dependencies…"
 install_deps
 ok "Dependencies installed"
-ensure_password_list   # the breached-password list (data/, before the chown below)
+ensure_password_list   # the breached-password list (data/)
 ensure_nodejs    # Node.js + npm, for gamedig (install_gamedig, after install_root_tools below)
 ensure_fail2ban  # brute-force protection for the panel login (jail is configured by the panel itself)
 
 # Ensure the panel's listen port is free BEFORE the first boot: if 5000 (or a previously
 # configured port) is already taken by another service, the panel would fail to bind. Probe
 # for a free port and record it in config.json so the service start, the health check, and
-# the firewall step below all use the same, working port. (Written before the chown below so
-# the root-install path fixes ownership afterward.)
+# the firewall step below all use the same, working port. (Written as the
+# panel's own account on a root install.)
 DESIRED_PORT="$(panel_port)"
 PANEL_PORT="$(choose_and_record_port "${DESIRED_PORT}")"
 _R25J_CHOSEN_PORT="${PANEL_PORT}"
@@ -4544,11 +4710,12 @@ ensure_no_orphan_crontabs   # crontabs a removed game account left (a reinstall 
 info "[3/4] Registering the service…"
 if [[ "${RUN_AS_ROOT}" -eq 1 ]]; then
     # Path-independent recovery command: `sudo linuxgsm-panel-recover` from anywhere. HERE, beside
-    # install_root_tools and before the chown below, for the same reason: until then the checkout
-    # is still root's own, so recover.sh is read straight from it. After the chown it is the panel
-    # user's, and root would need its own clone to agree — which a tarball, a --src tree with no
+    # install_root_tools and before the chown below, for the same reason: until _fresh_stage_done root
+    # still has its own copy of the checkout, so recover.sh is read straight from it. After that there
+    # is only the panel user's, and root would need its own clone to agree — which a tarball, a --src tree with no
     # .git or a local commit, or a host without network never gets, leaving no recovery command.
     install_recovery_command
+    _fresh_stage_done   # the root-owned pieces are placed: root's own copy is not needed any more
     # Own everything as the service user, then run a system service AS that user.
     _chown_panel_tree
 

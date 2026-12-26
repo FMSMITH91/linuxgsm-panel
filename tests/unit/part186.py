@@ -10,7 +10,7 @@ Held here:
   owner, a link only when root made it under its one name and its target is beyond the panel
   user's reach, anything else as the panel user. uninstall.sh's _conf_read reads through any link
   as the panel user.
-* Controls: a root-owned tree (a fresh install), the panel's own tree, an operator's root-made
+* Controls: a root-owned tree (in the panel user's home, and where only root can put one), the panel's own tree, an operator's root-made
   link (to a root-owned and to the panel's directory), the panel user's own link, and nothing there.
 
 HOW IT RUNS. Each caller, cut out of install.sh / uninstall.sh and run under bash in a throwaway
@@ -89,7 +89,7 @@ ok() { :; }; warn() { :; }; info() { :; }; die() { exit 9; }
 """
 
 _HELPERS186 = "".join(_fn186(_INS186, n) for n in ("_r42i_tree_owner", "_r26a_fixed_target", "_panel_ids",
-                                                    "_panel_cannot_write"))
+                                                    "_panel_cannot_write", "_panel_dir_fixed"))
 _TREE186 = _between186(_INS186, '    TREE_SUDO=""\n', "    snapshot_service_unit\n")
 _CONF186 = _between186(_UNI186, "_conf_read() {", "\n}\n") + "\n}\n"
 # Each caller, its own section of the log; a subshell each, so one that stops ends only itself.
@@ -219,7 +219,9 @@ else:
 _b3, _h3, _t3, _r3, _bin3 = _layout186("rootdir")
 _pd3 = os.path.join(_h3, "linuxgsm-panel")
 os.makedirs(os.path.join(_pd3, "data"))
-_ctl186 = {"root's own tree (a fresh install)": (_run186(_pd3, roots=(_pd3,), panel=(_h3,)), _R42I_ROOT_ALL)}
+_ctl186 = {"root's own tree, where only root can put one": (_run186(_pd3, roots=(_pd3,)), _R42I_ROOT_ALL)}
+_ctl186["root's own tree in the panel user's home, which it can rename"] = (
+    _run186(_pd3, roots=(_pd3,), panel=(_h3,)), _expect186("lgsmpanel", uninstall="root"))
 _ctl186["the panel's own tree"] = (_run186(_pd3, panel=(_h3,)), _R42I_PANEL_ALL)
 _ctl186["a stat whose %f is not hex, over root's tree"] = (_run186(_pd3, roots=(_pd3,), panel=(_h3,), badmode="1"),
                                                          _R42I_PANEL_ALL)
@@ -234,12 +236,12 @@ _ctl186["the panel user's own link to a root-owned directory"] = (_run186(_pd4, 
 _pd8 = os.path.join(_TMP186, "gone", "linuxgsm-panel")
 os.makedirs(os.path.dirname(_pd8))
 _gone186 = _run186(_pd8, roots=(_pd8,))
-_gone_want186 = _expect186("root", port="none")
+_gone_want186 = _expect186("lgsmpanel", uninstall="root", port="none")
 _ctl186["nothing there yet"] = (_gone186, _gone_want186)
 check("install.sh: ...while a real directory is judged by its owner, an operator's single-name root link "
       "by its target's (when the panel user cannot redirect it), the panel user's own link as the panel "
-      "user, a mode it cannot read as the panel user, and a fresh install (nothing there, or root's tree) "
-      "stays root (controls)",
+      "user, a mode it cannot read, a tree that is not there and a root-owned one it could rename as the "
+      "panel user (controls)",
       all(got == want for got, want in _ctl186.values()),
       repr({k: v[0] for k, v in _ctl186.items() if v[0] != v[1]}))
 
@@ -247,5 +249,6 @@ _ins_left186 = _INS186.count("stat -c '%U' \"${PANEL_DIR}\"") + _INS186.count("s
 check("install.sh/uninstall.sh: no step takes the tree's account from PANEL_DIR's entry any more "
       "(every one asks _r42i_tree_owner; uninstall.sh's _conf_read reads a link as the panel user)",
       _ins_left186 == 0 and "stat -c '%U' \"${PANEL_DIR}\"" not in _UNI186
-      # 8: _gitc asks it too since review 1119 (it read the owner from .git's entry); 9: ensure_tree_modes.
-      and _INS186.count("$(_r42i_tree_owner)") == 9, repr(_ins_left186))
+      # 8: _gitc asks it too since review 1119 (it read the owner from .git's entry); 9: ensure_tree_modes;
+      # 10: fetch_code, before it would clone.
+      and _INS186.count("$(_r42i_tree_owner)") == 10, repr(_ins_left186))

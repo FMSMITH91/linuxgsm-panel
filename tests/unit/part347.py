@@ -1,0 +1,267 @@
+"""Part 347 of the unit suite: the installer, the update and the uninstaller at the edge of what the panel owns.
+
+1. install.sh as root, on a fresh install: a run the panel started never takes that path at all; a run by hand
+   clones into a folder only root can reach, hands the tree over as the panel's account, and runs the venv's pip
+   as that account; a tree that is away for the instant it is looked at is not read as root's; an update never
+   clones. Controls: a person's first install, an install over a kept data/, a failed one that can be retried.
+
+HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
+folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
+are recorded instead of run. Nothing here reads or writes /etc, a real install, sudo or the network.
+"""
+import atexit as _atexit347
+import os
+import pwd as _pwd347
+import shutil as _shutil347
+import subprocess as _sp347  # nosec B404 - bash over the repo's own scripts, in a throwaway folder
+import tempfile as _tf347
+
+from unit.part01 import _root, check
+
+_TMP347 = _tf347.mkdtemp(prefix="p347-")
+_atexit347.register(_shutil347.rmtree, _TMP347, True)
+_ME347 = _pwd347.getpwuid(os.getuid()).pw_name
+
+
+def _read347(*rel):
+    with open(os.path.join(_root, *rel), encoding="utf-8") as fh:
+        return fh.read()
+
+
+_INS347 = _read347("install.sh")
+
+
+def _fn347(src, *names):
+    """The text of each shell function in `names`, or one that says it is missing."""
+    out = ""
+    for name in names:
+        i = src.find("\n%s() {" % name)
+        out += "%s() { echo MISSING %s; }\n" % (name, name) if i < 0 else src[i + 1:src.index("\n}\n", i) + 3]
+    return out
+
+
+def _cut347(src, start, end):
+    """The text from `start` up to `end`; "exit 97" when either is not there."""
+    i = src.find(start)
+    j = src.find(end, i + 1) if i >= 0 else -1
+    return src[i:j] if j >= 0 else "exit 97\n"
+
+
+def _bash347(script, cwd, env=None, timeout=60):
+    """Run `script` under bash in `cwd`; (exit status, everything it printed)."""
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("PANEL_", "SUDO_"))}
+    r = _sp347.run(["bash", "-c", script], cwd=cwd, env=dict(base, **(env or {})),  # nosec B603 B607
+                   stdout=_sp347.PIPE, stderr=_sp347.STDOUT, text=True, stdin=_sp347.DEVNULL, timeout=timeout,
+                   start_new_session=True, check=False)
+    return r.returncode, r.stdout
+
+
+def _dir347(tag):
+    d = os.path.join(_TMP347, tag)
+    os.makedirs(d)
+    return d
+
+
+def _put347(path, text, mode=0o600):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(path, mode)  # nosemgrep: insecure-file-permissions - stand-ins this part runs
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 1. install.sh: root on the fresh path
+# ════════════════════════════════════════════════════════════════════════════════════════════
+_SAY347 = ("ok() { echo \"OK $*\"; }\nwarn() { echo \"WARN $*\"; }\ninfo() { echo \"INFO $*\"; }\n"
+           "die() { echo \"DIE $*\"; exit 1; }\n")
+_ASROOT347 = _SAY347 + r"""
+id() {
+    if [ "$#" -eq 1 ] && [ "$1" = -u ]; then echo 0; else command id "$@"; fi
+}
+sudo() { local who="$2"; shift 2; ACCT="$who" "$@"; }
+install() { mkdir -p -- "${!#}"; }
+"""
+_DECIDE347 = _cut347(_INS347, "\n# ── Is this a fresh install or an update of an existing one? ──",
+                     "\n# ═════════════════════════════════════════════════════════\n# UPDATE PATH")
+_PLACE347 = 'MOVED_DIR="panel/install"\n' + _fn347(_INS347, "_tree_file", "panel_file")
+if "panel_file() {" not in _PLACE347:      # it is a one-line function
+    _PLACE347 += 'panel_file() { _tree_file "${PANEL_DIR}" "$1"; }\n'
+
+
+def _decide347(tag, tree=True, **env):
+    """The installer's fresh-or-update decision over a panel folder (or none): what it answered."""
+    d = _dir347(tag)
+    if tree:
+        _put347(os.path.join(d, "panel", "app.py"), "# app\n")
+    _put347(os.path.join(d, "unit"), "[Service]\n")
+    return _bash347("set -euo pipefail\nPANEL_DIR=%s/panel\nUNIT_FILE=%s/unit\nPANEL_USER=%s\nRUN_AS_ROOT=%s\n" %
+                    (d, d, _ME347, env.pop("ROOT", "1"))
+                    + _ASROOT347 + _PLACE347 + _fn347(_INS347, "_panel_started_run") + _DECIDE347
+                    + "\necho \"WENT-ON IS_UPDATE=${IS_UPDATE}\"\n", d, env)
+
+
+_d347 = _decide347("d-self", tree=False, PANEL_SELF_UPDATE="1")
+check("install.sh: an update the panel started that finds no install stops there, and never installs afresh",
+      _d347[0] == 1 and "nothing to update" in _d347[1] and "WENT-ON" not in _d347[1], repr(_d347))
+_d347 = _decide347("d-uid", tree=False, SUDO_UID=str(os.getuid()))
+check("install.sh: ...nor does a root run whose sudo came from the panel's own account",
+      _d347[0] == 1 and "WENT-ON" not in _d347[1], repr(_d347))
+_d347 = _decide347("d-user", tree=False, PANEL_SELF_UPDATE="1", ROOT="0")
+check("install.sh: ...nor one on a per-user install", _d347[0] == 1 and "WENT-ON" not in _d347[1], repr(_d347))
+_d347 = [_decide347("d-hand", tree=False), _decide347("d-hand-user", tree=False, SUDO_UID=str(os.getuid()), ROOT="0"),
+         _decide347("d-upd", PANEL_SELF_UPDATE="1")]
+check("install.sh: ...while a first install by hand goes on, for a person who used sudo to become the account too, "
+      "and an update the panel started of an install that is there goes on as an update (controls)",
+      [o.strip().rsplit("\n", 1)[-1] for _rc, o in _d347] == ["WENT-ON IS_UPDATE=0"] * 2 + ["WENT-ON IS_UPDATE=1"],
+      repr(_d347))
+
+_FRESH_FNS347 = _PLACE347 + _fn347(
+    _INS347, "_panel_ids", "_panel_cannot_write", "_r26a_fixed_target", "_panel_dir_fixed", "_r42i_tree_owner",
+    "fetch_code", "_panel_dir_has_code", "_fresh_fetch", "_fresh_fetch_staged", "_fresh_hand_over",
+    "_fresh_stage_done", "_fresh_abort", "install_deps", "_lock_left_out")
+# The fresh path's own lines, from its first fetch to the end of the dependency step.
+_FRESH347 = _cut347(_INS347, '\ninfo "[1/4] Fetching the panel into', "\nensure_password_list")
+# What a clone or the venv step leaves: a panel tree whose pip records which account ran it.
+_FAKES347 = r"""
+_check_fresh_clone_signed() { :; }
+_venv_stale() { return 1; }
+_pip_check_deps() { return 0; }
+stat() {   # a folder root made (listed in $ROOTS) reads as root's, everything else as it is
+    local out; out="$(command stat "$@")" || return $?
+    if grep -qxF -- "${!#}" "$ROOTS" 2>/dev/null; then
+        out="$(printf '%s\n' "$out" | sed -E "s/\b$(command id -u)\b/0/g; s/\b$(command id -un)\b/root/g")"
+    fi
+    printf '%s\n' "$out"
+}
+git() {
+    [ "$1" = clone ] || return 0
+    echo "CLONE ${ACCT:-root} ${!#}" >> "$LOG"
+    mkdir -p -- "${!#}"; echo "${!#}" >> "$ROOTS"
+    cp -r "$TREE"/. "${!#}"/
+}
+python3() {
+    case " $* " in *" -m venv "*) ;; *) command python3 "$@"; return ;; esac
+    echo "VENV ${ACCT:-root} ${!#}" >> "$LOG"
+    [ -z "${VENV_FAILS:-}" ] || return 7
+    mkdir -p "${!#}/bin"
+    printf '#!/bin/bash\necho "PIP ${ACCT:-root}" >> %s\n' "$LOG" > "${!#}/bin/pip"
+    chmod 700 "${!#}/bin/pip"
+}
+"""
+
+
+def _fresh347(tag, setup="", **env):
+    """The fresh path up to its dependencies over a home the panel's account owns; (rc, output, log, home)."""
+    d = _dir347(tag)
+    home, tree, log = os.path.join(d, "home"), os.path.join(d, "tree"), os.path.join(d, "log")
+    os.makedirs(home)
+    for f in ("app.py", "requirements.txt", ".git/HEAD"):
+        _put347(os.path.join(tree, f), "# %s\n" % f)
+    rc, out = _bash347(
+        "set -euo pipefail\nPANEL_DIR=%s/linuxgsm-panel\nHELPER_DIR=%s/lib\nPANEL_USER=%s\nRUN_AS_ROOT=1\nSRC=''\n"
+        "DEFAULT_BRANCH=main\nREPO_URL=x\n_CODE_FETCHED=0\n" % (home, d, _ME347)
+        + _ASROOT347 + _FAKES347 + _FRESH_FNS347 + "FRESH_STAGE=''\n_FRESH_MADE=0\n" + setup + _FRESH347
+        + "\necho \"STAGE=${FRESH_STAGE}\"\n_fresh_stage_done\necho FINISHED\n", d,
+        dict({"LOG": log, "ROOTS": os.path.join(d, "roots"), "TREE": tree}, **env))
+    try:
+        with open(log, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    return rc, out, lines, home
+
+
+def _stages347(home):
+    lib = os.path.join(os.path.dirname(home), "lib")
+    return os.listdir(lib) if os.path.isdir(lib) else []
+
+
+_f347 = _fresh347("f-new")
+_pd347 = os.path.join(_f347[3], "linuxgsm-panel")
+_clones347 = [ln.split(" ", 2)[1:] for ln in _f347[2] if ln.startswith("CLONE")]
+check("install.sh: a fresh root install clones where only root can write, never into the folder in the panel "
+      "account's home", len(_clones347) == 1 and _clones347[0][0] == "root"
+      and not _clones347[0][1].startswith(_f347[3]) and _clones347[0][1].startswith(os.path.dirname(_f347[3])),
+      repr(_f347))
+check("install.sh: ...and builds the venv and runs its pip as the panel's account, never as root",
+      [ln.split()[:2] for ln in _f347[2] if not ln.startswith("CLONE")]
+      == [["VENV", _ME347], ["PIP", _ME347]], repr(_f347))
+check("install.sh: ...and the panel's folder then holds the whole tree, with nothing of root's left behind (control)",
+      _f347[0] == 0 and _f347[1].endswith("FINISHED\n") and os.path.isfile(os.path.join(_pd347, ".git", "HEAD"))
+      and os.path.isfile(os.path.join(_pd347, "app.py")) and _stages347(_f347[3]) == [], repr(_f347[:2]))
+
+_KEEP347 = 'mkdir -p "${PANEL_DIR}/data"; echo kept > "${PANEL_DIR}/data/config.json"\n'
+_f347 = _fresh347("f-data", setup=_KEEP347)
+_kept347 = os.path.join(_f347[3], "linuxgsm-panel", "data", "config.json")
+check("install.sh: a panel folder holding only data/ is installed around, and its data stays (control)",
+      _f347[0] == 0 and open(_kept347, encoding="utf-8").read() == "kept\n"
+      and os.path.isfile(os.path.join(_f347[3], "linuxgsm-panel", "app.py")), repr(_f347))
+_f347 = _fresh347("f-fail", setup=_KEEP347, VENV_FAILS="1")
+check("install.sh: a fresh install that fails takes its own code out again and keeps data/, so running it again is "
+      "a first install", _f347[0] == 7 and os.listdir(os.path.join(_f347[3], "linuxgsm-panel")) == ["data"]
+      and _stages347(_f347[3]) == [] and "Run it again" in _f347[1], repr((_f347, _stages347(_f347[3]))))
+_f347 = _fresh347("f-code", setup='mkdir -p "${PANEL_DIR}"; echo x > "${PANEL_DIR}/notes.txt"\n')
+check("install.sh: root does not clone over a folder of the panel account's that holds something else, and says so",
+      _f347[0] == 1 and not _f347[2] and "does not clone into a folder" in _f347[1], repr(_f347))
+_f347 = _fresh347("f-left", setup='mkdir -p "${PANEL_DIR}"; echo x > "${PANEL_DIR}/app.py"\n'
+                  'echo "${PANEL_DIR}" >> "$ROOTS"\n')
+_aside347 = [n for n in os.listdir(_f347[3]) if ".unfinished-" in n]
+check("install.sh: a root-owned folder an unfinished install left there is moved aside, not used, and named",
+      _f347[0] == 0 and len(_aside347) == 1 and _aside347[0] in _f347[1]
+      and [c for c in _f347[2] if c.startswith("PIP")] == ["PIP " + _ME347], repr(_f347))
+
+
+def _away347(tag, body):
+    """Run install_deps/fetch_code as root over a tree that is not at its place when it is looked at."""
+    d = _dir347(tag)
+    log = os.path.join(d, "log")
+    _put347(log, "")
+    rc, out = _bash347("set -euo pipefail\nPANEL_DIR=%s/home/linuxgsm-panel\nPANEL_USER=%s\nSRC=''\nREPO_URL=x\n"
+                       "DEFAULT_BRANCH=main\nmkdir -p %s/home\n" % (d, _ME347, d)
+                       + _ASROOT347 + _FAKES347 + _FRESH_FNS347 + body, d,
+                       {"LOG": log, "ROOTS": os.path.join(d, "roots"), "TREE": d})
+    with open(log, encoding="utf-8") as fh:
+        return rc, out, fh.read().splitlines()
+
+
+_a347 = _away347("a-deps", "install_deps || true\n")
+check("install.sh: a panel folder that is away for the moment its owner is read is not taken for root's: the "
+      "venv's pip still runs as the panel's account",
+      [ln.split()[:2] for ln in _a347[2]] == [["VENV", _ME347], ["PIP", _ME347]], repr(_a347))
+_a347 = _away347("a-swap", 'mkdir -p "${PANEL_DIR}"; echo "${PANEL_DIR}" >> "$ROOTS"\ninstall_deps || true\n')
+check("install.sh: ...nor is a root-owned folder in that account's home, which it can swap",
+      [ln.split()[:2] for ln in _a347[2]] == [["VENV", _ME347], ["PIP", _ME347]], repr(_a347))
+_a347 = _away347("a-fetch", "fetch_code\n")
+check("install.sh: an update whose checkout went away part-way clones nothing as root and makes no folder",
+      _a347[0] == 1 and not _a347[2] and "DIE" in _a347[1]
+      and not os.path.exists(os.path.join(_TMP347, "a-fetch", "home", "linuxgsm-panel")), repr(_a347))
+
+_STAGE347 = _fn347(_INS347, "_checkout_is_roots", "stage_root_source")
+
+
+def _staged347(tag, staged):
+    """The bytes root stages for the helper with a tree in its own staging folder and another in the home."""
+    d = _dir347(tag)
+    _put347(os.path.join(d, "home", "linuxgsm-panel", "tools", "panel-helper"), "THE PANEL'S\n")
+    _put347(os.path.join(d, "lib", ".fresh.x", "tree", "tools", "panel-helper"), "ROOT'S\n")
+    return _bash347("set -uo pipefail\nPANEL_DIR=%s/home/linuxgsm-panel\nHELPER_DIR=%s/lib\nPANEL_USER=%s\nH_SUDO=''\n"
+                    "FRESH_STAGE=%s\n" % (d, d, _ME347, d + "/lib/.fresh.x" if staged else "''")
+                    + _ASROOT347 + "find() { :; }\nchown() { :; }\n_operator_src() { return 1; }\n"
+                    "root_source_commit() { return 1; }\n" + _fn347(_INS347, "_panel_ids", "_panel_cannot_write",
+                                                                    "_panel_dir_fixed") + _STAGE347
+                    + 'cat "$(stage_root_source tools/panel-helper panel-helper)" </dev/null\n', d)
+
+
+_s347 = _staged347("s-yes", True), _staged347("s-no", False)
+check("install.sh: a fresh install takes root's own pieces from root's staging folder, and with none there never "
+      "straight from a tree the panel's account can swap",
+      _s347[0][1] == "ROOT'S\n" and "THE PANEL'S" not in _s347[1][1], repr(_s347))
+_PIP347 = ('pip() { case " $* " in *" --no-cache-dir "*) ;; *) echo "WARNING: The directory is not owned or is not writable'
+           ' by the current user.";; esac; echo "%s"; }\n' + _fn347(_INS347, "_pip_check_deps") + "_pip_check_deps pip\n")
+_p347 = [_bash347(_PIP347 % line, _TMP347) for line in
+         ("No broken requirements found.", "flask 3 requires jinja2, which is not installed.")]
+check("install.sh: pip's warning about a home its account cannot write is not read as a missing package, while a "
+      "missing one still is (control)", [rc for rc, _o in _p347] == [0, 1], repr(_p347))
+check("install.sh: the fresh path drops its staging folder only after the last root-owned piece came from it",
+      0 < _INS347.index("\n    install_recovery_command\n    _fresh_stage_done")
+      < _INS347.index("\n    # Own everything as the service user"), "")

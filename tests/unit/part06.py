@@ -2455,7 +2455,7 @@ def _inst_stops():
 
 
 # What _gitc calls on a root run to settle who owns the tree (CI runs the unit suite as root).
-_GITC_NEEDS = ("_panel_ids", "_panel_cannot_write", "_r26a_fixed_target", "_r42i_tree_owner")
+_GITC_NEEDS = ("_panel_ids", "_panel_cannot_write", "_r26a_fixed_target", "_panel_dir_fixed", "_r42i_tree_owner")
 
 
 def _inst_shfn(name):
@@ -3356,8 +3356,8 @@ try:
     check("install.sh: an unprivileged install still uses its own venv (no boundary to cross)",
           _r.endswith("/panel/venv/bin/python3 %s/panel/db_maintenance.py" % _su_sb), _r)
 
-    # pip: as the OWNER on the update path, unchanged on the fresh one (where PANEL_DIR is still
-    # root's and the requirements came from a clone of REPO_URL the operator asked for).
+    # pip: as the OWNER, and as root only over a tree of root's that nobody else can swap: a
+    # root-owned folder in the panel user's home could be renamed away after it was looked at.
     _su_deps = (_su_between("_r42i_tree_owner() {", "\n}\n") + _su_between("install_deps() {", "\n}\n")
                 + "\ninstall_deps\n")
     _su_me = _sh_sub.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
@@ -3370,8 +3370,12 @@ try:
     check("install.sh: on the update path pip runs as the checkout's owner, not as root",
           _r.count("SUDO -u %s" % _su_me) >= 2, repr(_r[:200]))
     _r = _su_run(_su_deps, _su_env + "PANEL_USER=%s\n" % _su_shlex.quote(_su_me),
-                 extra=_su_shim % "root").stdout
-    check("install.sh: ...and the fresh path, where PANEL_DIR is still root's, is unchanged",
+                 extra="_panel_dir_fixed() { return 1; }\n" + _su_shim % "root").stdout
+    check("install.sh: ...and as the panel's account over a root-owned tree in that account's home",
+          _r.count("SUDO -u %s" % _su_me) >= 2, repr(_r[:200]))
+    _r = _su_run(_su_deps, _su_env + "PANEL_USER=%s\n" % _su_shlex.quote(_su_me),
+                 extra="_panel_dir_fixed() { return 0; }\n" + _su_shim % "root").stdout
+    check("install.sh: ...while a root-owned tree where only root can put one is still root's to install in",
           "SUDO" not in _r and "python3 -I -m venv" in _r, repr(_r[:200]))
 
     # pip itself comes from its hash-locked lockfile, requirements-bootstrap.txt. It was
@@ -3767,7 +3771,7 @@ try:
     import re as _re_ig
     _ig_upd = _su_find('if [[ "${IS_UPDATE}" -eq 1 ]]; then', '\n    BACKUP_ROOT=')
     _ig_full = _su_find("\n    fetch_code\n    _CODE_FETCHED=1", 'ok "Update complete: ')
-    _ig_fresh = _su_find("\nfetch_code\n", 'info "[3/4] Registering the service')
+    _ig_fresh = _su_find("\n_fresh_fetch\n", 'info "[3/4] Registering the service')
 
     def _ig_after(text, *names):
         """True when each name is called, as a line of its own, after the one before it."""

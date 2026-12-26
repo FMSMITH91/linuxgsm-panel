@@ -3713,7 +3713,7 @@ check("helper _chmod_nofollow: ...while a file with one name still gets g+r (con
       _pb_stat.S_IMODE(os.stat(os.path.join(_pb_cg, "plain")).st_mode) == 0o640)
 _pb_inst_code = "\n".join(_ln for _ln in _pb_inst.splitlines() if not _ln.lstrip().startswith("#"))
 check("install.sh: no recursive chown of the panel tree is left (comments aside)",
-      'chown -R "${PANEL_USER}' not in _pb_inst_code and _pb_inst_code.count("_chown_panel_tree") == 5)
+      'chown -R "${PANEL_USER}' not in _pb_inst_code and _pb_inst_code.count("_chown_panel_tree") == 6)
 try:
     _pb_daemon = _pb_real_pwd.getpwnam("daemon")
     _pb_real_grp.getgrnam("daemon")
