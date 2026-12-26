@@ -46,6 +46,15 @@ def make_backup(site, spare=""):
     return _wb.create(site.remote, site.account, site.backup_keep, spare=spare)
 
 
+def _back_up(site):
+    """Back `site` up now (held: a backup beside a restore would keep a half-unpacked copy and prune a whole one)."""
+    _room, why = _wf.room_bytes(site.remote, site)
+    if why:
+        return _w.say(507, why)
+    ok, said, name = make_backup(site)
+    return _w.acted(site, "website_backup", ok, said, "backup %s" % name if ok else "")
+
+
 def _restore(site, name):
     """Restore backup `name`: the site stopped, a safety backup, the files and databases put back.
 
@@ -97,11 +106,7 @@ def register(app):
         refused = _refused(site)
         if refused:
             return refused
-        _room, why = _wf.room_bytes(site.remote, site)
-        if why:
-            return _w.say(507, why)
-        ok, said, name = make_backup(site)
-        return _w.acted(site, "website_backup", ok, said, "backup %s" % name if ok else "")
+        return _w.run_held(site, "backup", _back_up)
 
     @app.route("/websites/<int:site_id>/backups/download")
     @login_required

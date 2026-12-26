@@ -16,7 +16,7 @@ limits, image updates, removal); a superadmin may also give it the internet. Add
 websites_access.can_create. Putting a site online, deleting it and changing its full-internet switch also
 take a recent password check (account_guard.step_up_required; OWASP Authentication Cheat Sheet, "Require
 Re-authentication for Sensitive Features"), as do a backup restore and the site's own certificate in their
-modules. A site's install, Update, Retry, restore and Delete hold the site while they run
+modules. A site's install, Update, Retry, restore, Delete, Start, Restart, Put online and backup hold the site while they run
 (services/website_claims), so a second one meanwhile is refused instead of running beside it. Everything on
 the host goes through ssh_manager.websites, which answers (ok, sentence) and never a command's raw output.
 
@@ -235,6 +235,23 @@ def held_refusal(site, what):
         _claims.release(site.id)
         abort(404)
     return None
+
+
+def run_held(site, what, action):
+    """Answer with `action(site)`, the site held for `what`: Start, Restart, Put it online and Back up now.
+
+    Each would otherwise act on a half-restored or half-removed site (OWASP Transaction Authorization Cheat Sheet,
+    1.5 and 2.8). Refused (409) while another action holds the site, or once its removal began: the row is read
+    again under the hold, since a removal may have started after this request read it.
+    """
+    refused = held_refusal(site, what)
+    if refused is not None:
+        return refused
+    try:
+        db.session.refresh(site)
+        return say(409, S_REMOVING) if site.state == "removing" else action(site)
+    finally:
+        _claims.release(site.id)
 
 
 def current_image(site):
@@ -726,33 +743,22 @@ def _run_routes(app):
     @app.route("/websites/<int:site_id>/start", methods=["POST"])
     @login_required
     def website_start(site_id):
-        site = _wa.site_for(current_user, site_id, manage_perm(site_id))
-        over = _disk.start_refusal(site)
-        if over:
-            return say(507, over)
-        if site.state == "failed":
-            return _retry(site)
-        ok, said = host_call(_sw.start, site.remote, site)
-        return _ran(site, "website_start", ok, said, "running")
+        return run_held(_wa.site_for(current_user, site_id, manage_perm(site_id)), "change", _start)
 
     @app.route("/websites/<int:site_id>/stop", methods=["POST"])
     @login_required
     def website_stop(site_id):
+        # Never held: a site can be stopped whatever else runs. One being removed is left to its removal.
         site = _wa.site_for(current_user, site_id, manage_perm(site_id))
+        if site.state == "removing":
+            return say(409, S_REMOVING)
         ok, said = host_call(_sw.stop, site.remote, site)
         return _ran(site, "website_stop", ok, said, "stopped")
 
     @app.route("/websites/<int:site_id>/restart", methods=["POST"])
     @login_required
     def website_restart(site_id):
-        site = _wa.site_for(current_user, site_id, manage_perm(site_id))
-        over = _disk.start_refusal(site)
-        if over:
-            return say(507, over)
-        ok, said = host_call(_sw.stop, site.remote, site)
-        if ok:
-            ok, said = host_call(_sw.start, site.remote, site)
-        return _ran(site, "website_restart", ok, said, "running")
+        return run_held(_wa.site_for(current_user, site_id, manage_perm(site_id)), "change", _restart)
 
     @app.route("/websites/<int:site_id>/logs")
     @login_required
@@ -771,6 +777,28 @@ def readable_logs(lines):
     kept = [ln for ln in lines if DENIED_MARK not in ln]
     left = len(lines) - len(kept)
     return kept + ([i18n.tr(S_DENIED, n=left)] if left else [])
+
+
+def _start(site):
+    """Start `site` (held): a failed one is set up again, one stopped for its disk use only once it is under its limit."""
+    over = _disk.start_refusal(site)
+    if over:
+        return say(507, over)
+    if site.state == "failed":
+        return _retry(site)
+    ok, said = host_call(_sw.start, site.remote, site)
+    return _ran(site, "website_start", ok, said, "running")
+
+
+def _restart(site):
+    """Stop and start `site` (held)."""
+    over = _disk.start_refusal(site)
+    if over:
+        return say(507, over)
+    ok, said = host_call(_sw.stop, site.remote, site)
+    if ok:
+        ok, said = host_call(_sw.start, site.remote, site)
+    return _ran(site, "website_restart", ok, said, "running")
 
 
 def _retry(site):
@@ -863,33 +891,37 @@ def online_answer(site, why):
     return {"fix": "domains", "problems": _on.problems(site, _exposure(site))}
 
 
+def _enable(site):
+    """Put `site` online (held): its domains checked as they are now, then the web proxy given it."""
+    from panel.routes import websites_domains
+    websites_domains.check_all(site)          # DNS as it is now, never the answer of an earlier check
+    why = online_refusal(site)
+    if why:
+        audit(site, "website_refused", "not put online: %s" % why)
+        return say(409, why, **online_answer(site, why))
+    site.enabled = True
+    db.session.commit()
+    ok, said = reconcile_proxy(site.remote)
+    if not ok:
+        site.enabled = False
+        db.session.commit()
+        reconcile_proxy(site.remote)
+    unchecked = [d.domain for d in site.domains if d.dns_state not in ("matching", "cdn")]
+    said = said or "The website is online."
+    from panel.services import website_online as _on
+    left = _on.problems(site, _exposure(site)) if ok else []
+    if left:
+        said = i18n.Sentences(said, _on.sentence(_on.S_SOME, left, current_user.is_superadmin))
+    return acted(site, "website_enable", ok, said,
+                 "put online" + (" with DNS not matching for %s" % ", ".join(unchecked) if unchecked else ""))
+
+
 def _admin_routes(app):
     @app.route("/websites/<int:site_id>/enable", methods=["POST"])
     @login_required
     @step_up_required
     def website_enable(site_id):
-        site = _wa.site_for(current_user, site_id, MANAGE_WEBSITES)
-        from panel.routes import websites_domains
-        websites_domains.check_all(site)          # DNS as it is now, never the answer of an earlier check
-        why = online_refusal(site)
-        if why:
-            audit(site, "website_refused", "not put online: %s" % why)
-            return say(409, why, **online_answer(site, why))
-        site.enabled = True
-        db.session.commit()
-        ok, said = reconcile_proxy(site.remote)
-        if not ok:
-            site.enabled = False
-            db.session.commit()
-            reconcile_proxy(site.remote)
-        unchecked = [d.domain for d in site.domains if d.dns_state not in ("matching", "cdn")]
-        said = said or "The website is online."
-        from panel.services import website_online as _on
-        left = _on.problems(site, _exposure(site)) if ok else []
-        if left:
-            said = i18n.Sentences(said, _on.sentence(_on.S_SOME, left, current_user.is_superadmin))
-        return acted(site, "website_enable", ok, said,
-                     "put online" + (" with DNS not matching for %s" % ", ".join(unchecked) if unchecked else ""))
+        return run_held(_wa.site_for(current_user, site_id, MANAGE_WEBSITES), "change", _enable)
 
     @app.route("/websites/<int:site_id>/enable/check", methods=["POST"])
     @login_required

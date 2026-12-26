@@ -7,6 +7,8 @@
    out of the document root are left out and named, and an archive holding one is refused; a backup without a dump, or
    one that does not unpack whole, never passes current data off as restored.
 3. A stopped site gets its update, limits, PHP version and php.ini and is not started; Start still starts it.
+4. Start, Restart, Put it online and Back up now are refused while a restore or Delete holds the site, or once its
+   removal began; they hold it themselves meanwhile.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -496,6 +498,47 @@ def _s3_stopped(host, su):
     eq("stopped (POST /websites/<id>/start): Start still starts it (control)", (r.status_code, off.state), (200, "running"))
 
 
+# ── 4. one thing at a time on a site ────────────────────────────────────────────────────────────
+_HELD348 = ("start", "restart", "enable", "backups/create")
+
+
+def _s4_held(host, su):
+    site = _site348(host, "p348-busy", state="stopped")
+    _write348(_html348(site, "index.php"), "x")
+    seen = []
+    _p9_patch(_w348, "reconcile_proxy", lambda remote: seen.append(("proxy", _claims348.running(site.id))) or (True, ""))
+    _p9_patch(_w348, "online_refusal", lambda s: None)
+    _p9_patch(_sw348, "start", lambda remote, s, *a, **k: seen.append(("start", _claims348.running(s.id))) or (True, "ok"))
+    _p9_patch(_wbk348, "make_backup", lambda s, spare="": seen.append(("backup", _claims348.running(s.id))) or (True, "ok", "b"))
+    before, got = len(_calls348(site, "stop")), {}
+    for what in ("restore", "delete"):
+        _claims348._BUSY[site.id] = (what, -1, 1)           # another request's thread holds it
+        try:
+            got[what] = [_post348(su.id, "/websites/%d/%s" % (site.id, path)).status_code for path in _HELD348]
+        finally:
+            _claims348._BUSY.pop(site.id, None)
+    _db348.session.expire_all()
+    eq("held (POST /websites/<id>/start, /restart, /enable, /backups/create): each is refused while a restore or a Delete "
+       "holds the site, and touches nothing", (got, seen, len(_calls348(site, "stop")) - before, bool(site.enabled)),
+       ({"restore": [409] * 4, "delete": [409] * 4}, [], 0, False))
+    site.state = "removing"
+    _db348.session.commit()
+    codes = [_post348(su.id, "/websites/%d/%s" % (site.id, path)).status_code for path in _HELD348 + ("stop",)]
+    _db348.session.expire_all()
+    eq("held: a site whose removal began is only ever deleted: Start, Restart, Put it online, Back up now and Stop are "
+       "refused", (codes, seen, site.state), ([409] * 5, [], "removing"))
+    site.state = "stopped"
+    _db348.session.commit()
+    codes = [_post348(su.id, "/websites/%d/%s" % (site.id, path)).status_code for path in _HELD348]
+    _db348.session.expire_all()
+    eq("held (control): with nothing running each does its work, holding the site meanwhile and letting go after",
+       (codes, seen, site.state, bool(site.enabled), _claims348.running(site.id)),
+       ([200] * 4, [("start", "change"), ("start", "change"), ("proxy", "change"), ("backup", "backup")], "running", True, None))
+    site.enabled = False
+    _db348.session.commit()
+    _p9_patch(_sw348, "start", _host348("start", True, _sw348.OK_STARTED))
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -530,7 +573,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

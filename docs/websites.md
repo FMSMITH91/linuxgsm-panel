@@ -742,9 +742,9 @@ Putting a site online, deleting it, restoring a backup, setting or removing its 
 full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
 password again after**), as the firewall and a game server's delete do.
 
-One thing at a time: while a site is being set up, updated, restored from a backup or deleted, another of those
-on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
-pressed twice removes the site once.
+One thing at a time: while a site is being set up, updated, backed up, restored from a backup or deleted, another of
+those on the same site (a second click, another tab, the nightly window), **Start**, **Restart** and **Put it online**
+are refused with what is running, and a Delete pressed twice removes the site once. **Stop** always works.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
