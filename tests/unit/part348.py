@@ -14,6 +14,7 @@
 6. Upload archive and extract: a tar.gz that expands without end is refused, a real one arrives whole and is never held
    in memory, and one is unpacked at a time.
 7. A customer's site quota holds when two adds overlap, for a plain site and an app.
+8. Only a superadmin is told the customers' names.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -746,6 +747,25 @@ def _s7_quota(host, _su):
     eq("quota: with room for it the same add is made (control)", (r.status_code, len(started)), (200, 1))
 
 
+# ── 8. the customers' names ─────────────────────────────────────────────────────────────────────
+def _s8_names(host, su):
+    from panel.security.auth import MANAGE_WEBSITES, VIEW_WEBSITES
+    _customer348(host, "p348-tenant", 1)
+    g = _Group348(name="p348-admins")
+    g.set_permissions([MANAGE_WEBSITES, VIEW_WEBSITES])
+    admin = _User348(username="p348-admin", password_hash=os.urandom(8).hex(), is_active=True)
+    admin.groups = [g]
+    _db348.session.add_all([g, admin])
+    _db348.session.commit()
+    _ROWS348["groups"].append(g.id)
+    _ROWS348["users"].append(admin.id)
+    seen, whole = _get348(admin.id, "/api/websites"), _get348(su.id, "/api/websites")
+    eq("customers (GET /api/websites): an administrator of one group is not told the customers' names and still adds as an "
+       "administrator; a superadmin is told them (control)",
+       ("p348-tenant" in repr(seen), "hosts" in seen, "p348-tenant" in [c["name"] for c in whole.get("customers") or []]),
+       (False, True, True))
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -780,7 +800,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota, _s8_names):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

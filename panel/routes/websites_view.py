@@ -230,15 +230,20 @@ def _apps():
 
 
 def _admin_parts(out, sites, admin):
-    """Add what only administrators read: ports (site admins), hosts and customers (who add as one)."""
+    """Add what only administrators read: ports (site admins), hosts (who add as one), customers (superadmins).
+
+    The customers are named to superadmins alone, who are the only ones to give a new site to one (websites.
+    _customer_group): a group administrator is a tenant too, and never learns the others' names (OWASP Multi
+    Tenant Security Cheat Sheet, "Preventing Cross-Tenant Data Access").
+    """
     from panel.routes.websites import creates_as_admin
     if admin:
         out["ports"] = _ports(sites)
     if creates_as_admin(current_user):
         out["hosts"] = _hosts()
-        out["customers"] = [{"id": g.id, "name": g.name} for g in Group.query.filter_by(is_customer=True).order_by(Group.name)]
         out["customer_max_sites"] = options()["max_sites"]      # the Add a customer card's default
     if current_user.is_superadmin:
+        out["customers"] = [{"id": g.id, "name": g.name} for g in Group.query.filter_by(is_customer=True).order_by(Group.name)]
         rows = {p.remote_id: p for p in WebsiteProxy.query.all()}
         out["proxies"] = [_proxy_json(r, rows.get(r.id)) for r in RemoteServer.query.order_by(RemoteServer.id)]
         out["options"] = options()
