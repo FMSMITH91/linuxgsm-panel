@@ -319,8 +319,13 @@ no commit and no signed catalog:
 
 A release is taken once it has been out the minimum release age (Settings → Outside services, 7 days by
 default; OWASP gives no number, so the panel uses the cooldown its own dependencies wait): its publisher's
-date where it gives one, else the time the panel first saw it; an image's new digest once it has been the
-tag's digest that long. A resolved pin is never older than the one it replaces. Only fixed https hosts are
+date where it gives one (its newest file's, when that is later), else the time the panel first saw it; an
+image's new digest once it has been the tag's digest that long without a break. Only what the publisher still
+offers is taken: a digest the tag has left, or a release no longer listed, is not, and starts its wait again if
+it comes back. So an image rebuilt more often than the age is followed only when one of its builds stays that
+long: a longer age can mean fewer updates, not only later ones. A pin in use is never replaced by an older one; a
+release moves together with its archive, checksum and images or not at all; and a publisher that cannot be reached
+changes nothing. A new signed catalog keeps every pin that is newer than its own. Only fixed https hosts are
 reached, each name resolved and checked to be a public address before the request is bound to it, every
 answer size-capped, and no XML parser is used (OWASP SSRF Prevention and XXE Prevention Cheat Sheets). The
 result must still pass the catalog's own checks, or the catalog's pins are used; a failed check keeps the
