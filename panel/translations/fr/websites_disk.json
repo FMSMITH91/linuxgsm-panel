@@ -18,5 +18,7 @@
   "Backup restored. It holds no copy of {names}, so that data was left as it is now.": "Sauvegarde restaurée. Elle ne contient aucune copie de {names} ; ces données ont donc été laissées telles quelles.",
   "The change is in place. The website is stopped, and stays stopped until you start it.": "Le changement est en place. Le site web est arrêté et le reste jusqu'à ce que vous le démarriez.",
   "This website is being changed right now. Try again when that has finished.": "Ce site web est en cours de modification. Réessayez une fois que c'est terminé.",
-  "This website is being backed up right now. Try again when that has finished.": "Une sauvegarde de ce site web est en cours. Réessayez une fois qu'elle est terminée."
+  "This website is being backed up right now. Try again when that has finished.": "Une sauvegarde de ce site web est en cours. Réessayez une fois qu'elle est terminée.",
+  "The archive expands far more than real files do. Nothing was unpacked.": "L'archive se décompresse bien plus que de vrais fichiers. Rien n'a été décompressé.",
+  "Another archive is being unpacked right now. Try again in a moment.": "Une autre archive est en cours de décompression. Réessayez dans un instant."
 }

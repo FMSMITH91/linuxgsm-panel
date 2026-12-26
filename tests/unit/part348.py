@@ -11,6 +11,8 @@
    removal began; they hold it themselves meanwhile.
 5. A settings, PHP version, object cache or app Save the host did not take leaves the old values, so the same Save again
    is applied; one while another action holds the site stores nothing.
+6. Upload archive and extract: a tar.gz that expands without end is refused, a real one arrives whole and is never held
+   in memory, and one is unpacked at a time.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -607,6 +609,83 @@ def _s5_failed(host, su):
     _s5_tabs(host, su)
 
 
+# ── 6. archives ─────────────────────────────────────────────────────────────────────────────────
+def _targz348(entries, pax=""):
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT) as tf:
+        for name, blob in entries:
+            info = tarfile.TarInfo(name)
+            info.size = len(blob)
+            if pax:
+                info.pax_headers = {"comment": pax}
+            tf.addfile(info, io.BytesIO(blob))
+    buf.seek(0)
+    return buf
+
+
+def _extract348(su, site, fh):
+    _g348.pop("_login_user", None)
+    r = _p9_client(su.id).post("/websites/%d/files/extract" % site.id, data={"path": "", "file": (fh, "site.tar.gz")},
+                               content_type="multipart/form-data")
+    d = r.get_json() or {}
+    return r.status_code, d.get("message") or ""
+
+
+def _s6_archives(host, su):
+    import tracemalloc
+    from panel.routes import websites_files as wfr
+    from panel.services import website_files as wf
+    _p9_patch(wfr, "game_account_write_refusal", lambda *a, **k: None)
+    site = _site348(host, "p348-zip", disk_mb=2000)
+    got = [_extract348(su, site, _targz348([("zeros.bin", b"\0" * (120 * 1024 * 1024))])),
+           _extract348(su, site, _targz348([("a.txt", b"a")], pax="c" * (12 * 1024 * 1024)))]
+    eq("archives (POST /websites/<id>/files/extract): a tar.gz of zeros, and one whose header alone is 12 MB, are refused "
+       "with nothing written", (got, os.listdir(_html348(site))), ([(422, wf.S_EXPANDS)] * 2, []))
+    blob, held = os.urandom(16384) * 2560, []              # 40 MiB that gzip makes about 130 times smaller
+
+    def host_shell(*args, **kwargs):
+        if kwargs.get("stdin_text") is not None:
+            held.append(tracemalloc.get_traced_memory()[0] >> 20)
+        return _bash348(*args, **kwargs)
+    real = _targz348([("big.bin", blob), ("sub/caf\u00e9.txt", b"menu")])
+    _p9_patch(_core348, "shell_as_game_user", host_shell)
+    tracemalloc.start()
+    ok = _extract348(su, site, real)
+    tracemalloc.stop()
+    _p9_patch(_core348, "shell_as_game_user", _bash348)
+    with open(_html348(site, "big.bin"), "rb") as fh:
+        same = fh.read() == blob
+    eq("archives (POST /websites/<id>/files/extract, real tar): a real archive arrives whole (control)",
+       (ok, same, _text348(_html348(site, "sub/caf\u00e9.txt"))), ((200, "Unpacked."), True, "menu"))
+    check("archives: 40 MB of unpacked files are sent to the host from a temporary file, not from memory",
+          len(held) == 1 and held[0] < 24, "%r MB held when the host is asked" % held)
+    _s6_one(su, site, wf)
+
+
+def _s6_one(su, site, wf):
+    free = []
+
+    def room(remote, s, real=wf.room_bytes):
+        got = wf._UNPACKING.acquire(blocking=False)
+        if got:
+            wf._UNPACKING.release()
+        free.append(got)
+        return real(remote, s)
+    _p9_patch(wf, "room_bytes", room)
+    _p9_patch(wf, "UNPACK_WAIT", 0.05)
+    wf._UNPACKING.acquire()                 # another request's archive is being unpacked
+    try:
+        busy = _extract348(su, site, _targz348([("b.txt", b"b")]))
+    finally:
+        wf._UNPACKING.release()
+    then = _extract348(su, site, _targz348([("c.txt", b"c")]))
+    eq("archives: a second archive while one is being unpacked is told to try again, unmeasured; an archive's room is "
+       "measured inside its own turn", (busy, then, free, sorted(os.listdir(_html348(site)))),
+       ((409, wf.S_UNPACKING), (200, "Unpacked."), [False], ["big.bin", "c.txt", "sub"]))
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -641,7 +720,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

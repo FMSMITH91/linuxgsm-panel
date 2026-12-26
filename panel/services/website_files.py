@@ -10,20 +10,30 @@ Permissions"; "Filesystem Permissions") and Input Validation Cheat Sheet ("Parse
 Validate": limits before parsing). The panel reads the zip or tar.gz itself and refuses the whole
 archive when one entry is absolute, climbs with "..", is a symbolic or hard link, a device, a fifo or
 anything but a plain file or folder, when it holds more than MAX_ENTRIES entries or folders deeper than
-MAX_DEPTH, when one zip entry is compressed more than MAX_RATIO to one (a zip bomb), or when what it
-unpacks to is more than the site's free disk or ABS_MAX_UNPACKED. Sizes are counted from the bytes
-actually read, never from the archive's own header. What passes is written again as a new tar of
+MAX_DEPTH, when one zip entry or the whole archive expands more than MAX_RATIO to one (a bomb), or when
+what it unpacks to is more than the site's free disk or ABS_MAX_UNPACKED. Sizes are counted from the
+bytes actually read, never from the archive's own header. What passes is written again as a new tar of
 plain files and folders only (modes 0644 and 0755, no owners), and that is what the host unpacks, as
 the site's account (never root), into the folder chosen: nothing the uploader shaped reaches tar.
+
+WHAT IT MAY COST THE PANEL (OWASP Denial of Service Cheat Sheet, "Input validation"). One archive is
+unpacked at a time (one_unpack), nothing larger than _SPOOL is held in memory (the rest is in a
+temporary file, sent to the host in slices), and other requests are answered between blocks.
 """
-import io
+import base64
+import contextlib
+import gzip
 import posixpath
 import stat
 import tarfile
 import tempfile
+import threading
+import time
 import zipfile
+import zlib
 
 from panel.core import i18n
+from panel.core.stdin_chunks import StdinChunks
 from panel.ops.ssh_manager import _core
 from panel.ops.ssh_manager import files as _files
 
@@ -31,18 +41,25 @@ DOCROOT = "site/html"
 BACKUPS = "site/backups"
 MIB = 1024 * 1024
 # The most entries one archive may hold, the deepest folder it may make, the most one zip entry may
-# expand per compressed byte, and the most any archive may unpack to whatever the site's disk allows.
+# (or the whole archive, past its first _SPOOL bytes) may expand per compressed byte, and the most any
+# archive may unpack to whatever the site's disk allows.
 MAX_ENTRIES = 20000
 MAX_DEPTH = 32
 MAX_RATIO = 200
 ABS_MAX_UNPACKED = 2048 * MIB
 _READ = 1024 * 1024
 _SPOOL = 16 * MIB
+_ONE_HEADER = 4 * MIB              # an entry's headers are kept in memory: longer ones are no real archive's
+_ALL_HEADERS = MAX_ENTRIES * 3072  # 3 KiB an entry: a long name and its times take that much
+_B64_STEP = 48 * 1024              # a multiple of 3, so each slice's base64 joins the next with no padding
+UNPACK_WAIT = 30                   # seconds a request waits for another's archive before it is told to try again
 
 S_BAD_ENTRY = "The archive holds {name}, which is not a plain file or folder inside it. Nothing was unpacked."
 S_TOO_MANY = "The archive holds more than {n} entries. Nothing was unpacked."
 S_TOO_DEEP = "The archive has folders more than {n} levels deep. Nothing was unpacked."
 S_BOMB = "The archive's entry {name} expands far more than real files do. Nothing was unpacked."
+S_EXPANDS = "The archive expands far more than real files do. Nothing was unpacked."
+S_UNPACKING = "Another archive is being unpacked right now. Try again in a moment."
 S_TOO_BIG = "The archive unpacks to more than the {mb} MB this website has free. Nothing was unpacked."
 S_NOT_ARCHIVE = "This is not a zip or .tar.gz archive the panel can read. Nothing was unpacked."
 S_DISK_FULL = ("This website has used all of its {mb} MB of disk. Delete something first: its backups count too (delete "
@@ -96,11 +113,29 @@ def _entry_name(name):
     return "/".join(parts)
 
 
-class _Budget:
-    """Counts entries and unpacked bytes against the archive's limits."""
+_UNPACKING = threading.BoundedSemaphore(1)
 
-    def __init__(self, room):
+
+@contextlib.contextmanager
+def one_unpack():
+    """Hold the panel's one archive slot while the block runs; yields False when another kept it for UNPACK_WAIT.
+
+    Taken before the site's free disk is measured, so two archives are never both counted against the same room.
+    """
+    got = _UNPACKING.acquire(timeout=UNPACK_WAIT)
+    try:
+        yield got
+    finally:
+        if got:
+            _UNPACKING.release()
+
+
+class _Budget:
+    """Counts entries and unpacked bytes against the archive's limits (`size`: the archive's own bytes)."""
+
+    def __init__(self, room, size):
         self.room = max(0, min(int(room), ABS_MAX_UNPACKED))
+        self.most = size * MAX_RATIO + _SPOOL
         self.entries = 0
         self.total = 0
 
@@ -113,6 +148,8 @@ class _Budget:
 
     def take(self, n):
         self.total += n
+        if self.total > self.most:
+            raise ArchiveRefused(i18n.tr(S_EXPANDS))
         if self.total > self.room:
             raise ArchiveRefused(i18n.tr(S_TOO_BIG, mb=self.room // MIB))
 
@@ -128,6 +165,7 @@ def _copy(src, dst, budget, limit=None, name=""):
         block = src.read(_READ)
         if not block:
             return got
+        time.sleep(0)              # other requests are answered between blocks
         got += len(block)
         budget.take(len(block))
         if limit is not None and got > limit:
@@ -135,11 +173,61 @@ def _copy(src, dst, budget, limit=None, name=""):
         dst.write(block)
 
 
+class _Paced:
+    """A file tarfile copies from, that lets other requests be answered between blocks."""
+
+    def __init__(self, fh):
+        self._fh = fh
+
+    def read(self, n=-1):
+        time.sleep(0)
+        return self._fh.read(n)
+
+
+class _Bounded:
+    """The tar inside an upload as tarfile reads it, never further than `most` bytes.
+
+    The budget counts what the entries hold; this stops headers that claim gigabytes (tarfile keeps them in memory) and
+    a stream of nothing but padding, before either is unpacked. `in_file` is set while an entry's own bytes are read;
+    whatever is read otherwise is headers, at most _ONE_HEADER before an entry and _ALL_HEADERS in the archive.
+    """
+
+    def __init__(self, fh, most):
+        self._fh, self._most = fh, most
+        self.in_file, self._header, self._headers = False, 0, 0
+
+    def read(self, n=-1):
+        if n is None or n < 0 or self._fh.tell() + n > self._most + _ONE_HEADER:
+            raise ArchiveRefused(i18n.tr(S_EXPANDS))
+        if not self.in_file:
+            self._header += n
+            self._headers += n
+        if self._header > _ONE_HEADER or self._headers > _ALL_HEADERS:
+            raise ArchiveRefused(i18n.tr(S_EXPANDS))
+        return self._fh.read(n)
+
+    def next_entry(self):
+        """Count the next entry's headers from nothing: this one was read whole."""
+        self.in_file, self._header = False, 0
+
+    def seek(self, pos, whence=0):
+        if whence != 0 or pos > self._most + _ONE_HEADER:
+            raise ArchiveRefused(i18n.tr(S_EXPANDS))
+        return self._fh.seek(pos)
+
+    def tell(self):
+        return self._fh.tell()
+
+    def seekable(self):
+        return True
+
+
 class _Repack:
     """The clean tar being written: plain files and folders, each parent folder before what is in it."""
 
     def __init__(self, out):
-        self.tar = tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT)  # pylint: disable=consider-using-with
+        self.tar = tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT,  # pylint: disable=consider-using-with
+                                copybufsize=_READ)
         self.dirs = set()
 
     def folder(self, path):
@@ -157,7 +245,7 @@ class _Repack:
             self.folder(posixpath.dirname(path))
         info = tarfile.TarInfo(path)
         info.size, info.mode = size, 0o644
-        self.tar.addfile(info, data)
+        self.tar.addfile(info, _Paced(data))
 
     def close(self):
         self.tar.close()
@@ -193,21 +281,34 @@ def _from_zip(fh, budget, pack):
                 pack.file(clean, size, tmp)
 
 
-def _from_tar(fh, budget, pack):
-    with tarfile.open(fileobj=fh, mode="r:*") as tf:
+def _from_tar(fh, budget, pack, gz):
+    """Repack a tar (`gz`: gzipped); its headers and padding are allowed 3 KiB an entry past what its files may hold."""
+    most = min(budget.most, ABS_MAX_UNPACKED) + _ALL_HEADERS
+    if not gz:
+        _tar_entries(_Bounded(fh, most), budget, pack)
+        return
+    with gzip.GzipFile(fileobj=fh, mode="rb") as src:
+        _tar_entries(_Bounded(src, most), budget, pack)
+
+
+def _tar_entries(src, budget, pack):
+    with tarfile.open(fileobj=src, mode="r:") as tf:
         for member in tf:
             clean = _entry_name(member.name)
             if clean is None or not (member.isreg() or member.isdir()):
                 _refuse(member.name)
             budget.entry(clean)
+            src.next_entry()
             if member.isdir():
                 pack.folder(clean)
                 continue
-            src = tf.extractfile(member)
-            if src is None:
+            inside = tf.extractfile(member)
+            if inside is None:
                 _refuse(member.name)
-            with src:
-                tmp, size = _stage(src, budget)
+            src.in_file = True
+            with inside:
+                tmp, size = _stage(inside, budget)
+            src.next_entry()
             with tmp:
                 pack.file(clean, size, tmp)
 
@@ -230,6 +331,14 @@ class _Seekable:
         return getattr(self._fh, name)
 
 
+def _size_of(fh):
+    """How many bytes the upload's stream holds; it is left at its start."""
+    fh.seek(0, 2)
+    size = fh.tell()
+    fh.seek(0)
+    return size
+
+
 def repack(fh, room):
     """The archive in file `fh` (zip, tar, tar.gz) checked and written again as a clean tar.
 
@@ -237,7 +346,7 @@ def repack(fh, room):
     ArchiveRefused naming the first entry or limit that refused it. `room` is the site's free disk
     in bytes.
     """
-    budget = _Budget(room)
+    budget = _Budget(room, _size_of(fh))
     fh = fh if hasattr(fh, "seekable") else _Seekable(fh)
     out = tempfile.SpooledTemporaryFile(max_size=_SPOOL)  # pylint: disable=consider-using-with
     pack = _Repack(out)
@@ -247,12 +356,12 @@ def repack(fh, room):
         if head.startswith(b"PK"):
             _from_zip(fh, budget, pack)
         else:
-            _from_tar(fh, budget, pack)
+            _from_tar(fh, budget, pack, head.startswith(b"\x1f\x8b"))
         pack.close()
     except ArchiveRefused:
         out.close()
         raise
-    except (zipfile.BadZipFile, tarfile.TarError, EOFError, OSError, ValueError) as exc:
+    except (zipfile.BadZipFile, tarfile.TarError, zlib.error, EOFError, OSError, ValueError) as exc:
         out.close()
         raise ArchiveRefused(i18n.tr(S_NOT_ARCHIVE)) from exc
     out.seek(0)
@@ -286,6 +395,11 @@ def room_bytes(remote, site):
     return room, None
 
 
+def _b64_of(fh):
+    """File `fh` as base64 for a command's stdin, read slice by slice as it is sent: never held whole."""
+    return StdinChunks(base64.b64encode(block) for block in iter(lambda: fh.read(_B64_STEP), b""))
+
+
 def extract(remote, account, reldir, tar_file):
     """Unpack the clean tar in `tar_file` into the folder `reldir` (home-relative) as `account`.
 
@@ -299,14 +413,8 @@ def extract(remote, account, reldir, tar_file):
     inner = ('[ -d "$p" ] && [ ! -L "$p" ] || { echo __NOT_A_FOLDER__; exit 4; }; '
              'base64 -d | tar -x --no-same-owner --no-same-permissions --no-overwrite-dir -C "$p" -f - '
              '&& echo __OK__')
-    body = io.BytesIO()
-    while True:
-        block = tar_file.read(_READ)
-        if not block:
-            break
-        body.write(block)
     out, _err, rc = _core.shell_as_game_user(remote, account, _files._guarded_write(account, ap, inner),
-                                             timeout=600, stdin_text=_files._b64_stdin(body.getvalue()))
+                                             timeout=600, stdin_text=_b64_of(tar_file))
     text = out or ""
     if _files._r12b_outside_home(text) or "__NOT_A_FOLDER__" in text:
         return False, "Invalid path"
