@@ -550,7 +550,8 @@ records itself instead of you copying them by hand:
 
 - **The A and AAAA records** that point a domain at its host: a domain's line on the Domains tab has
   **Create the DNS record in Cloudflare**. It shows the records first (proxied, the orange cloud, by
-  default) and creates them only when you press Create.
+  default) and creates them only when you press Create. When Cloudflare fails part way, the message and the
+  history name the records already deleted or created.
 - **The ownership TXT record** (`_lgsm-verify.<domain>`): **Create the TXT record in Cloudflare** creates it
   and checks the domain at once. Once the domain is proven, the panel deletes the record it made, and the
   domain's line says so. A domain proven by a record you made yourself says you can delete it now; it is

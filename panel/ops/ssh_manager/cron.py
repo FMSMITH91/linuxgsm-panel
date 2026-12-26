@@ -1681,7 +1681,7 @@ def _gamedig_reply(server, user, cmd):
         return None
     try:
         d = _json.loads(line)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not (isinstance(d, dict) and d.get("ok")):
         return None      # gamedig could not read the server — unknown, NOT zero
@@ -2127,7 +2127,7 @@ def _batch_reply(line):
     import json as _json
     try:
         d = _json.loads(line)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     key = d.get("k") if isinstance(d, dict) else None
     return d if isinstance(key, int) and not isinstance(key, bool) else None

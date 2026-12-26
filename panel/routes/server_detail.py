@@ -28,7 +28,7 @@ from panel.security.auth import (MANAGE_SERVERS, MODERATE_SERVER, READONLY_ACTIO
 from panel.services.monitoring import (_PLAYER_POLL_WORKERS, _end_offline_window as _mon_end_offline_window,
                                        _mark_expected_offline, want_fresh_player_counts)
 from panel.services import console_secrets as _csec, game_updates as _gu, lgsm_players as _lgp
-from panel.services import port_check as _pck
+from panel.services import port_check as _pck, stopped_servers as _stopped
 from panel.routes import _lgsm_update as _lgu
 import concurrent.futures
 import contextlib
@@ -609,6 +609,8 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
     from panel.services import host_reboot as _hr
     if action in ("start", "stop", "restart") and gs.reboot_restore:
         _hr.exclude_row(gs, actor, action, origin=origin)
+    if action == "stop":
+        _stopped.person_acts(gs)    # before the no-op refusal: a server a job left stopped is to stay stopped
     # A power action that is already a no-op is refused — see _noop_power_refusal.
     refusal = _pck_power_refusal(gs, remote, action, actor, port_gate)
     if refusal:
@@ -617,6 +619,7 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
         # What the monitor's alerts need to know: a Stop stays down (never paged), a Restart comes
         # back (paged only if it does not), and a Start ends a Stop's window.
         _mark_expected_offline(gs.id, action)
+        _stopped.person_acts(gs)
     if action in LONG_ACTIONS:
         return _start_long_action(app, gs, remote, action, (actor, origin), on_done)
     if action in ("start", "stop", "restart"):

@@ -39,6 +39,7 @@ WORKERS = (
     ("due-actions", "Restart or stop when empty", "Restarts or stops a server you queued, once its players leave."),
     ("backup-ticker", "Backups", "Takes the daily panel backup, scheduled game backups and queued ones."),
     ("wipe-schedule", "Scheduled wipes", "Runs the world wipes and resets you scheduled."),
+    ("stopped-servers", "Interrupted jobs", "Starts a game server again when a wipe or an update that stopped it was cut off."),
     ("install-reconcile", "Installs", "Finishes the state of an install the panel lost track of in a restart."),
     ("priority-keeper", "Game priority", "Keeps game processes at their CPU priority."),
     ("autoblock", "Auto-block", "Blocks addresses with too many failed logins, when Auto-block is on."),

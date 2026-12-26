@@ -141,7 +141,8 @@ hand), then two years. A self-signed certificate never gets it.
 **Do not let it expire.** With HSTS, browsers refuse an expired certificate outright, with no
 "continue anyway"; the same goes for going back to the built-in certificate after HSTS was sent.
 The panel and the host's shell keep working. The "TLS certificate expiring" alert warns from 30
-days before the end; for Let's Encrypt it points at `sudo certbot renew --dry-run`.
+days before the end. For a Let's Encrypt certificate the panel reloads by itself it warns when the renewal is
+late (a quarter of the certificate's lifetime left: 22 days of 90), and points at `sudo certbot renew --dry-run`.
 
 ## Bans and blocks behind a proxy or tunnel
 

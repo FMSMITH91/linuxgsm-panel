@@ -88,7 +88,8 @@ _LIST_B, _LIST_E = "__CODM_LIST_B__", "__CODM_LIST_E__"
 _FSG_VALUE = r'(?:\\?"[^"\s]*\\?"|[^\s"]+)'
 _FSG_RE = re.compile(r"\+set\s+fs_game\s+(" + _FSG_VALUE + ")")
 _FSG_RAW_MID = re.compile(r"\+set[ \t]+fs_game[ \t]+" + _FSG_VALUE + r"[ \t]+")
-_FSG_RAW_END = re.compile(r"[ \t]*\+set[ \t]+fs_game[ \t]+" + _FSG_VALUE)
+# From the first blank of a run only: tried again from each of its blanks, a long run took time growing with its square.
+_FSG_RAW_END = re.compile(r"(?<![ \t])[ \t]*\+set[ \t]+fs_game[ \t]+" + _FSG_VALUE)
 _SP_LINE = re.compile(r"^\s*startparameters\s*=(.*)\Z")
 
 # Why a switch was not made. Whole sentences, translated by the route.

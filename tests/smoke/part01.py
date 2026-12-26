@@ -164,13 +164,13 @@ for _r28d_mod in ("panel.ops.system_ops", "panel.ops.ssh_manager._core"):
 # only waits, and a check that turns it on would start a real child process. auto-updates (the nightly window,
 # 90 s then every 300 s) is held too: it installs websites and add-ons through whatever stub a check has in place.
 # upload-sweep (600 s, then every 600 s) is held too: it removes part files as game accounts through whatever stub
-# a check has in place.
+# a check has in place. stopped-servers (60 s, then every 60 s) too: it starts game servers through that stub.
 # Every worker that starts is named in _SMOKE_STARTED, so a new periodic ticker
 # fails the check below by name until it is held or listed.
 _smoke_app_mod = sys.modules["app"]   # the module create_app came from (one import form; part37)
 _SMOKE_NO_TICKERS = frozenset(("install-reconcile", "update-check", "due-actions", "priority-keeper",
                                "backup-ticker", "wipe-schedule", "restore-recover", "sftp-service", "auto-updates",
-                               "upload-sweep"))
+                               "upload-sweep", "stopped-servers"))
 _SMOKE_STARTED = frozenset(("console-poller", "terminal-idle-sweeper", "terminal-revocation-sweeper"))
 _smoke_real_supervisor = _smoke_app_mod._make_supervisor
 _smoke_supervised = []     # (name, started) for every worker create_app() handed the supervisor

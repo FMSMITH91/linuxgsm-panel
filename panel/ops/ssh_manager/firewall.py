@@ -1148,9 +1148,11 @@ def _ufw_is_active(status_out):
 # on this page — the exact defect the "not installed" test below was fixed for. The prefix is what
 # makes it unforgeable from there: the comment validator is `[A-Za-z0-9 _.-]{0,60}`, which has no
 # colon, so no rule comment can begin a line with `sudo:` or `ERROR:`.
+# Blanks are `[ \t]`, never `\s`: that takes line ends too, and `^\s*` over a long run of blank lines scans the
+# rest of them again from each (a failed command's own output can hold such a run).
 _SUDO_REFUSED_RE = re.compile(
-    r"(?mi)^\s*(?:"
-    r"sudo:\s*(?:a password is required"
+    r"(?mi)^[ \t]*(?:"
+    r"sudo:[ \t]*(?:a password is required"
     r"|a terminal is required to read the password"
     r"|no tty present"
     r"|sorry, you must have a tty"
