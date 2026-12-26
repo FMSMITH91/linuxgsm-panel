@@ -25,8 +25,11 @@ mark it leaves is stored before the stop). `sent` in the entry is stored before 
 deletes: a later try that finds it was cut off in the middle, so it ends the wipe as failed and
 never sends it again. The panel does not restart itself while a wipe runs.
 
-A wait that has gone on for MAX_WAIT_SECONDS gives up (audited and alerted). Same permission as the
-server's other schedules on the Files & Config page: MANAGE_SERVERS (Scheduled Tasks).
+A wait that has gone on for MAX_WAIT_SECONDS gives up (audited and alerted).
+
+The schedule needs MANAGE_SERVERS alone. The Scheduled Tasks beside it need EDIT_FILES as well
+(routes/_cron_access), since a task runs any command as the game account; a wipe runs only the fixed
+commands above, after a backup that worked.
 """
 import functools
 import time
