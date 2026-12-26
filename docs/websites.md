@@ -596,11 +596,13 @@ delete records. Cloudflare is the first; another DNS provider can be added besid
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
 **Upload archive and extract** (zip or tar.gz). An archive is checked before anything is unpacked:
 nothing may land outside the site's folder, links and device files are refused, and the unpacked size
-is capped. The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
+is capped, as is how far it may expand (200 times its size, which no real site's files reach). One archive is
+unpacked at a time; a second waits half a minute, then is asked to try again. The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through
 SFTP (the Account page has its address and your keys). Uploading a file whose name is already there says so
 and offers **Replace them**. The site's disk limit counts this folder, its backups and its settings, not the
-container images the panel keeps for it ([how websites run](websites-runtime.md#disk)).
+container images the panel keeps for it. The panel warns from 80 % of the limit and stops a site whose own files
+pass 120 % of it ([how websites run](websites-runtime.md#disk)).
 
 ## PHP
 
@@ -724,8 +726,11 @@ the page cache yet, rather than calling it off.
 
 **Backups** holds the site's files and its databases, kept on the host as the site's own account (the
 newest 7 by default). Restoring stops the site, takes a safety backup first, then puts the files and
-databases back, and starts the site again only if it was running. The Overview shows when the newest backup
-was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
+databases back, and starts the site again only if it was running. The backup you restore is never removed to make
+room for the safety one. A database added after that backup was made keeps its data, and the answer names it. Links
+inside the site's folder (a Node.js site's `node_modules/.bin`) are backed up and restored; a link that leads out of it
+or uses an absolute path is left out of the backup, and **Back up now** names it. The Overview shows when the newest
+backup was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
 their connection settings on request, which is written to the audit log. Every stored password the panel shows
 (a database's, the object cache's, a game server's database on its Databases tab) is a row of dots until you press
 Show (the eye; Copy copies it without showing it), and goes back to dots by itself after 30 seconds or when you
@@ -743,9 +748,10 @@ Putting a site online, deleting it, restoring a backup, setting or removing its 
 full internet access ask for your panel password again when you signed in a while ago (Settings, **Ask for the
 password again after**), as the firewall and a game server's delete do.
 
-One thing at a time: while a site is being set up, updated, restored from a backup or deleted, another of those
-on the same site (a second click, another tab, the nightly window) is refused with what is running, and a Delete
-pressed twice removes the site once.
+One thing at a time: while a site is being set up, updated, backed up, restored from a backup or deleted, another of
+those on the same site (a second click, another tab, the nightly window), **Start**, **Restart**, **Put it online**
+and a Save on its tabs are refused with what is running, and a Delete pressed twice removes the site once. **Stop**
+always works.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
@@ -768,6 +774,13 @@ visitor reached the site in the last minutes; a failed update puts the site back
 can leave the page meanwhile; the History on the Updates page keeps the result. A failed Update that you pressed is
 put back on the image it ran before too, and sends no alert (you see it). Saving a site's Settings restarts it only when one of its limits changed; the note and the
 access log alone never do.
+
+When the host does not take a change (it did not answer, or the site did not start with it), the page says why and
+keeps the values the site had, so what you see is what runs; press Save again to try again.
+
+A stopped site stays stopped through all of this: an Update (yours or the nightly one), a new limit, a PHP version or
+the object cache writes its new files and image, and it runs with them once you press **Start**. Only **Start**,
+**Restart** and an app's **Save and rebuild** or **Build** start a stopped site.
 
 ## Access logs
 

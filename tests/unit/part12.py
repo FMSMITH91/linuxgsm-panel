@@ -482,6 +482,9 @@ def _p9_arm(patch=None, who="part12"):
     patch(_p9_wh, "ready_refusal", lambda remote, now=None: _p9_wh.S_UNREAD)
     # ...and its look-up of the host's public address (remote_public_ip runs commands on the host).
     patch(_p9_wdns, "_lookup_public_ip", lambda remote: "")
+    # ...and the websites' disk pass, which the auto-updates' tick runs: not due. part348 runs it.
+    from panel.services import website_disk as _p9_wdisk
+    patch(_p9_wdisk, "_PASS", {"at": float("inf")})
 
 
 try:

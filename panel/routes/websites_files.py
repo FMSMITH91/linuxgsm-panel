@@ -216,7 +216,8 @@ def _extract_routes(app):
                    else _account_refusal(site))
         if refused:
             return refused
-        return _extract(site, rel, fs)
+        with _wf.one_unpack() as mine:
+            return _extract(site, rel, fs) if mine else _w.say(409, _wf.S_UNPACKING)
 
 
 def _extract(site, rel, fs):

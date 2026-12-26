@@ -1665,12 +1665,18 @@ DISK_REFUSE = 1.0
 DISK_STOP = 1.2
 
 
-def disk_state(used_mb, limit_mb):
-    """'ok', 'warn' (80 %), 'full' (100 %: uploads refused) or 'over' (120 %: the site is stopped)."""
-    if used_mb is None or not limit_mb:
+def disk_state(used_mb, limit_mb, own_mb=None):
+    """'ok', 'warn' (80 %), 'full' (100 %: uploads refused), 'over' (120 %: the site is stopped) or 'unread'.
+
+    `own_mb` is what the site itself wrote (its folder less its backups): only that can be 'over'. A count that could
+    not be read (None) is 'unread', never 'ok'.
+    """
+    if used_mb is None:
+        return "unread"
+    if not limit_mb:
         return "ok"
-    ratio = used_mb / float(limit_mb)
-    return "over" if ratio >= DISK_STOP else "full" if ratio >= DISK_REFUSE else "warn" if ratio >= DISK_WARN else "ok"
+    ratio, own = used_mb / float(limit_mb), (used_mb if own_mb is None else own_mb) / float(limit_mb)
+    return "over" if own >= DISK_STOP else "full" if ratio >= DISK_REFUSE else "warn" if ratio >= DISK_WARN else "ok"
 
 
 # ── one-click app recipes ───────────────────────────────────────────────────────────────────────

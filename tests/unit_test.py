@@ -2149,6 +2149,7 @@ _r16d_wrap_ts_handles()
 # part340 (PHP verifies TLS, allow_url_fopen switch, each app's own update hosts): 01, 12, 301. part345 (sign-in races): 01, 12.
 # part342 (a website's Update now runs in the background, followed by the pages): 01, 12. part343 (upstream releases): 01, 12. part344: 01.
 # part347 (the installer, update and uninstaller where the panel's account owns the folder): 01.
+# part342 (a website's Update now runs in the background): 01, 12. part343 (upstream releases): 01, 12. part348 (site disk, backups): 01, 12.
 _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", "part08", "part09", "part10", "part11", "part12", "part13", "part14", "part16",
     "part17", "part18", "part19", "part20", "part21", "part22", "part23", "part24", "part25", "part26", "part27", "part28", "part29", "part30", "part31",
     "part32", "part33", "part34", "part35", "part36", "part37", "part38", "part39", "part40", "part41", "part42", "part43", "part44", "part47", "part49",
@@ -2172,7 +2173,7 @@ _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", 
     "part298", "part299", "part300", "part301", "part302", "part305", "part306", "part294", "part297", "part296", "part295", "part303", "part307", "part308",
     "part309", "part310", "part311", "part317", "part313", "part314", "part315", "part316", "part318", "part319", "part320", "part321", "part322", "part323",
     "part324", "part325", "part326", "part327", "part328", "part329", "part330", "part331", "part332", "part333", "part334", "part335", "part336", "part337",
-     "part338", "part339", "part340", "part341", "part342", "part343", "part347", "part344", "part345", "part350", "part352", "part351", "part15")
+     "part338", "part339", "part340", "part341", "part342", "part343", "part347", "part344", "part345", "part350", "part352", "part351", "part348", "part15")
 
 
 # ── what each part leaves in the eventlet hub ────────────────────────────────────────────────────

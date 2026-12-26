@@ -123,6 +123,15 @@
     WS.show('ws-waiting', on);
     if (on) WS.el('ws-waiting-reason').textContent = s.state_reason;
   }
+  // Its disk limit: what the panel's last reading means (services/website_disk.note), under every tab.
+  function renderDisk(note) {
+    var box = WS.el('ws-disk-note');
+    if (!box) return;
+    WS.show(box, !!note);
+    if (!note) return;
+    box.className = 'alert py-2 px-2 small alert-' + (note.level === 'danger' ? 'danger' : 'warning');
+    box.textContent = note.text;
+  }
   function renderInstall(d) {
     var inst = d.install || {};
     var on = inst.state === 'running' || (d.site.state === 'creating' && (inst.steps || []).length > 0);
@@ -216,6 +225,7 @@
     var s = d.site || {};
     renderHead(s);
     renderWaiting(s);
+    renderDisk(s.disk_note);
     renderFailed(d);
     var installing = renderInstall(d);
     renderOverview(s);
@@ -683,6 +693,9 @@
       var v = l[inp.getAttribute('data-limit')];
       if (v != null) fill(inp, String(v));
     });
+    // A host with no user quotas: how the disk limit is kept there instead.
+    WS.el('wset-quota').textContent = s.quota_note || '';
+    WS.show('wset-quota', !!s.quota_note);
     fill(WS.el('wset-log'), !!s.access_log);
     var eg = WS.el('wset-egress');      // read-only below a superadmin
     if (eg) { fill(eg, !!s.full_egress); eg.disabled = !WS.can.sup; }

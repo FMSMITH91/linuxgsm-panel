@@ -731,7 +731,7 @@ def website_domain(value):
     an IP literal, a wildcard, a port, a path, a trailing dot and a single label are all refused, as
     are the reserved suffixes above. A Unicode name is converted to punycode first and the result is
     held to the same rules. Whether the name is the panel's own or already taken is the caller's
-    question (websites_access.domain_refusal), as is whether its DNS points at the host.
+    question (websites_domains.domain_refusal), as is whether its DNS points at the host.
     """
     text = _domain_ascii(value)
     if text is None or not _domain_shape_ok(text):

@@ -3,7 +3,7 @@
 //    ports: {mode: public|restricted|tunnel, open, sites_enabled, firewall: on|off|unknown},
 //    missing: [{key, text, fix_url}], quota: {used, max} | null, php_versions: [..],
 //    runtimes: {node: [..]}, apps: [{key, name, version}], hosts: [{id, name}], customers: [{id, name}]}
-// (customers only for an administrator; the proxy card's fields come in the same answer for a
+// (customers only for a superadmin; the proxy card's fields come in the same answer for a
 // superadmin: js/websites_proxy.js). Each site is a card that taps through to its page. Built with
 // textContent only (websites_common.js).
 (function () {
@@ -100,7 +100,7 @@
     var cust = WS.el('ws-add-customer-id');
     if (cust) {
       options(cust, [{id: '', name: WS.T('No customer: administrators only')}].concat(d.customers || []), function (c) { return c.name; });
-      WS.show('ws-add-customer', true);
+      WS.show('ws-add-customer', !!d.customers);    // only a superadmin is told the customers, and may choose one
     }
     renderAppTiles(d.apps || []);
   }

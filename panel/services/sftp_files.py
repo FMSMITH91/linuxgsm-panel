@@ -41,6 +41,8 @@ CONSOLE_REFUSED = ("The live console uses this path, so it is not changed over S
                    "and use the panel's file manager if it really must change.")
 TOO_BIG = "This upload is larger than the panel's SFTP size limit."
 NO_SPACE = "There is not enough free space on the server's host for this upload."
+SITE_FULL = ("This website has no room left for this upload under its disk limit. Delete something first (its backups count "
+             "too), or ask an administrator to raise the limit.")
 NOT_A_FILE = "Only files can be opened."
 TOP_REFUSED = "The top folder lists your servers; files go inside a server's folder."
 CROSS_SERVER = "Files can only be moved within one server's folder."
@@ -207,6 +209,7 @@ class Files:
         cfg = _rawlts_cfg_path(posixpath.join("/home", target.user, _home_rel(target, rel)))
         info = {"rel": rel, "real": real, "existed": a is not None, "old": a or {},
                 "limit": self._limit(backend, real, _room_of(a, cfg, flags)),
+                "site_limit": self._site_limit(vfs, path, target, _room_of(a, cfg, flags)),
                 "readable": (flags & 3) == _os.O_RDWR, "mode": _mode_attrs(attr) if a is None else {},
                 "exclusive": bool(flags & _os.O_EXCL)}
         if cfg:
@@ -237,6 +240,15 @@ class Files:
             return self.cap
         have = (existing or {}).get("size", 0)
         return min(self.cap, max(0, free - sc.FREE_SPACE_SLACK) + have)
+
+    @staticmethod
+    def _site_limit(vfs, path, target, existing):
+        """The largest end offset a website's disk limit leaves an upload, or None (a game server, or unknown).
+
+        OWASP File Upload Cheat Sheet, "Upload and Download Limits": the web file manager counts it too.
+        """
+        room = vfs.room(path) if getattr(target, "prefix", "") else None
+        return None if room is None else room + (existing or {}).get("size", 0)
 
     # ── changes ──
     def change(self, vfs, op, path, new=None, attr=None):
@@ -539,11 +551,14 @@ class WriteHandle(_Handle):
         return SFTP_OK
 
     def _size_problem(self, end):
-        """Why a write reaching offset `end` is refused (the cap, the free space, a staged config's size)."""
+        """Why a write reaching offset `end` is refused (the cap, the free space, a site's limit, a staged config's size)."""
         if end > self.vfs.service.files.cap:
             return TOO_BIG
         if end > self.info["limit"]:
             return NO_SPACE
+        site_limit = self.info.get("site_limit")
+        if site_limit is not None and end > site_limit:
+            return SITE_FULL
         if self.stage is not None and end > STAGE_MAX:
             return STAGE_TOO_BIG
         return None

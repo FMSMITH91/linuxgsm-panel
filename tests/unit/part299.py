@@ -539,8 +539,8 @@ def _s299_shell():
     eq("site probe: read back as state, ids, disk and image",
        {k: v for k, v in _ws299.parse_probe(out).items() if k in ("state", "uid", "disk_mb", "installed", "result")},
        {"state": "running", "uid": 1005, "disk_mb": 42, "installed": True, "result": "success"})
-    eq("site disk: warn at 80 %, refuse uploads at 100 %, stop at 120 % (du mode)",
-       [_ws299.disk_state(u, 100) for u in (10, 80, 100, 119, 120, None)], ["ok", "warn", "full", "full", "over", "ok"])
+    eq("site disk: warn at 80 %, refuse uploads at 100 %, stop at 120 % (du mode); an unread count is its own state",
+       [_ws299.disk_state(u, 100) for u in (10, 80, 100, 119, 120, None)], ["ok", "warn", "full", "full", "over", "unread"])
     start = _ws299.start_sh("ws5", _site299(kind="wordpress", object_cache=True))
     eq("site start: the start limit cleared first, the cache and egress proxy started with it, a start-limit hit named",
        ("reset-failed lgsm-site.service lgsm-site-cache.service" in start, "enable --now lgsm-site-egress.service" in start,
