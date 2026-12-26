@@ -435,6 +435,13 @@ def _s353_app_updates():
                   "updates images and app cores" in _doc353("docs", "THREAT-MODEL.md")), (False, True, False))
 
 
+def _s353_nightly():
+    text = " ".join(_doc353(".github", "SECURITY.md").split())
+    eq("SECURITY.md: a newer catalog is installed by the nightly window by default, not only when a person presses a "
+       "button", ("nothing is installed until" in text, "the nightly window installs what the catalog names" in text),
+       (False, True))
+
+
 _s353_schedules()
 if _sh353.which("git") and _sh353.which("ssh-keygen"):
     os.makedirs(_p293._TMP293, exist_ok=True)      # part293 removed its scratch folder when it ended
@@ -447,5 +454,5 @@ else:
 _s353_sources()
 _s353_review_lines()
 _run_app353()
-for _step353 in (_s353_app_updates,):
+for _step353 in (_s353_app_updates, _s353_nightly,):
     _step353()

@@ -122,8 +122,10 @@ reach panels without a panel update. Its signature uses its own namespace, `linu
 never stand in for a release signature, nor the reverse. The panel checks it with the key it already holds for
 its update check before reading a byte of it, and refuses a catalog whose sequence number is not above the last
 one it accepted (rollback), one that has expired (freeze), and one that leaves out a known add-on or pins one by
-anything but a full sha256 digest (an add-on it does not know yet is skipped). A newer catalog only offers an add-on's Update button; nothing is installed until
-someone with Manage add-ons presses it (docs/addons.md, "New add-on versions without a panel update").
+anything but a full sha256 digest (an add-on it does not know yet is skipped). A newer catalog is installed without anyone pressing a button: automatic
+updates are on by default for add-ons and websites, and the nightly window installs what the catalog names
+([updates.md](../docs/updates.md)). With automatic updates turned off, a newer catalog only offers an Update
+button (docs/addons.md, "New add-on versions without a panel update").
 
 A third-party release (an image's new digest, a new Caddy, B3, IW4MAdmin or web-app release) does not wait
 for a signed catalog: each panel resolves the catalog's `upstream` tracks from the publishers itself, once a
