@@ -22,7 +22,7 @@
     </div>
   </div>
   {% if no_add_host|default(false) %}
-  <p id="ws-add-why" class="small text-secondary mb-2">Websites run on the panel's own host, which only a superadmin manages, so a superadmin adds them.</p>
+  <p id="ws-add-why" class="small text-secondary mb-2">You can add a website once one of your groups has a managed host. Ask a superadmin to give your group one: websites on the panel's own host are theirs.</p>
   {% endif %}
   {% set ws_jump = [("ws-list", "Websites")] %}
   {% if customers_card|default(site_admin|default(false)) %}{% set ws_jump = ws_jump + [("wc-box", "Add a customer")] %}{% endif %}

@@ -428,6 +428,7 @@ _sd_cut309 = _sd_js309[_sd_from309:_sd_to309 + len("}, 30000);")] if _sd_from309
 _stage309 = r"""
 process.env.TZ = 'UTC';
 global.window = global;
+global.stillOn = read => { const was = read(); return () => read() === was; };       // panel.js's
 const els = {}, built = {}, urls = [];
 let replyWith, pollFn = null;
 const clickFns = [], clickFn = e => clickFns.forEach(f => f(e));

@@ -36,7 +36,7 @@ from panel.core.http import _json_body, _json_str, _log_and_generic, _unreachabl
 from panel.db.models import GameDatabase, HostDatabaseServer, RemoteServer, claim_row, db, row_birth
 from panel.ops.ssh_manager import databases as _dbs
 from panel.routes._shared import _r20b_audit_on_raise, _r42r_audit_after, game_account_write_refusal
-from panel.security.auth import (MANAGE_DATABASES, MANAGE_REMOTES, VIEW_SERVERS, get_game, get_host_remote, get_remote,
+from panel.security.auth import (MANAGE_DATABASES, MANAGE_REMOTES, VIEW_SERVERS, can_access_remote, get_game, get_host_remote, get_remote,
                                  has_permission, log_action, server_access_required, superadmin_required)
 from panel.routes import addons, databases_net as _net
 from panel.security.account_guard import step_up_needed, step_up_refusal, step_up_required
@@ -85,8 +85,12 @@ def _can_manage():
     return has_permission(current_user, MANAGE_DATABASES)
 
 
-def _can_setup():
-    return _can_manage() and has_permission(current_user, MANAGE_REMOTES)
+def _can_setup(remote):
+    """Whether the setup route would take the viewer for `remote`: the same host rules as get_host_remote's."""
+    if not (_can_manage() and has_permission(current_user, MANAGE_REMOTES)):
+        return False
+    local = remote.is_local or remote.auth_method == "local"      # the panel's own machine is a superadmin's
+    return bool(current_user.is_superadmin or (not local and can_access_remote(current_user, remote.id)))
 
 
 def tab_access():
@@ -350,7 +354,7 @@ def _list_answer(gs):
         "endpoint": _net.endpoint_info(ep), "moved_to": moved,
         "probe_warnings": [w for w in (p.get("warnings") or []) if isinstance(w, str)],
         "setup_error": i18n.tr(setup["why"]) if setup.get("why") else "",
-        "can": {"manage": manage, "setup": _can_setup(), "su": bool(current_user.is_superadmin)},
+        "can": {"manage": manage, "setup": _can_setup(gs.remote), "su": bool(current_user.is_superadmin)},
         "prefix": "gs%d_" % gs.id, "suggest": _snip.suggest_slug(gs.game_type, taken),
         "cap": _cap(), "used": len(rows), "pw_mark": PW_MARK,
         # The dedicated login's statements, for a superadmin's admin login form (its password is made

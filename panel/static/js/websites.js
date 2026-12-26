@@ -8,11 +8,12 @@
 // textContent only (websites_common.js).
 (function () {
   'use strict';
-  var WS = window.WS;
+  var WS = window.WS, PAGE = WS.el('ws-page'), FLAGS = PAGE ? PAGE.dataset : {};
   // adminPass: an admin password the person typed, held here once Create has been sent (never written back into the
   // page), so a refused Create (no database server yet), a failed install and Try again all install with it.
-  var st = {d: null, kind: 'static', app: '', poll: null, siteId: null, adminPass: ''};
-  var PAGE = WS.el('ws-page'), FLAGS = PAGE ? PAGE.dataset : {};
+  // siteId: the site being set up in the dialog, or null. over: its end was on screen when the dialog was closed, so
+  // the next Add starts with an empty form.
+  var st = {d: null, kind: 'static', app: '', poll: null, siteId: null, over: false, adminPass: ''};
 
   function portsLine(p) {
     p = p || {};
@@ -94,6 +95,8 @@
     options(WS.el('ws-add-node-version'), (d.runtimes || {}).node);
     options(WS.el('ws-add-host-id'), d.hosts, function (h) { return h.name; });
     WS.show('ws-add-host', (d.hosts || []).length > 1);
+    WS.addHosts = d.hosts || [];
+    window.wsAddHost();
     var cust = WS.el('ws-add-customer-id');
     if (cust) {
       options(cust, [{id: '', name: WS.T('No customer: administrators only')}].concat(d.customers || []), function (c) { return c.name; });
@@ -160,13 +163,18 @@
   window.wsOpenAdd = function () {
     var m = WS.el('ws-add-modal');
     if (!m || !window.bootstrap) return;
-    WS.show('ws-add-form', true);
-    WS.show('ws-add-footer', true);
-    WS.show('ws-progress-wrap', false);
-    WS.renderMissing(st.d ? st.d.missing : []);
+    m.addEventListener('hidden.bs.modal', forgetSite);     // the same function, so added once
+    // A site still being set up, or whose end nobody saw yet, is shown again: its generated password is there only.
+    var going = st.siteId != null;
+    WS.show('ws-add-form', !going);
+    WS.show('ws-add-footer', !going);
+    WS.show('ws-progress-wrap', going);
+    if (!going) WS.renderMissing(st.d ? st.d.missing : []);
     window.bootstrap.Modal.getOrCreateInstance(m).show();
-    refreshMissing(false);
+    if (!going) refreshMissing(false);
   };
+  // As the dialog's close (`e`), only once the site's end was on screen.
+  function forgetSite(e) { if (e && !st.over) return; clearTimeout(st.poll); st.siteId = null; st.over = false; }
   // The dialog's first line read again from the server, so Create follows what changed since the page loaded (a
   // database server set up meanwhile). With `poll`, asked again every 5 seconds, up to 10 minutes, while a
   // database entry is still there; once it is gone, the dialog says Create works now.
@@ -277,13 +285,14 @@
 
   // After Create: the steps as they run (a job, like an add-on install), then the result.
   function startProgress(id, password) {
+    forgetSite();
     st.siteId = id;
     WS.show('ws-add-form', false);
     WS.show('ws-add-footer', false);
     WS.show('ws-progress-wrap', true);
     WS.clear(WS.el('ws-result'));
     if (password) showPassword(password);
-    pollOnce();
+    pollOnce(id);
   }
   // The generated password, masked like every stored secret (js/secret_field.js): dots until Show, Copy without
   // showing it, hidden again by itself.
@@ -294,22 +303,26 @@
     p.appendChild(window.secretField({value: password}));
     box.appendChild(p);
   }
-  function pollOnce() {
-    WS.get(WS.R.site(st.siteId)).then(function (d) {
-      if (!d || !d.site) { pollGone(); return; }
+  // Site `id`'s steps, until it is done. An answer for a site the dialog no longer shows ends its own loop.
+  function pollOnce(id) {
+    var still = window.stillOn(function () { return st.siteId; });
+    WS.get(WS.R.site(id)).then(function (d) {
+      if (!still()) return;
+      if (!d || !d.site) { pollGone(id, still); return; }
       var inst = d.install || {};
       WS.renderSteps(WS.el('ws-progress'), inst);
       var running = inst.state === 'running' || (d.site.state === 'creating' && inst.state !== 'failed');
-      if (running) { st.poll = setTimeout(pollOnce, 2000); return; }
+      if (running) { st.poll = setTimeout(function () { pollOnce(id); }, 2000); return; }
       finish(d, inst);
     });
   }
   // The site is gone: an app install that failed undid every step and removed it. Its job still says why
   // (the starter only); without that answer it is still a failure, never "Done."
-  function pollGone() {
-    WS.get('/websites/install-app/status?id=' + Number(st.siteId)).then(function (j) {
+  function pollGone(id, still) {
+    WS.get('/websites/install-app/status?id=' + Number(id)).then(function (j) {
+      if (!still()) return;
       var inst = (j && j.success && j.install) || {};
-      if (inst.state === 'running') { st.poll = setTimeout(pollOnce, 2000); return; }
+      if (inst.state === 'running') { st.poll = setTimeout(function () { pollOnce(id); }, 2000); return; }
       WS.renderSteps(WS.el('ws-progress'), inst);
       finish({gone: true}, {state: 'failed', error: inst.error || ''});
     });
@@ -337,7 +350,7 @@
     var wrap = WS.node('div', 'w-100 d-flex flex-wrap gap-2 align-items-center');
     wrap.id = 'ws-result-online';
     wrap.appendChild(WS.button(WS.T('Put it online'), 'globe', 'wsFinishOnline', [], 'btn-success'));
-    wrap.appendChild(WS.node('span', 'small text-secondary', WS.T('This opens ports 80 and 443 to the internet and gets a certificate for its domains. Each domain must point at this host first.')));
+    wrap.appendChild(WS.node('span', 'small text-secondary', WS.onlineNote(d.exposure)));
     var msg = WS.node('div', 'w-100 small');
     msg.id = 'ws-result-msg';
     msg.setAttribute('role', 'status');
@@ -353,8 +366,10 @@
     });
   }
   window.wsFinishOnline = function () {
+    var still = window.stillOn(function () { return st.siteId; });
     WS.putOnline(st.siteId, 'ws-result-msg', function (ok) {
-      var wrap = WS.el('ws-result-online');
+      var wrap = still() ? WS.el('ws-result-online') : null;
+      if (ok && !wrap) load();
       if (!ok || !wrap) return;
       wrap.querySelectorAll('button').forEach(function (b) { b.remove(); });
       openLinks(wrap, st.inst || {});
@@ -370,6 +385,7 @@
     load();
   }
   function finish(d, inst) {
+    st.over = true;
     var box = WS.el('ws-result');
     var row = WS.node('div', 'd-flex flex-wrap gap-2 align-items-center');
     if (d.gone) { finishGone(box, row, inst); return; }
@@ -414,7 +430,7 @@
   // Back to the form as it was filled in, to change something and Create again (a typed password still held, its
   // field empty: holdPass).
   window.wsAddAgain = function () {
-    clearTimeout(st.poll);
+    forgetSite();
     WS.show('ws-progress-wrap', false);
     WS.show('ws-add-form', true);
     WS.show('ws-add-footer', true);
@@ -521,3 +537,11 @@
     });
   };
 })();
+
+// ── the add dialog's host: what putting a site online does differs by how visitors reach that host ──
+window.wsAddHost = function () {
+  var WS = window.WS, help = WS.el('ws-add-online-help'), sel = WS.el('ws-add-host-id');
+  if (!help || !sel) return;
+  var h = (WS.addHosts || []).filter(function (x) { return String(x.id) === sel.value; })[0] || {};
+  help.textContent = WS.onlineNote(h.exposure) + ' ' + WS.T('If it will need your password, it is asked now.');
+};

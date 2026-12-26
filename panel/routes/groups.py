@@ -4,11 +4,11 @@ Moved out of register_routes() verbatim — see panel/routes/__init__.py for why
 """
 from flask import (render_template, request)
 from flask_login import (current_user, login_required)
-from panel.db.models import (Group, Invite, RemoteServer, User, db)
-from panel.security.auth import (ALL_PERMISSIONS, MANAGE_GROUPS, SUPER_ADMIN, _grantable_perms,
+from panel.db.models import (Group, Invite, RemoteServer, User, Website, db)
+from panel.security.auth import (ALL_PERMISSIONS, CUSTOMER_PERMS, MANAGE_GROUPS, SUPER_ADMIN, VIEW_WEBSITES, _grantable_perms,
     _group_within_reach, _my_group_reach, accessible_remote_ids, get_user_permissions,
     get_user_servers, grantable_object_ids, log_action, permission_required)
-from panel.services import (notifications)
+from panel.services import (notifications, websites_access)
 from panel.core.clock import utcnow
 from panel.core import i18n
 from panel.core.http import (_form_err, _form_ok)
@@ -33,6 +33,7 @@ def register(app):
         groups = (Group.query.options(selectinload(Group.users).selectinload(User.groups),
                                       selectinload(Group.servers),
                                       selectinload(Group.game_servers),
+                                      selectinload(Group.websites),
                                       selectinload(Group.custom_commands)).all())
         all_perms = ALL_PERMISSIONS
         # ...and which of them THIS admin may actually toggle: the same set _grantable_perms will
@@ -72,6 +73,10 @@ def register(app):
                                # would quietly take Edit and Delete away from everyone.
                                manageable_ids=_manageable_group_ids(groups),
                                all_perms=all_perms, grantable_perms=grantable_perms,
+                               customer_perms=CUSTOMER_PERMS,
+                               # The websites the viewer may name (websites_access); the rest are counted.
+                               my_site_ids={sid for (sid,) in websites_access.visible_sites(
+                                   current_user, VIEW_WEBSITES).with_entities(Website.id)},
                                all_servers=all_servers, all_remotes=all_remotes,
                                all_game_hosts=all_game_hosts,
                                # Both lists above are already filtered to what THIS admin may

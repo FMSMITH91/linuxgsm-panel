@@ -123,6 +123,7 @@ function dbmEditorField(c, cell, isNew) {
     asked.tables++;
     forgetRows();
     el('dbm-title').textContent = name;
+    if (el('dbm-sql-out')) el('dbm-sql-out').textContent = '';     // the last database's rows (no SQL tab: none)
     say('');
     drawConn();
     window.dbmTab('conn');
@@ -175,9 +176,14 @@ function dbmEditorField(c, cell, isNew) {
   }
   function password() {
     if (st.pw) return Promise.resolve(st.pw);
+    // Another database opened before the answer (or during the password check): this one's password is
+    // neither shown nor copied under its name.
+    var still = window.stillOn(function () { return st.db; }), url = api('/reveal');
     return new Promise(function (resolve, reject) {
       stepUp(function () {
-        postJson(api('/reveal'), {}).then(function (res) {
+        if (!still()) return;
+        postJson(url, {}).then(function (res) {
+          if (!still()) return new Promise(function () { /* nobody is waiting for it any more */ });
           if (!res.ok || !res.d.password) throw new Error(res.d.message || T('Failed'));
           return res.d.password;
         }).then(resolve, reject);
@@ -490,8 +496,10 @@ function dbmEditorField(c, cell, isNew) {
   function sendSql(sql, token) {
     st.busy = true;
     say(T('Running…'));
+    var still = window.stillOn(function () { return st.db; });
     return postJson(api('/sql'), token ? {sql: sql, confirm: token} : {sql: sql}).then(function (res) {
       st.busy = false;
+      if (!still()) return;
       if (res.status === 409 && res.d.needs_confirm) { say(''); confirmSql(res.d); return; }
       if (!res.ok) { say(failText(res), 'text-danger'); return; }
       say('');

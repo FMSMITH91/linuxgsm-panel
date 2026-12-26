@@ -20,7 +20,7 @@
   "This website's object cache is off.": "La caché de objetos de este sitio web está desactivada.",
   "Try again": "Intentar de nuevo",
   "Upload its files": "Subir sus archivos",
-  "Websites run on the panel's own host, which only a superadmin manages, so a superadmin adds them.": "Los sitios web se ejecutan en el propio servidor del panel, que solo gestiona un superadministrador, así que es un superadministrador quien los añade.",
+  "You can add a website once one of your groups has a managed host. Ask a superadmin to give your group one: websites on the panel's own host are theirs.": "Podrás añadir un sitio web cuando uno de tus grupos tenga un servidor gestionado. Pide a un superadministrador que se lo dé a tu grupo: los sitios web del propio servidor del panel son suyos.",
   "WordPress sites the panel installs have its address and password set already: install the Redis Object Cache plugin in WordPress and press Enable Object Cache.": "Los sitios WordPress que instala el panel ya tienen configuradas su dirección y su contraseña: instala el plugin Redis Object Cache en WordPress y pulsa Enable Object Cache.",
   "Your code reads the password from this file, or press Show connection settings:": "Tu código lee la contraseña de este archivo, o pulsa Mostrar datos de conexión:"
 }

@@ -1,4 +1,4 @@
-"""A website's file manager: list, read, download, upload, save, new folder, rename, delete, unpack an archive.
+"""A website's file manager: list, read, download, upload, save, new folder or file, rename, delete, unpack an archive.
 
 EDIT_WEBSITE_FILES on the site (site_for, 404 otherwise): changing a PHP site's files runs code as
 that site, which is why it is its own permission. Every operation runs as the site's account (never
@@ -170,12 +170,15 @@ def _path_routes(app):
         site = _wa.site_for(current_user, site_id, EDIT_WEBSITE_FILES)
         data = _w.body()
         rel, name = _rel(_w.field(data, "path")), _w.field(data, "name")
+        # An empty file too (kind "file"): create_path never replaces a name that is there, as a save would.
+        is_file = _w.field(data, "kind") == "file"
         refused = _w.say(400, S_BAD_PATH) if not rel else _account_refusal(site)
         if refused:
             return refused
         with _files.confined_to(_wf.DOCROOT):
-            ok, said = _files.create_path(site.remote, site.account, rel, name, "folder")
-        return _write_answer(site, "website_files_mkdir", ok, said, "%s/%s" % (_wf.page_rel(rel), name))
+            ok, said = _files.create_path(site.remote, site.account, rel, name, "file" if is_file else "folder")
+        return _write_answer(site, "website_files_create" if is_file else "website_files_mkdir", ok, said,
+                             "%s/%s" % (_wf.page_rel(rel), name))
 
     @app.route("/websites/<int:site_id>/files/rename", methods=["POST"])
     @login_required

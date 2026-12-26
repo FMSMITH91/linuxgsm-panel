@@ -17,7 +17,7 @@
   "Disable PUBLIC SSH (port {ports})? SSH will only work over Tailscale after this. Make sure Tailscale SSH works first!": "Désactiver le SSH PUBLIC (port {ports}) ? Ensuite, SSH ne fonctionnera que via Tailscale. Vérifiez d'abord que Tailscale SSH fonctionne !",
   "Close public SSH (UFW)": "Fermer le SSH public (UFW)",
   "Close public SSH": "Fermer le SSH public",
-  "Remove the public SSH rules from UFW? This disables public SSH access. Only do this if Tailscale SSH is working.": "Supprimer d'UFW les règles du SSH public ? Cela désactive l'accès SSH public. Ne le faites que si Tailscale SSH fonctionne.",
+  "Remove the public SSH rules from UFW on {name}? This disables public SSH access. Only do this if Tailscale SSH is working.": "Supprimer d'UFW les règles du SSH public sur {name} ? Cela désactive l'accès SSH public. Ne le faites que si Tailscale SSH fonctionne.",
   "Removing the public SSH rules...": "Suppression des règles du SSH public...",
   "Failed to close public SSH": "Impossible de fermer le SSH public",
   "Tailscale is running on this host, but its SSH server is not enabled, so the panel would have no way back in once public SSH is closed. Run `tailscale set --ssh` on the host, then try again.": "Tailscale fonctionne sur cet hôte, mais son serveur SSH n'est pas activé : le panneau n'aurait donc plus aucun moyen de revenir une fois le SSH public fermé. Exécutez `tailscale set --ssh` sur l'hôte, puis réessayez."

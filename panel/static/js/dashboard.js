@@ -313,8 +313,8 @@ function _dashSyncRow(row, s) {
 // each card sorts its own servers). Toggles asc/desc per column; players numeric, others
 // case-insensitive. Rows are moved with appendChild — cells keep their ids so the poller still finds
 // them.
-window.sortDashCol = function(key, th){
-  var table = th.closest('table'); if (!table) return;
+window.sortDashCol = function(key, btn){
+  var table = btn.closest('table'); if (!table) return;
   var tb = table.querySelector('tbody'); if (!tb) return;
   var dir = (table.dataset.sortKey === key) ? -(Number.parseInt(table.dataset.sortDir || '1', 10)) : 1;
   table.dataset.sortKey = key; table.dataset.sortDir = String(dir);
@@ -331,8 +331,9 @@ window.sortDashCol = function(key, th){
   });
   reattachProgressRows(tb);
   table.querySelectorAll('th[data-sortkey]').forEach(function(h){
-    var c = h.querySelector('.dash-caret');
-    if (c) c.textContent = (h.getAttribute('data-sortkey') === key) ? (dir > 0 ? ' ▲' : ' ▼') : '';
+    var c = h.querySelector('.dash-caret'), on = h.getAttribute('data-sortkey') === key;
+    h.setAttribute('aria-sort', on ? (dir > 0 ? 'ascending' : 'descending') : 'none');
+    if (c) c.textContent = on ? (dir > 0 ? ' ▲' : ' ▼') : '';
   });
 };
 _serverIdsBaseline = renderedServerIds();   // what this page was rendered with

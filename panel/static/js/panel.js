@@ -941,12 +941,32 @@ window.makeSortable = function(container, opts){
   container.addEventListener('pointerdown', onDown);
 };
 
+// An answer that comes back after the page moved on (another host's dialog, another range, another
+// database) belongs to what was there when it was asked. `read` answers what the page is on now; take
+// the guard before the request and drop, or say elsewhere, an answer it no longer holds for.
+window.stillOn = function(read){ var was = read(); return function(){ return read() === was; }; };
+
 window.copyText = function(text, label){
-  function done(){ window.cursorFlash('✓ ' + (label || 'Copied'), 'success'); }
-  function fallback(){ try { var ta=document.createElement('textarea'); ta.value=text; ta.className='copy-offscreen'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } catch(e){} }
+  // "Copied" only when it was: a value shown once is closed on that word, and the clipboard still held the old one.
+  function done(ok){
+    if(ok) window.cursorFlash('✓ ' + (label || 'Copied'), 'success');
+    else window.toast(t('Not copied: this browser refused. Select the text and copy it yourself.'), 'danger');
+  }
+  function fallback(){
+    var ta=document.createElement('textarea'), ok=false, was=document.activeElement;
+    ta.value=text; ta.className='copy-offscreen';
+    // Inside the open dialog, if there is one: it takes the focus back from anything outside it, and an
+    // empty selection was then "copied".
+    var open=document.querySelectorAll('.modal.show');
+    (open[open.length - 1] || document.body).appendChild(ta);
+    try { ta.select(); ok=document.execCommand('copy'); } catch(e){ ok=false; }
+    ta.remove();
+    if(was && was.focus) was.focus();
+    return ok;
+  }
   if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(done).catch(function(){ fallback(); done(); });
-  } else { fallback(); done(); }
+    navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ done(fallback()); });
+  } else done(fallback());
 };
 
 // One-click "Join" links use steam://connect/… which launches the game on a
