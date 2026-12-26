@@ -26,7 +26,7 @@ from panel.ops.ssh_manager import _core as _smc152
 from panel.routes import _shared as _sh152
 from panel.security import privileged as _priv152
 from panel.routes import wipe_schedule as _wr152
-from panel.services import game_icons as _gi152
+from panel.services import game_icons as _gi152, host_reboot as _hr152
 from panel.services import lgsm_data as _lgd152
 from panel.services import lgsm_players as _lgp152
 from panel.services import wipe_schedule as _ws152
@@ -239,6 +239,7 @@ def _run_cmpd(backup, wipe_out=(_OK_cmpd, "", 0), kind="full", pending=True, wai
         _p9_patch(_sh152, "_alert_backup", lambda *a, **k: None)
         _p9_patch(_sh152, "_reboot_holds", lambda gs: bool(opts.get("holds")))
         _p9_patch(_lgp152, "timeout_for", lambda *a, **k: 900)
+        _p9_patch(_hr152, "probe_server", lambda *a, **k: {"session": 1})
         _p9_patch_sm("run_as_game_user", lambda remote, user, action, **k: (cmds.append(action), wipe_out)[1])
         now = opts.get("now") or (_utc_cmpd(2026, 11, 5, 19, 1) if pending else _utc_cmpd(2026, 11, 2))
         _wr152.sweep(_p9, now=now)

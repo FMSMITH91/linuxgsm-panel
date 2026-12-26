@@ -49,8 +49,8 @@ from panel.db.models import (AuditLog as _Audit324, GameServer as _GS324, Remote
 from panel.ops.ssh_manager import _core as _core324, portscan as _ps324, websites as _sw324
 from panel.routes import _shared as _sh324, server_detail as _sd324
 from panel.security.auth import log_action as _log324
-from panel.services import (game_updates as _gu324, monitoring as _mon324, notifications as _nt324, updates as _u324,
-                            updates_auto as _ua324)
+from panel.services import (game_updates as _gu324, monitoring as _mon324, notifications as _nt324, stopped_servers as _ss324,
+                            updates as _u324, updates_auto as _ua324)
 
 _ROWS324 = {"sites": [], "remotes": [], "users": [], "servers": []}
 _V324, _O324 = "198.51.100.7", "198.51.100.23"
@@ -346,6 +346,7 @@ def _window_run324(gs, answers):
     _gu324.note_output(gs.id, _STEAM324)
     start = _db324.session.query(_db324.func.max(_Audit324.id)).scalar() or 0
     _ua324._DONE.clear()
+    _ss324.clear(gs.id)         # a server the run before left stopped is waited for (stopped_servers)
     _ua324.tick(_p9, now=_IN324)
     rows = [(a.action, a.detail, bool(a.success)) for a in _Audit324.query.filter(
         _Audit324.id > start, _Audit324.game_server_id == gs.id, _Audit324.action == "update_left_stopped")]

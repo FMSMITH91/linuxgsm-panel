@@ -35,7 +35,7 @@ import threading
 import time
 
 from panel.core import i18n, runtime_stats
-from panel.services import updates as U
+from panel.services import stopped_servers as _stopped, updates as U
 
 _log = logging.getLogger("panel.updates.auto")
 
@@ -360,4 +360,6 @@ def game_busy(gs):
         return "it has players on"
     if players is None and gs.status == "online":
         return "its player count is not known"
+    if _stopped.left(gs) is not None:
+        return "an earlier update or wipe had stopped it and it is not running again yet"
     return _gu.busy_reason(gs)

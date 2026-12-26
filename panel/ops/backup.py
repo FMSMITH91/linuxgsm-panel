@@ -1784,6 +1784,9 @@ def remove_game_schedule(sid):
         wipes = cfg.get("wipe_schedules")      # the scheduled Rust wipe, which is per server too
         if isinstance(wipes, dict):
             wipes.pop(str(sid), None)
+        stopped = cfg.get("stopped_by_job")    # a job had stopped it (services/stopped_servers)
+        if isinstance(stopped, dict):
+            stopped.pop(str(sid), None)
     update_config(_mut)
 
 

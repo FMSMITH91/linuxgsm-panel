@@ -19,6 +19,12 @@ its own supervised thread. A due wipe, in order:
    own players-online refusal keeps it waiting, with the backup already taken;
 4. audits every outcome as `wipe_server`, and alerts on a failure.
 
+A server the wipe stopped is started again whatever happens to the wipe: by this module, or by
+services/stopped_servers when that start does not get through or the panel restarts meanwhile (the
+mark it leaves is stored before the stop). `sent` in the entry is stored before the command that
+deletes: a later try that finds it was cut off in the middle, so it ends the wipe as failed and
+never sends it again. The panel does not restart itself while a wipe runs.
+
 A wait that has gone on for MAX_WAIT_SECONDS gives up (audited and alerted). Same permission as the
 server's other schedules on the Files & Config page: MANAGE_SERVERS (Scheduled Tasks).
 """
@@ -36,8 +42,8 @@ from panel.ops import backup as bk
 from panel.ops import ssh_manager as _sm
 from panel.security.auth import (MANAGE_SERVERS, get_game, log_action, permission_required,
                                  server_access_required)
-from panel.services import lgsm_players as _lgp
-from panel.services import wipe_schedule as wipe, world_reset as _wwr
+from panel.services import host_reboot as _hr, lgsm_players as _lgp
+from panel.services import stopped_servers as _stopped, wipe_schedule as wipe, world_reset as _wwr
 from panel.services.monitoring import _end_offline_window, _mark_expected_offline
 from panel.routes import _shared
 
@@ -144,7 +150,7 @@ def _cmpd_carry(entry, old, gs):
         # month. Its backup is kept (same server, same kind); `tried` is not, so the next sweep
         # tries at once.
         entry.update(anchor=old.get("anchor"), pending_since=old["pending_since"],
-                     backed_up=old.get("backed_up") or 0)
+                     backed_up=old.get("backed_up") or 0, sent=old.get("sent") or 0)
     return entry
 
 
@@ -212,24 +218,26 @@ def _register_routes(app):
 
 
 # ── the sweep ───────────────────────────────────────────────────────────────────────────────────
-def _cmpd_record(app, gs, ok, detail):
-    """Audit one scheduled wipe outcome (and alert when it is a failure). Never raises."""
+_NOT_RUN = "Scheduled wipe did not run"
+
+
+def _cmpd_record(app, gs, ok, detail, title=_NOT_RUN):
+    """Audit one scheduled wipe outcome (and alert, headed `title`, when it is a failure). Never raises."""
     try:
         log_action(None, "wipe_server", target=gs.name, detail=detail[:500], success=ok, server=gs)
     except Exception:
         db.session.rollback()
         app.logger.warning("could not audit the scheduled wipe of %s", gs.name, exc_info=True)
     if not ok:
-        _shared._alert_backup(app, gs, "Scheduled wipe did not run",
-                              "%s: %s" % (gs.name, detail))
+        _shared._alert_backup(app, gs, title, "%s: %s" % (gs.name, detail))
 
 
-def _cmpd_finish(app, gs, ok, detail):
+def _cmpd_finish(app, gs, ok, detail, title=_NOT_RUN):
     """End a pending wipe: clear its wait, remember how it went, audit it."""
     english, record = _r37b_said(detail)
-    wipe.patch(gs.id, pending_since=0, backed_up=0, tried=0, wait="", wait_i18n=None,
+    wipe.patch(gs.id, pending_since=0, backed_up=0, tried=0, sent=0, wait="", wait_i18n=None,
                last={"at": int(time.time()), "ok": bool(ok), "detail": english, "i18n": record})
-    _cmpd_record(app, gs, ok, str(detail))
+    _cmpd_record(app, gs, ok, str(detail), title)
 
 
 def _cmpd_backup(gs, entry):
@@ -256,15 +264,52 @@ def _cmpd_run_wipe(app, gs, entry):
     cmd = wipe.WIPE_COMMANDS.get(entry.get("kind"), "wipe")
     # Read before the try: a raise from its own config read is not the wipe's connection dropping.
     timeout = _lgp.timeout_for(gs.remote, gs.short_name, gs.lgsm_name, "stop", 900)
+    was_up = _hr.probe_server(gs.remote, gs).get("session") == 1
+    if was_up:
+        _stopped.mark(gs, _stopped.WIPE)    # LinuxGSM's wipe stops it, and starts it again
+    wipe.patch(gs.id, sent=int(time.time()))
     _mark_expected_offline(gs.id, "restart")
+    got = _cmpd_send_wipe(app, gs, cmd, timeout)
+    if got is None:
+        return
+    out, err, rc = got
+    verdict, why = wipe.judge((out or "") + "\n" + (err or ""), rc, cmd)
+    if verdict == "refused":
+        # LinuxGSM kept it running (players on): the quiet window opened above ends, as a refused
+        # Stop button's does, or a crash in it would be taken for this wipe and never paged.
+        _end_offline_window(gs.id)
+        _cmpd_not_sent(gs)
+        _r37b_wait(gs.id, why)
+        return
+    _cmpd_settle_wipe(app, gs, was_up, (verdict, rc), i18n.Sentence("{command}: {result}", command=cmd, result=why))
+
+
+def _cmpd_settle_wipe(app, gs, was_up, answer, said):
+    """End a pending wipe LinuxGSM answered (`answer`: wipe.judge's verdict, rc); a server it left down is a failure."""
+    verdict, rc = answer
+    if verdict == "nothing":
+        # "Wipe not required": LinuxGSM took neither branch that stops the server (command_wipe.sh's
+        # outer else, v26.5.0), so nothing restarts either — the window ends for the same reason.
+        _end_offline_window(gs.id)
+    if verdict == "nothing" or (verdict == "wiped" and rc == 0):
+        _stopped.clear(gs.id)
+    elif verdict == "wiped" and was_up and _hr.probe_server(gs.remote, gs).get("session") == 0:
+        # Wiped, and LinuxGSM's start after it failed: the mark stays, so the start is tried again.
+        _cmpd_finish(app, gs, False, i18n.Sentences(said, _LEFT_DOWN), title=_NOT_BACK)
+        return
+    _cmpd_finish(app, gs, verdict in ("wiped", "nothing"), said)
+
+
+def _cmpd_send_wipe(app, gs, cmd, timeout):
+    """Run LinuxGSM's wipe on the host: (out, err, rc), or None when its connection dropped and the wipe has ended."""
     try:
-        out, err, rc = _sm.run_as_game_user(gs.remote, gs.short_name, cmd, selfname=gs.lgsm_name,
-                                            timeout=timeout)
+        return _sm.run_as_game_user(gs.remote, gs.short_name, cmd, selfname=gs.lgsm_name, timeout=timeout)
     except Exception as exc:
         if not getattr(exc, "command_started", False):
             # Never sent (the connection did not open): nothing ran, so the server stays up and
             # the wipe stays pending, its backup kept, for the next try. The window above ends.
             _end_offline_window(gs.id)
+            _cmpd_not_sent(gs)
             raise
         # Sent, and the connection dropped under it (paramiko; ssh_manager marks it): LinuxGSM's
         # wipe runs on in its own scope and wipes and restarts the server. Left pending and backed
@@ -274,20 +319,44 @@ def _cmpd_run_wipe(app, gs, entry):
         _cmpd_finish(app, gs, False, i18n.Sentence(
             "{command}: the connection dropped while LinuxGSM's wipe ran; it may have wiped: check the "
             "server", command=cmd))
-        return
-    verdict, why = wipe.judge((out or "") + "\n" + (err or ""), rc, cmd)
-    if verdict == "refused":
-        # LinuxGSM kept it running (players on): the quiet window opened above ends, as a refused
-        # Stop button's does, or a crash in it would be taken for this wipe and never paged.
-        _end_offline_window(gs.id)
-        _r37b_wait(gs.id, why)
-        return
-    if verdict == "nothing":
-        # "Wipe not required": LinuxGSM took neither branch that stops the server (command_wipe.sh's
-        # outer else, v26.5.0), so nothing restarts either — the window ends for the same reason.
-        _end_offline_window(gs.id)
-    _cmpd_finish(app, gs, verdict in ("wiped", "nothing"),
-                 i18n.Sentence("{command}: {result}", command=cmd, result=why))
+        return None
+
+
+_NOT_BACK = "Scheduled wipe done, but the server is not running"
+_LEFT_DOWN = i18n.Sentence("The server is not running: the panel tries to start it again.")
+
+
+def _cmpd_not_sent(gs):
+    """The command that deletes did not run (never sent, or refused before anything stopped): the wipe may be tried again."""
+    wipe.patch(gs.id, sent=0)
+    _stopped.clear(gs.id)
+
+
+def _cmpd_cut_off(app, gs):
+    """End a pending wipe whose command was sent by a run of the panel that ended before its answer: never sent again."""
+    _cmpd_finish(app, gs, False, i18n.Sentence(
+        "The panel stopped while the wipe ran, so it may have wiped the server. It is not run again: check the server."))
+
+
+def _cmpd_left_stopped(app, gs):
+    """Whether this try ends here because an earlier job stopped the server and it does not run again yet.
+
+    It is not a server its operator had stopped, which a wipe leaves stopped: services/stopped_servers
+    starts it first, and this wipe waits for that. One that would not start ends the wipe.
+    """
+    mark = _stopped.left(gs)
+    if mark is None:
+        return False
+    if not mark.get("gave_up"):
+        _r37b_wait(gs.id, i18n.Sentence("the server is being started again after a wipe or an update that was cut off"))
+        return True
+    if _hr.probe_server(gs.remote, gs).get("session") == 1:
+        _stopped.clear(gs.id)           # started outside the panel since
+        return False
+    _cmpd_finish(app, gs, False, i18n.Sentence(
+        "not wiped: a wipe or an update that was cut off had stopped the server, and it could not be started again. Start "
+        "it; its next scheduled wipe runs as usual"))
+    return True
 
 
 # ── the world reset (Minecraft, Factorio, Valheim, Project Zomboid) ──────────────────────────────
@@ -325,14 +394,28 @@ def _wwr_run(app, gs, entry):
     up, wait = _wwr_ready(gs, entry)
     if wait is not None:
         return _r37b_wait(gs.id, wait)
+    if up:
+        _stopped.mark(gs, _stopped.WIPE)
+    try:
+        _wwr_stopped_part(app, gs, entry, plan, up)
+    except Exception:
+        # A host that dropped, a config.json that refused a write: whatever it was, a server this
+        # stopped is started again now, or by services/stopped_servers once the host answers.
+        if up and _stopped.left(gs) is not None:
+            _wwr_start(gs)
+        raise
+    return None
+
+
+def _wwr_stopped_part(app, gs, entry, plan, up):
+    """The reset from the stop on: stop (a server that was running), backup, delete, start."""
     if up and not _wwr_stop(app, gs):
-        return None
+        return
     if not _wwr_backup(app, gs, entry, up):
-        return None
+        return
     if up:
         _mark_expected_offline(gs.id, "restart")   # the backup took its time: the window starts again here
     _wwr_delete_and_start(app, gs, plan, up)
-    return None
 
 
 def _wwr_account(app, gs):
@@ -414,6 +497,7 @@ def _wwr_stop(app, gs):
     except Exception as exc:
         if not getattr(exc, "command_started", False):
             _end_offline_window(gs.id)
+            _stopped.clear(gs.id)
             raise
         _cmpd_finish(app, gs, False, _wwr_said(i18n.Sentence(
             "the connection dropped while LinuxGSM stopped the server; nothing was deleted. {start}",
@@ -423,6 +507,7 @@ def _wwr_stop(app, gs):
     oc = _lgp.outcome_of(text, rc, "stop")
     if oc is not None:
         _end_offline_window(gs.id)
+        _stopped.clear(gs.id)
         _r37b_wait(gs.id, i18n.Sentence("LinuxGSM did not stop the server: {players} player(s) online",
                                         players=oc.get("players", "?")))
         return False
@@ -445,30 +530,36 @@ def _wwr_delete_and_start(app, gs, plan, up):
     """The delete (and create) as the game account, then LinuxGSM `start` if it was running; settled.
 
     The delete is never retried: once sent, a dropped connection may have deleted the world, and the
-    next try would delete the new one. Only a command never sent leaves the reset pending.
+    next try would delete the new one. Only a command never sent leaves the reset pending (and the
+    server is started again by _wwr_run). A reset that deleted the world and did not get the server
+    running again is a failure, never a success.
     """
+    wipe.patch(gs.id, sent=int(time.time()))
     try:
         out, err, rc = _sm.shell_as_game_user(gs.remote, gs.short_name,
                                               _wwr.script(gs.short_name, gs.lgsm_name or gs.short_name, plan),
                                               timeout=720, selfname=gs.lgsm_name)
     except Exception as exc:
-        restored = _wwr_restore(gs, up)
         if not getattr(exc, "command_started", False):
+            wipe.patch(gs.id, sent=0)
             raise
         return _cmpd_finish(app, gs, False, _wwr_said(i18n.Sentence(
             "the connection dropped while the world was being deleted; it may have been deleted: check the "
-            "server. {start}", start=restored)))
+            "server. {start}", start=_wwr_restore(gs, up))))
     state, said = _wwr.outcome((out or "") + "\n" + (err or ""), rc, plan)
-    restored = _wwr_restore(gs, up)
-    return _cmpd_finish(app, gs, state == "done", _wwr_said(i18n.Sentence("{result}. {start}", result=said,
-                                                                          start=restored)))
+    back, restored = _wwr_start(gs) if up else (True, _WWR_LEFT_STOPPED)
+    done = state == "done"
+    return _cmpd_finish(app, gs, done and back,
+                        _wwr_said(i18n.Sentence("{result}. {start}", result=said, start=restored)),
+                        title=_NOT_BACK if done else _NOT_RUN)
 
 
 def _wwr_start(gs):
     """Start the server with LinuxGSM `start` after a reset (or a stop that failed): (ok, sentence). Never raises.
 
-    A server that does not come back is the monitor's to page: the window opened before the stop is
-    a restart's, which must come back.
+    One that starts drops its mark (services/stopped_servers); one that does not keeps it, and is tried
+    again there. The monitor pages it too: the window opened before the stop is a restart's, which must
+    come back.
     """
     try:
         out, err, rc = _sm.run_as_game_user(gs.remote, gs.short_name, "start", selfname=gs.lgsm_name,
@@ -476,6 +567,7 @@ def _wwr_start(gs):
     except Exception:
         return False, i18n.Sentence("The connection dropped while LinuxGSM started the server: check it.")
     if rc == 0:
+        _stopped.clear(gs.id)
         return True, i18n.Sentence("The server was started again.")
     last = [ln.strip() for ln in terminal.strip_escapes((out or "") + "\n" + (err or "")).splitlines()
             if ln.strip()]
@@ -484,7 +576,9 @@ def _wwr_start(gs):
 
 
 def _cmpd_attempt(app, gs, entry, now):
-    """One try at a pending wipe: wait, back up, then wipe — never wipe after a failed backup."""
+    """One try at a pending wipe: wait, back up, then wipe — never wipe after a failed backup, nor twice."""
+    if entry.get("sent"):
+        return _cmpd_cut_off(app, gs)       # this sweep is the only sender: another run of the panel sent it
     if now - float(entry.get("pending_since") or now) > wipe.MAX_WAIT_SECONDS:
         return _cmpd_finish(app, gs, False, i18n.Sentence(
             "not wiped: still waiting after {hours} hours ({reason})", hours=wipe.MAX_WAIT_SECONDS // 3600,
@@ -501,7 +595,10 @@ def _cmpd_attempt(app, gs, entry, now):
         if _r39a_other_work(gs.id):
             _r37b_wait(gs.id, i18n.Sentence("another action on this server is running"))
             return None
-        _cmpd_try(app, gs, entry)
+        if _cmpd_left_stopped(app, gs):
+            return None
+        with _stopped.job(gs.id):           # the panel does not restart itself until this try has ended
+            _cmpd_try(app, gs, entry)
     return None
 
 
@@ -529,7 +626,6 @@ def _r39a_other_work(sid):
     and a host reboot were waited for: a queued restart already running had LinuxGSM's wipe, or the
     backup before it, run beside its stop and start, and a queued stop came back up.
     """
-    from panel.services import host_reboot as _hr
     return bool([k for k in _hr._r36j_route_jobs(sid) if k != "wipe"] or _hr._q_live_actions(sid))
 
 
@@ -594,7 +690,7 @@ def _cmpd_one(app, sid, entry, now):
             _cmpd_record(app, gs, False, "skipped: it was due %d minutes ago and the panel could not "
                                          "run it then" % ((now - fire) // 60))
             return
-        wipe.patch(sid, anchor=fire, pending_since=now, backed_up=0, tried=0, wait="", wait_i18n=None)
+        wipe.patch(sid, anchor=fire, pending_since=now, backed_up=0, tried=0, sent=0, wait="", wait_i18n=None)
         entry = wipe.get(sid)
         if entry is None:
             return              # turned off just now
@@ -634,7 +730,7 @@ def _cmpd_ticker(app):
 
 
 def register(app):
-    """The schedule route, the template's `wipe_supported`, and the sweep's supervised thread.
+    """The schedule route, the template's `wipe_supported`, and the sweep's supervised thread (and stopped_servers').
 
     The thread gets the same supervisor every ticker does (app._make_supervisor: named, respawned,
     and not started at all under the recovery CLI's no-workers switch).
@@ -644,3 +740,4 @@ def register(app):
     app.jinja_env.globals["wipe_supported"] = lambda game_type: game_type in wipe.WIPE_GAMES
     app.jinja_env.globals["wipe_reset_game"] = lambda game_type: game_type in _wwr.GAMES
     _make_supervisor(app)("wipe-schedule", lambda: _cmpd_ticker(app))
+    _make_supervisor(app)("stopped-servers", lambda: _stopped.loop(app))
