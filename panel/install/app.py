@@ -118,7 +118,7 @@ from panel.security.auth import (ALL_PERMISSIONS, R17C_MAX_ROW_ID, accessible_re
     init_auth, log_action, strip_legacy_superadmin_grants)
 from panel.core.config import (
     DATA_DIR, DB_ENGINE_OPTIONS, DB_PATH, get_secret_key, load_config, save_config, update_config, is_unreadable,
-    harden_data_permissions, read_setup_token, remove_setup_token,
+    harden_data_permissions, read_setup_token, record_running_port, remove_setup_token,
     autoblock_host_ids, _r13a_cfg_text, _r15a_cfg_int)
 from panel.services import notifications
 # The two chat bots. They import nothing from app.py — every dependency they have comes from
@@ -3526,4 +3526,4 @@ if __name__ == "__main__":
     except Exception:
         _log.debug("ignored non-fatal error", exc_info=True)
 
-    wsgi_serve.serve(app, app.config["BOOT_BIND"], port, ssl_args)   # debug=False reaches eventlet
+    wsgi_serve.serve(app, app.config["BOOT_BIND"], port, ssl_args, on_listen=record_running_port)   # debug=False reaches eventlet

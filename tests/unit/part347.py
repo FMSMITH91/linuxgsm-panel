@@ -10,6 +10,7 @@
 4. The helper's 30-minute limit on the installer: it is asked to stop and gets to finish its own recovery.
 5. install.sh: a second run while one is working stops, a nested one does not, nothing left over blocks the next.
 6. and 7. The update check: commits signed as maintenance use up none of its questions to GitHub, and decide nothing.
+8. The port in the setup link: the one the running panel wrote down, never a stale one.
 
 HOW IT RUNS. The installer's own blocks and functions, cut out of install.sh and run under bash in a throwaway
 folder: `id` answers as root, `sudo -u X` runs the rest as this account and records X in ACCT, `git` and `python3`
@@ -19,13 +20,16 @@ import atexit as _atexit347
 import os
 import pwd as _pwd347
 import shutil as _shutil347
+import socket as _sock347
 import subprocess as _sp347  # nosec B404 - bash over the repo's own scripts, in a throwaway folder
+import sys as _sys347
 import tempfile as _tf347
 import time as _time347
 from types import SimpleNamespace as _NS347
 
 from unit.part01 import _root, check
 from unit.part05 import _helper as _helper347
+from panel.core import config as _cfg347
 from panel.ops import system_ops as _so347
 
 _TMP347 = _tf347.mkdtemp(prefix="p347-")
@@ -574,3 +578,71 @@ check("update check: a release still being checked under a maintenance commit is
 _c347 = _card347(_C347[:2], signed=())
 check("update check: ...and with no signed commit at all nothing is offered or asked (control)",
       (_c347[0].get("update_available"), _c347[0].get("ci_state"), _c347[1]) == (False, "unsigned", []), repr(_c347))
+
+
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# 8. The port `manage.py setup-token` prints
+# ════════════════════════════════════════════════════════════════════════════════════════════
+# The panel's own server in a child that, like the panel, is not dumpable: its /proc/<pid>/fd is not
+# readable from here, so the port can only come from what it wrote down.
+_SERVE347 = r"""
+import os, sys
+from pathlib import Path
+os.environ["EVENTLET_NO_GREENDNS"] = "yes"
+sys.path.insert(0, sys.argv[1])
+from flask import Flask
+from panel.core import config, wsgi_serve
+config.DATA_DIR = Path(sys.argv[2])
+config.RUNNING_PORT_FILE = config.DATA_DIR / "running_port"
+config.keep_out_of_core_dumps()
+app = Flask("p347")
+wsgi_serve.serve(app, "127.0.0.1", 0, on_listen=config.record_running_port)
+"""
+
+
+def _answers347(port):
+    """Whether anything on this machine accepts a connection on `port`."""
+    try:
+        _sock347.create_connection(("127.0.0.1", port or 1), timeout=5).close()
+    except OSError:
+        return False
+    return True
+
+
+def _running_port347():
+    d = _dir347("port")
+    path = _cfg347.Path(d) / "running_port"
+    saved = _cfg347.RUNNING_PORT_FILE
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+    p = _sp347.Popen([_sys347.executable, "-c", _SERVE347, str(_root), d],  # nosec B603 - own script
+                     stdout=_sp347.DEVNULL, stderr=_sp347.DEVNULL)
+    try:
+        _cfg347.RUNNING_PORT_FILE = path
+        for _ in range(600):
+            if path.exists() or p.poll() is not None:
+                break
+            _time347.sleep(0.05)
+        port = _cfg347.running_port()
+        answers = _answers347(port)
+        mode = path.stat().st_mode & 0o777 if path.exists() else None
+        p.kill()
+        p.wait(30)
+        gone = _cfg347.running_port()
+        path.write_text("%d %s 5000\n" % (os.getpid(), "1"), encoding="ascii")
+        reused = _cfg347.running_port()
+    finally:
+        _cfg347.RUNNING_PORT_FILE = saved
+        if p.poll() is None:
+            p.kill()
+            p.wait(30)
+    check("setup-token: the port the running panel listens on is known, though the panel's process cannot be looked into",
+          port is not None and answers, repr((port, answers)))
+    check("setup-token: ...the file is its owner's alone", mode == 0o600, repr(mode))
+    check("setup-token: ...and once that panel is gone, or another process has its number, there is none (control)",
+          (gone, reused) == (None, None), repr((gone, reused)))
+
+
+_running_port347()
+check("app.py: the panel's own start writes the port down",
+      "wsgi_serve.serve(app, app.config[\"BOOT_BIND\"], port, ssl_args, on_listen=record_running_port)"
+      in _read347("panel", "install", "app.py"), "")
