@@ -305,8 +305,8 @@ def extract(remote, account, reldir, tar_file):
         if not block:
             break
         body.write(block)
-    out, _err, rc = _core.shell_as_game_user(remote, account, _files._guarded_write(account, ap, inner),
-                                             timeout=600, stdin_text=_files._b64_stdin(body.getvalue()))
+    out, _err, rc = _files._run_guarded(remote, account, _files._guarded_write(account, ap, inner),
+                                        timeout=600, stdin_text=_files._b64_stdin(body.getvalue()))
     text = out or ""
     if _files._r12b_outside_home(text) or "__NOT_A_FOLDER__" in text:
         return False, "Invalid path"

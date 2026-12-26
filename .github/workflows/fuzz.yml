@@ -84,6 +84,8 @@ jobs:
               'panel/core/terminal.py'
               # The host read's interface rule (ssh_manager/_core imports it).
               'panel/ops/netdev.py'
+              # files.py holds a website's commands to its folder with this
+              'panel/ops/folder_hold.py'
               # The live reads' /proc text and parsers (ssh_manager/_core imports it).
               'panel/ops/live_read.py'
               # ...and the panel modules those targets import, which Atheris instruments and the

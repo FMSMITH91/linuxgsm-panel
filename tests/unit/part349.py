@@ -6,22 +6,34 @@
    nested JSON from an add-on is an unreadable document, never an exception.
 2. The upstream resolver: a pin in use never goes back, a withdrawn image or release is never taken, a release
    moves with its images or not at all, and a source that fails changes nothing (200 days of daily passes).
+3. The file manager and SFTP in a website's folder, while its own code swaps a folder for a link between the
+   check and the use: the host's kernel holds the command to the folder.
 
 HOW IT RUNS. Routes on part12's app with part289's link, host read and scripted tunnel. Nothing reaches a host,
 the network or data/.
 """
 import hashlib as _hl349
+import io as _io349
 import itertools as _it349
 import json as _json349
+import os as _os349
 import random as _rnd349
+import shutil as _shutil349
+import subprocess as _sp349  # nosec B404 - argv lists: bash and this Python
+import sys as _sys349
+import tarfile as _tar_mod349
+import tempfile as _tf349
 
 from unit import part343 as _up343
 from unit.part01 import check, eq
 from unit.part12 import _p9_patch, _p9_restore_all
 from unit.part279 import _open_answer279
 from unit.part289 import _harness289, _teardown289
+from panel.ops import folder_hold as _hold349
+from panel.ops.ssh_manager import _core as _core349, files as _fi349
 from panel.services import addon_web_http as _ht349, addons as _ad349, addons_catalog as _cat349
 from panel.services import b3_control as _b3c349, b3_events as _b3e349
+from panel.services import website_files as _wf349
 from panel.services import upstream_sources as _src349, upstream_versions as _upv349, websites_catalog as _wc349
 
 
@@ -468,3 +480,147 @@ check("resolver: ...and every pin still moves (at least five PHP digests, every 
       "stayed), ending on what its publisher holds",
       _sim349[1]["php"] >= 5 and _sim349[1]["wp"] >= 4 and _sim349[1]["caddy"] >= 3
       and _sim349[2] == (_sim349[3][0], _sim349[3][1], _sim349[3][3]), repr(_sim349[1:]))
+
+
+# ── 3. a website's folder against links its own code swaps ──────────────────────────────────────
+_TMP349 = _tf349.mkdtemp(prefix="p349-")
+_USER349 = "ws349"
+_UNIT349 = "the account's own unit"
+# Between the host-side check of where a path resolves and its use, the check's own realpath and pwd hand the folder
+# to the swapper once: site349 becomes a link to a folder of the account the website cannot reach itself.
+_RACE349 = {
+    "BASH_FUNC__swap349%%": '() { case "$1" in *site349*) if mkdir "$P349/asked" 2>/dev/null; then : > "$P349/go"; '
+                            'for i in $(seq 250); do [ -e "$P349/go" ] || break; sleep 0.02; done; fi ;; esac; }',
+    "BASH_FUNC_realpath%%": '() { command realpath "$@"; local r=$?; _swap349 "$*"; return $r; }',
+    "BASH_FUNC_pwd%%": '() { builtin pwd "$@"; local r=$?; _swap349 "$PWD"; return $r; }',
+}
+_SWAPPER349 = ('for i in $(seq 1500); do [ -e "$P349/go" ] && break; sleep 0.02; done; '
+               'mv -T -- "$P349/site349" "$P349/site349-was" && ln -s -- "$O349" "$P349/site349"; rm -f -- "$P349/go"')
+
+
+def _host349(root, race, extra=None):
+    """shell_as_game_user in real bash, /home/ws349 being `root`; with `race` the folder is swapped under its check.
+
+    `extra`: more of its environment.
+    """
+    docroot, outside = root + "/site/html", root + "/panel-websites"
+    env = dict(_os349.environ, P349=docroot, O349=outside, **(_RACE349 if race else {}), **(extra or {}))
+
+    def run(_server, user, sh, timeout=30, selfname=None, scope=False, stdin_text=None):
+        del selfname, scope
+        feed = b"" if stdin_text is None else stdin_text if isinstance(stdin_text, bytes) else stdin_text.encode() \
+            if isinstance(stdin_text, str) else b"".join(c if isinstance(c, bytes) else c.encode() for c in stdin_text)
+        swapper = _sp349.Popen(["bash", "-c", _SWAPPER349], env=env) if race else None  # nosec B603 B607
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        p = _sp349.run(["bash", "-c", sh.replace("/home/%s" % user, root)], input=feed, env=env,  # nosec B603 B607
+                       capture_output=True, timeout=timeout, check=False)
+        if swapper is not None:
+            swapper.kill()
+            swapper.wait()
+        return p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace"), p.returncode
+    return run
+
+
+def _tar349():
+    """A clean tar of one file, as the archive check hands it to extract()."""
+    out = _io349.BytesIO()
+    with _tar_mod349.open(fileobj=out, mode="w") as tf:
+        info = _tar_mod349.TarInfo("unpacked.php")
+        info.size = 4
+        tf.addfile(info, _io349.BytesIO(b"mine"))
+    out.seek(0)
+    return out
+
+
+_DIR349 = "site/html/site349"
+_OPS349 = {
+    "upload": lambda: _fi349.upload_file(None, _USER349, _DIR349, "new.php", b"mine")[0],
+    "save": lambda: _fi349.write_file(None, _USER349, _DIR349 + "/unit", "mine")[0],
+    "new folder": lambda: _fi349.create_path(None, _USER349, _DIR349, "made", "folder")[0],
+    "rename": lambda: _fi349.rename_path(None, _USER349, _DIR349 + "/unit", "other")[0],
+    "delete": lambda: _fi349.delete_path(None, _USER349, _DIR349 + "/unit")[0],
+    "unpack": lambda: _wf349.extract(None, _USER349, _DIR349 + "/deep", _tar349())[0],
+    "read": lambda: _UNIT349 in (_fi349.read_file(None, _USER349, _DIR349 + "/unit")[0] or ""),
+}
+
+
+def _op349(name, race):
+    """(whether operation `name` said it did it, whether the account's folder outside the website is as it was)."""
+    root = _tf349.mkdtemp(prefix="home-", dir=_TMP349)
+    outside, inside = root + "/panel-websites", root + "/" + _DIR349
+    for folder, text in ((outside, _UNIT349), (inside, "the website's")):
+        _os349.makedirs(folder + "/deep")
+        with open(folder + "/unit", "w", encoding="ascii") as fh:
+            fh.write(text)
+    _p9_patch(_core349, "shell_as_game_user", _host349(root, race))
+    with _fi349.confined_to("site/html"):
+        did = _OPS349[name]()
+    if race and not _os349.path.islink(inside):
+        return "the folder was not swapped", _os349.listdir(inside)
+    with open(outside + "/unit", encoding="ascii") if _os349.path.exists(outside + "/unit") else _io349.StringIO() as fh:
+        left = sorted(_os349.listdir(outside)) + _os349.listdir(outside + "/deep")
+        return bool(did), (left, fh.read()) == (["deep", "unit"], _UNIT349)
+
+
+def _files349():
+    """{operation: result} undisturbed, with the folder swapped, and swapped with no hold (the race is a real one)."""
+    out = [{name: _op349(name, race) for name in _OPS349} for race in (False, True)]
+    _p9_patch(_fi349, "_held", lambda _user, sh: sh)
+    out.append({name: _op349(name, True) for name in _OPS349})
+    return out
+
+
+def _not_held349():
+    """What a file operation answers on a host whose kernel has no hold: nothing run, FolderNotHeld."""
+    ran = []
+
+    def shell(_server, _user, sh, **_kw):
+        ran.append(sh)
+        return _hold349.NOT_HELD + "\n", "", 9
+    _p9_patch(_core349, "shell_as_game_user", shell)
+    try:
+        with _fi349.confined_to("site/html"):
+            _fi349.upload_file(None, _USER349, _DIR349, "new.php", b"mine")
+    except _fi349.FolderNotHeld:
+        return "refused", len(ran)
+    return "went on", len(ran)
+
+
+def _sftp349():
+    """sftp_child349.py's results."""
+    helper = _os349.path.join(_os349.path.dirname(_os349.path.abspath(__file__)), "sftp_child349.py")
+    scratch = _tf349.mkdtemp(prefix="sftp-", dir=_TMP349)
+    argv = [_sys349.executable, "-I", "-W", "ignore", helper, scratch]
+    p = _sp349.run(argv, capture_output=True, text=True, timeout=120, check=False)  # nosec B603
+    lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
+    return _json349.loads(lines[-1]) if lines else {"error": p.stderr[-400:]}
+
+
+try:
+    _plain349, _raced349, _unheld349 = _files349()
+    _p9_restore_all()
+    eq("website files: upload, save, new folder, rename, delete and unpack work in the website's folder, and a read there "
+       "gives the website's file", {k: v[0] for k, v in _plain349.items()}, {k: k != "read" for k in _OPS349})
+    eq("website files: a folder the site's code swaps for a link between the check and the use leads nowhere (no "
+       "operation reaches the account's own folder)", _raced349, {k: (False, True) for k in _OPS349})
+    eq("website files: ...and without the kernel's hold that swap does reach it (the test's race is a real one)",
+       sorted(k for k, v in _unheld349.items() if v[0] is True), sorted(_OPS349))
+    eq("website files: a host whose kernel cannot hold the folder is refused, not used without it",
+       _not_held349(), ("refused", 1))
+    _p9_restore_all()
+    _dav349 = _sftp349()
+    _fine349 = {"put": True, "over": True, "get": "mine2", "mkdir": True, "rename": True, "chmod": True, "mode": "0o640",
+                "remove": True, "rmdir": True}
+    _site349 = _dav349.get("site", _dav349)
+    eq("website sftp: uploads, reads, folders, renames, permissions and removals work in the website's folder",
+       _site349.get("inside", _site349), _fine349)
+    eq("website sftp: nothing is read, written, changed or removed through a folder swapped for a link",
+       (_site349.get("through"), _site349.get("outside")),
+       ({"put": False, "over": False, "get": None, "mkdir": False, "rename": False, "chmod": False, "remove": False},
+        {n: "the account's own 600" for n in ("kept", "moved", "unit")}))
+    eq("website sftp: a game server's session is started as before (control: its own link still leads where it did)",
+       (_dav349.get("game", {}).get("inside"), _dav349.get("game", {}).get("through", {}).get("get")),
+       (_fine349, "the account's own"))
+finally:
+    _p9_restore_all()
+    _shutil349.rmtree(_TMP349, ignore_errors=True)

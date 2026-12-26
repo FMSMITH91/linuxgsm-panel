@@ -10,6 +10,7 @@ import re
 import subprocess  # nosec B404 - every call site below passes an argv LIST, never a shell string
 from panel.core import i18n, terminal
 from panel.core.stdin_chunks import StdinChunks
+from panel.ops import folder_hold
 from panel.security import privileged as _priv
 import posixpath as _pp
 import unicodedata as _ud
@@ -92,6 +93,8 @@ def confined_to(rel):
     _safe_abspath refuses a path outside it by its text, and the host-side guards (_guarded,
     _protected_resolved, the SSH download) by where it resolves, a symbolic link included, as they
     already do for the home. Removing or renaming the folder itself is refused as the home's is.
+    The guards' whole command is also held to the folder by the host's kernel (panel/ops/folder_hold.py):
+    a website's own code can swap a folder for a link between a guard's check and the write.
     """
     sub = _pp.normpath(str(rel or "")).strip("/")
     if not sub or sub == "." or sub.startswith("..") or not _is_text(sub):
@@ -120,6 +123,24 @@ def _confine_guard(user, var):
     rq = _core._quote(_confine_root(user))
     return (f"cr=$(cd -P -- {rq} 2>/dev/null && pwd -P && printf x) && cr=${{cr%?x}} || cr={rq}; "
             f'case "${var}" in {rq}|{rq}/*|"$cr"|"$cr"/*) : ;; *) echo {_OUTSIDE_HOME}; exit 9 ;; esac; ')
+
+
+class FolderNotHeld(Exception):
+    """The host's kernel cannot hold a command to the confined folder, so it was not run (folder_hold.NOT_HELD)."""
+
+
+def _held(user, sh):
+    """`sh`, held to this context's confined folder by the host's kernel ("" of one: unchanged)."""
+    return folder_hold.held_sh(_confine_root(user), sh) if _CONFINE.get() else sh
+
+
+def _run_guarded(server, user, sh, **kw):
+    """shell_as_game_user of a guard's command; FolderNotHeld when the host could not hold it to its folder."""
+    got = _core.shell_as_game_user(server, user, sh, **kw)
+    if _CONFINE.get() and (got[0] or "").lstrip().startswith(folder_hold.NOT_HELD):
+        _core._log.warning("website files: a host has no Landlock, so nothing was read or changed there")
+        raise FolderNotHeld()
+    return got
 
 
 def _safe_abspath(user, relpath):
@@ -269,10 +290,10 @@ def _guarded(user, abspath, inner):
     home = f"/home/{user}"
     hq = _core._quote(home)
     aq = _core._quote(abspath)
-    return (_r21b_real_home(hq)
-            + f"p=$(realpath -m {aq} 2>/dev/null && printf x) && p=${{p%?x}} || p={aq}; "
-            f'case "$p" in {hq}|{hq}/*|"$h"|"$h"/*) : ;; *) echo {_OUTSIDE_HOME}; exit 9 ;; esac; '
-            + _confine_guard(user, "p") + inner)
+    return _held(user, _r21b_real_home(hq)
+                 + f"p=$(realpath -m {aq} 2>/dev/null && printf x) && p=${{p%?x}} || p={aq}; "
+                 f'case "$p" in {hq}|{hq}/*|"$h"|"$h"/*) : ;; *) echo {_OUTSIDE_HOME}; exit 9 ;; esac; '
+                 + _confine_guard(user, "p") + inner)
 
 
 def _guarded_write(user, abspath, inner):
@@ -405,9 +426,9 @@ def _write_one_shot(server, user, abspath, data_bytes, mk, selfname=None):
              f"&& {_keep_mode(t, st)} && {{ mv -f -T {st} {t} "
              f"|| {{ rm -f {st}; false; }}; }}")
     timeout = 60 + (len(data_bytes) * 4 // 3) // _WRITE_B64_RATE
-    out, e, rc = _core.shell_as_game_user(server, user, _guarded_write(user, abspath, inner),
-                                          timeout=timeout, selfname=selfname,
-                                          stdin_text=_b64_stdin(data_bytes))
+    out, e, rc = _run_guarded(server, user, _guarded_write(user, abspath, inner),
+                              timeout=timeout, selfname=selfname,
+                              stdin_text=_b64_stdin(data_bytes))
     if _r12b_outside_home(out):
         return False, "Invalid path"
     mark = _r31j_console_mark(out)
@@ -1368,14 +1389,14 @@ def _protected_resolved(user, ap, selfname, inner):
     # "$h" (the real home) and "$d" (the real parent) through _r21b_real_home's sentinel: a folder
     # whose name ENDS in a newline lost it to `$(...)`, so "$t" named the sibling without it, and
     # `rm -rf -- "$t"` removed `foo/bar` when `foo<LF>/bar` was asked for.
-    return (_r21b_real_home(hq)
-            + f"d=$(cd -P -- {_core._quote(_pp.dirname(ap))} 2>/dev/null && pwd -P && printf x) "
-            f"&& d=${{d%?x}} || {{ echo '{_NO_SUCH_DIR}' >&2; exit 1; }}; "
-            f't="$d"/{_core._quote(_pp.basename(ap))}; '
-            f'case "$t" in {hq}/*) r=${{t#{hq}/}} ;; "$h"/*) r=${{t#"$h"/}} ;; '
-            f'*) echo {_OUTSIDE_HOME}; exit 9 ;; esac; ' + _confine_guard(user, "t") +
-            f'case "$r" in lgsm|lgsm/*|{names}) echo {_PROTECTED_MARK}; exit 8 ;; esac; '
-            + inner)
+    return _held(user, _r21b_real_home(hq)
+                 + f"d=$(cd -P -- {_core._quote(_pp.dirname(ap))} 2>/dev/null && pwd -P && printf x) "
+                 f"&& d=${{d%?x}} || {{ echo '{_NO_SUCH_DIR}' >&2; exit 1; }}; "
+                 f't="$d"/{_core._quote(_pp.basename(ap))}; '
+                 f'case "$t" in {hq}/*) r=${{t#{hq}/}} ;; "$h"/*) r=${{t#"$h"/}} ;; '
+                 f'*) echo {_OUTSIDE_HOME}; exit 9 ;; esac; ' + _confine_guard(user, "t") +
+                 f'case "$r" in lgsm|lgsm/*|{names}) echo {_PROTECTED_MARK}; exit 8 ;; esac; '
+                 + inner)
 
 
 def browse_dir(server, user, relpath="", selfname=None):
@@ -1397,7 +1418,7 @@ def browse_dir(server, user, relpath="", selfname=None):
     # moved to a bigger disk) still lists as a folder, but _guarded refuses to open it: containment
     # in the home is the boundary, so that is reported as such rather than as "Invalid path".
     inner = f"find -H {_core._quote(ap)} -maxdepth 1 -mindepth 1 -printf '%Y\\t%s\\t%f\\0' 2>/dev/null"
-    out, _, rc = _core.shell_as_game_user(server, user, _guarded(user, ap, inner), timeout=20)
+    out, _, rc = _run_guarded(server, user, _guarded(user, ap, inner), timeout=20)
     if _r12b_outside_home(out):
         return {"path": (relpath or "").strip("/"), "entries": [], "outside_home": True}
     # A read that FAILED prints nothing, and so does a genuinely empty directory — rc is the only
@@ -1503,7 +1524,7 @@ def read_file(server, user, relpath, max_bytes=1048576):
         f"printf %s {_core._quote(_READ_END)}; else echo __UNREADABLE__; fi;; "
         f"1) echo __BINARY__;; *) echo __UNREADABLE__;; esac"
     )
-    out, _err, _rc = _core.shell_as_game_user(server, user, _guarded(user, ap, inner), timeout=20)
+    out, _err, _rc = _run_guarded(server, user, _guarded(user, ap, inner), timeout=20)
     return _read_file_reply(out, _rc)
 
 
@@ -1719,7 +1740,7 @@ def stat_upload_targets(server, user, reldir, names):
     # was found, and an upload onto an existing file looped on "already existed — re-drop".
     inner = (f"find -H {_core._quote(apdir)} -maxdepth 1 -mindepth 1 "
              f"-printf '%y\\t%s\\t%T@\\t%f\\0' 2>/dev/null")
-    out, err, rc = _core.shell_as_game_user(server, user, _guarded(user, apdir, inner), timeout=20)
+    out, err, rc = _run_guarded(server, user, _guarded(user, apdir, inner), timeout=20)
     if _r12b_outside_home(out):
         return None
     # A listing that did not RUN is not a listing with nothing in it. rc was discarded here, so an
@@ -1821,7 +1842,7 @@ def _r23b_upload_refusal(server, user, target, upload, selfname):
 def _existing_target_refusal(server, user, target):
     """Why a no-overwrite upload must not proceed (UPLOAD_EXISTS, or a failed check), else None."""
     chk = f"test -e {_core._quote(target)} && echo __YES__ || true"
-    out, _, rc = _core.shell_as_game_user(server, user, _guarded(user, target, chk), timeout=15)
+    out, _, rc = _run_guarded(server, user, _guarded(user, target, chk), timeout=15)
     if _r12b_outside_home(out):
         return "Invalid path"
     # The probe prints NOTHING when the file is absent, so silence is its ordinary success —
@@ -1884,7 +1905,7 @@ def delete_path(server, user, relpath, selfname=None):
     # so a link in the home pointing out of it (`bin/libstdc++.so.6 -> /usr/lib/...`, a mod's
     # stale link) could not be deleted at all — "Refusing to delete this path" for a file the
     # account owns, although only the link was ever going to be touched.
-    out, e, rc = _core.shell_as_game_user(
+    out, e, rc = _run_guarded(
         server, user, _protected_resolved(user, ap, selfname, inner), timeout=30, selfname=selfname)
     return _files_delete_outcome(out, e, rc)
 
@@ -2244,7 +2265,7 @@ def rename_path(server, user, relpath, new_name, selfname=None):
         return False, refusal
     ap = _safe_abspath(user, relpath)
     inner = _rename_inner(ap, new_name, user, selfname)
-    out, e, rc = _core.shell_as_game_user(
+    out, e, rc = _run_guarded(
         server, user, _protected_resolved(user, ap, selfname, inner), timeout=30, selfname=selfname)
     return _rename_outcome(out, e, rc)
 
@@ -2384,7 +2405,7 @@ def create_path(server, user, reldir, name, kind, selfname=None):
     inner = _create_inner(dest, kind, user, selfname)
     # selfname=: the script name is written into this command (the protected names, the console
     # path), so the builder checks it — a loaded row's lgsm_name went in unchecked (review 1011d).
-    out, e, rc = _core.shell_as_game_user(
+    out, e, rc = _run_guarded(
         server, user, _protected_resolved(user, dest, selfname, inner), timeout=30, selfname=selfname)
     return _create_outcome(out, e, rc)
 
@@ -2448,7 +2469,7 @@ def stat_path(server, user, relpath):
     inner = (f"if [ -d {_core._quote(ap)} ]; then echo d 0; "
              f"elif [ -f {_core._quote(ap)} ]; then echo f $(stat -Lc %s {_core._quote(ap)} 2>/dev/null); "
              f"else echo __NOFILE__; fi")
-    out, _, _ = _core.shell_as_game_user(server, user, _guarded(user, ap, inner), timeout=20)
+    out, _, _ = _run_guarded(server, user, _guarded(user, ap, inner), timeout=20)
     if _r12b_outside_home(out):
         return None
     parts = (out or "").strip().split()
