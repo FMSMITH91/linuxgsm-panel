@@ -416,6 +416,7 @@ def _logs352():
     sections = ("errors_since_start", "updates", "journal_digest", "recent_log")
     _p9_patch(_dr352, "SECTIONS", tuple(s for s in _dr352.SECTIONS if s[0] in sections))
     _p9_patch(_sj352, "read", lambda max_lines=5000, timeout=10: {"source": "helper", "lines": list(lines), "why": None})
+    _p9_patch(_so352, "_git", lambda args, timeout=45: ("", "", 1))
     _p9_patch(_so352, "panel_update_log", lambda *a, **k: {
         "exists": True, "finished": True, "exit_code": 1, "lines": ["[ERROR] " + ln for ln in _LINES352]})
     seen = {}

@@ -36,7 +36,7 @@ from panel.ops import system_ops as _so
 from panel.ops.debug_report._base import finding
 
 _MIN_NAME = 3
-_MIN_LABEL = 5      # a domain's own word alone; a shorter one is too often an ordinary word
+_MIN_LABEL = 5      # one word of a domain alone; a shorter one is too often an ordinary word
 # Names that are words of the report or of the platform. Pseudonymising them would mangle the
 # report ("Ubuntu 24.04" -> "[account-1] 24.04") and hide nothing: they identify no one.
 _STOP_WORDS = frozenset((
@@ -105,6 +105,10 @@ _OPEN_HOSTS = (
     "modrinth.com", "maxmind.com", "mozilla.com", "mozilla.org", "googleapis.com", "windows.com", "apple.com",
     "owasp.org",
 )
+# Words of a domain that name no one: the services' own ('github' of site.github.io) and common host names.
+_HOST_WORDS = frozenset(word for host in _OPEN_HOSTS for word in host.split(".")) | frozenset((
+    "alert", "alerts", "assets", "cache", "files", "forum", "images", "media", "portal", "proxy", "secure", "static",
+    "stats", "store", "support", "video"))
 _DOMAIN_RX = r"(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,63})(?!\.?[\w-])"
 _URL_HOST_RE = re.compile(r"(?<=://)" + _DOMAIN_RX)
 _BARE_DOMAIN_RE = re.compile(r"(?<![\w./@<>\]-])" + _DOMAIN_RX)
@@ -310,10 +314,10 @@ def _read_site_names(st):
 
 
 def _add_domain(st, domain, ident=None):
-    """Map a domain (`ident`: its WebsiteDomain row), each parent of it, and the label that is its owner's own word.
+    """Map a domain (`ident`: its WebsiteDomain row), each parent of it, and each of its words that may be a name.
 
     A log names 'example.org' for a site on shop.example.org, and a project or a folder is often called
-    by that word alone. The first token found stands for all of them.
+    by one word of the domain alone. The first token found stands for all of them.
     """
     domain = str(domain or "").strip().strip(".").lower()
     labels = domain.split(".")
@@ -323,11 +327,9 @@ def _add_domain(st, domain, ident=None):
     st.add(domain, kind, ident)
     for i in range(1, len(labels) - 1):
         st.add(".".join(labels[i:]), kind, ident)
-    # 'co' of example.co.uk is the registry's, not the owner's.
-    own = labels[-3] if len(labels) > 2 and len(labels[-2]) <= 3 else labels[-2]
-    # ...and 'github' of site.github.io is a service's.
-    if len(own) >= _MIN_LABEL and not any(own in host.split(".") for host in _OPEN_HOSTS):
-        st.add(own, kind, ident)
+    for word in labels[:-1]:
+        if len(word) >= _MIN_LABEL and word not in _HOST_WORDS:
+            st.add(word, kind, ident)
 
 
 def _read_host_names(st):
