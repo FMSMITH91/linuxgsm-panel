@@ -157,6 +157,13 @@ class RefusedAddress(OSError):
     """The push service's name resolved to an address a push is never sent to."""
 
 
+class NotConnected(OSError):
+    """No connection to the push service was made, so it cannot have taken the push."""
+
+
+NOT_CONNECTED = -4      # send()'s status word for it
+
+
 def _resolve(host):
     """Resolve `host`:443 with getaddrinfo (a seam the unit suite stubs)."""
     return socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)
@@ -310,9 +317,19 @@ def encrypt(plaintext, ua_public, auth_secret, salt=None, as_private=None):
 
 # ── the POST ──────────────────────────────────────────────────────────────────────────────────────
 def _post(host, target, headers, body):
-    """POST `body` to https://host<target>; the status as an int. Raises OSError/HTTPException."""
+    """POST `body` to https://host<target>; the status as an int. Raises OSError/HTTPException.
+
+    NotConnected (or RefusedAddress) when nothing was sent; any other raise leaves open whether the
+    service took the push.
+    """
     conn = _PushConnection(host)
     try:
+        try:
+            conn.connect()
+        except RefusedAddress:
+            raise
+        except OSError as exc:
+            raise NotConnected("no connection") from exc
         conn.request("POST", target, body=body, headers=headers)
         resp = conn.getresponse()
         resp.read(4096)
@@ -325,7 +342,8 @@ def send(endpoint, p256dh, auth, payload, ttl, urgency="normal"):
     """Encrypt and POST one push. -> (status, label): the HTTP status, or 0 when none came back.
 
     Negative status words instead of a number: -1 the endpoint is not a push service's (re-checked
-    here, at send time), -2 its name resolves to a refused address, -3 the browser keys are unusable.
+    here, at send time), -2 its name resolves to a refused address, -3 the browser keys are unusable,
+    -4 (NOT_CONNECTED) no connection was made. 0 is a push sent whose answer never came.
     Never raises; logs nothing (the caller logs the label and the status).
     """
     parsed = parse_endpoint(endpoint)
@@ -343,5 +361,7 @@ def send(endpoint, p256dh, auth, payload, ttl, urgency="normal"):
         return _post(host, target, headers, body), label
     except RefusedAddress:
         return -2, label
+    except NotConnected:
+        return NOT_CONNECTED, label
     except (OSError, http.client.HTTPException, ValueError):
         return 0, label

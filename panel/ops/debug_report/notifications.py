@@ -8,7 +8,11 @@ secret: whoever knows it can subscribe) verbatim; none of those is printed or ke
 is 'default' or 'custom'; the Discord gateway problem is a close code or 'other'.
 
 The counters come from runtime_stats group "notify", written by panel/services/notifications.py:
-  "<channel>|<outcome>"        count: sent / rejected / unreachable / not-configured / failed / error
+  "<channel>|<outcome>"        count: sent / rejected / unreachable / not-configured / failed / error,
+                               and "retried": messages given their one second attempt (alert_retry)
+  "push|<outcome>", "linked-telegram|<outcome>"  the same for users' own devices and linked Telegram
+                               chats, written by panel/services/push_alerts.py; "removed" is a device its
+                               push service said is gone; "push|retried" counts both kinds
   "<provider>|last_http"       (time, int HTTP status) of the provider's last rejection
   "telegram_poll|ok|failed"    counts of command-bot polls; "telegram_poll|last_ok" (time, 1);
   "telegram_poll|last_http"    (time, int HTTP status) of the last failed poll that had one
@@ -22,7 +26,8 @@ from panel.ops.debug_report._base import Result, ago
 
 AREA = "Notifications"
 CHANNELS = ("telegram", "discord", "ntfy")
-OUTCOMES = ("sent", "rejected", "unreachable", "not-configured", "failed", "error")
+OWN_DEVICES = ("push", "linked-telegram")
+OUTCOMES = ("sent", "rejected", "unreachable", "not-configured", "failed", "error", "removed", "retried")
 # An event key as EVENTS spells them; anything else is not printed.
 _EVENT_KEY_RE = re.compile(r"^[a-z0-9_]{1,64}\Z")
 
@@ -131,6 +136,8 @@ def _delivery_lines(res, queue_size):
         rejected = rejected or counts["rejected"] > 0
     res.add("- Delivery since start: %s · queue %s waiting, %d dropped" % (
         " · ".join(texts), queue_size, int(stats.get("queue|dropped", 0) or 0)))
+    res.add("- Users' own devices since start: %s" % " · ".join(
+        _channel_delivery(stats, name, now)[0] for name in OWN_DEVICES))
     res.add("- Telegram command bot: " + _poll_text(stats, now))
     if rejected:
         res.find("warn", AREA, "a notification provider rejected alerts since the process started")
