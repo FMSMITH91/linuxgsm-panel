@@ -13,6 +13,7 @@
    is applied; one while another action holds the site stores nothing.
 6. Upload archive and extract: a tar.gz that expands without end is refused, a real one arrives whole and is never held
    in memory, and one is unpacked at a time.
+7. A customer's site quota holds when two adds overlap, for a plain site and an app.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -686,6 +687,65 @@ def _s6_one(su, site, wf):
        ((409, wf.S_UNPACKING), (200, "Unpacked."), [False], ["big.bin", "c.txt", "sub"]))
 
 
+# ── 7. a customer's quota ───────────────────────────────────────────────────────────────────────
+def _customer348(host, name, max_sites):
+    from panel.security.auth import CREATE_WEBSITES, VIEW_WEBSITES
+    g = _Group348(name=name, is_customer=True, max_sites=max_sites)
+    g.set_permissions([CREATE_WEBSITES, VIEW_WEBSITES])
+    u = _User348(username=name + "-u", password_hash=os.urandom(8).hex(), is_active=True)
+    u.groups = [g]
+    _db348.session.add_all([g, u])
+    _db348.session.commit()
+    _ROWS348["groups"].append(g.id)
+    _ROWS348["users"].append(u.id)
+    g.websites.append(_site348(host, name + "-first", kind="static"))
+    _db348.session.commit()
+    return g, u
+
+
+def _s7_quota(host, _su):
+    from panel.routes import websites_apps as wa
+    group, user = _customer348(host, "p348-quota", 2)
+    gid, started = group.id, []
+    _p9_patch(_w348, "start_install", lambda site: started.append(site.id))
+    _p9_patch(wa, "_worker", lambda app, site_id, uid, vals: started.append(site_id))
+    recipe = {"kind": "php", "version": "1"}
+    _p9_patch(wa, "_start_refusal", lambda form: (
+        ("demo", dict(recipe, _php_version="8.4"), ("p348", "a@example.org", "x" * 20, False, []), host, asked["group"], "p348-app2"),
+        None))
+    asked = {"group": group}
+    other = []
+
+    def meanwhile(remote):
+        """The host is asked whether it is ready; another request of this customer adds a site meanwhile."""
+        if not other:
+            other.append(_site348(host, "p348-quota-other", kind="static"))
+            _db348.session.get(_Group348, gid).websites.append(other[0])
+            _db348.session.commit()
+        return None
+    _p9_patch(_w348, "host_refusal", meanwhile)
+    r = _post348(user.id, "/websites/add", {"name": "p348-quota-late", "kind": "static"})
+    _db348.session.expire_all()
+    held = sorted(s.name for s in _db348.session.get(_Group348, gid).websites)
+    asked["group"] = _db348.session.get(_Group348, gid)
+    app = wa._start
+    with _p9.test_request_context("/"):
+        from flask_login import login_user
+        login_user(_db348.session.get(_User348, user.id))
+        late = app({"app": "demo"})
+    _db348.session.expire_all()
+    eq("quota (POST /websites/add and the app install): a site another request added while the host was asked counts, so "
+       "neither passes the customer's number", (r.status_code, held, late[1], started,
+                                                len(_db348.session.get(_Group348, gid).websites)),
+       (403, ["p348-quota-first", "p348-quota-other"], 403, [], 2))
+    group = _db348.session.get(_Group348, gid)
+    group.max_sites = 3
+    _db348.session.commit()
+    r = _post348(user.id, "/websites/add", {"name": "p348-quota-third", "kind": "static"})
+    _ROWS348["sites"].append((r.get_json() or {}).get("id") or 0)
+    eq("quota: with room for it the same add is made (control)", (r.status_code, len(started)), (200, 1))
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -720,7 +780,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

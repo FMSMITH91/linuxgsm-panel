@@ -36,7 +36,7 @@ from panel.core.clock import utcnow
 from panel.core.config import encrypt_secret
 from panel.core.http import _json_body, _json_str
 from panel.core.validation import WEBSITE_KINDS, WEBSITE_PORT_MAX, WEBSITE_PORT_MIN, website_name_problem
-from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db
+from panel.db.models import Group, RemoteServer, Website, WebsiteProxy, db, group_websites
 from panel.ops.ssh_manager import websites as _sw
 from panel.security.account_guard import step_up_needed, step_up_refusal, step_up_required
 from panel.security.auth import (MANAGE_WEBSITE, MANAGE_WEBSITES, VIEW_WEBSITES, get_host_remote, has_permission,
@@ -614,7 +614,13 @@ def runtime_fields(data, kind):
 
 
 def new_site(remote, name, kind, group=None, extra=None):
-    """The new site's row (state creating, account and port chosen, a fresh proxy token), committed."""
+    """The new site's row (state creating, account and port chosen, a fresh proxy token), committed.
+
+    None, with nothing kept, when a customer's group is full by now: it was counted before the host was asked
+    whether it is ready, and another of the group's requests may have added a site since. This row is written by
+    then, so the database gives no other request its turn between this count and the commit (OWASP Multi Tenant
+    Security Cheat Sheet, "API Security & Rate Limiting").
+    """
     site = Website(remote_id=remote.id, name=name, kind=kind, state="creating",
                    created_by=(current_user.username or "")[:80], **dict(_defaults(), **(extra or {})))
     db.session.add(site)
@@ -623,6 +629,11 @@ def new_site(remote, name, kind, group=None, extra=None):
     site.proxy_secret = encrypt_secret(secrets.token_urlsafe(32))
     if group is not None:
         group.websites.append(site)
+        db.session.flush()
+        held = db.session.query(group_websites).filter(group_websites.c.group_id == group.id).count()
+        if held > int(group.max_sites or 0) and not creates_as_admin(current_user):
+            db.session.rollback()
+            return None
     db.session.commit()
     return site
 
@@ -744,6 +755,8 @@ def _add(data):
     if refusal or bad:
         return say(*(refusal or bad))
     site = new_site(remote, name, kind, group, extra)
+    if site is None:
+        return say(403, S_QUOTA)
     from panel.routes import websites_domains
     shared_ok = data.get("confirm_shared") in (True, "1", "true", "on")
     dom_said = websites_domains.add_first(site, field(data, "domain"), shared_ok) if field(data, "domain") else None

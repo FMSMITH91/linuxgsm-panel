@@ -425,6 +425,8 @@ def _start(data):
         return refused
     recipe_name, recipe, (user, email, password, generated, _p), remote, group, name = got
     site = _w.new_site(remote, name, str(recipe.get("kind") or "php"), group, {"php_version": recipe["_php_version"]})
+    if site is None:
+        return _w.say(403, _w.S_QUOTA)
     site.app_recipe, site.app_version = recipe_name, str(recipe.get("version") or "")
     site.install_started_at, site.install_steps_done = utcnow(), "[]"
     db.session.commit()
