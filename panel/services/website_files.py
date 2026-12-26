@@ -369,7 +369,7 @@ def repack(fh, room):
 
 
 # ── disk ────────────────────────────────────────────────────────────────────────────────────────
-def used_bytes(remote, account):
+def used_bytes(remote, account, timeout=60):
     """How many bytes the site's own folder uses (~/site: its files, backups and config), or None when unread.
 
     du -sxb as the account, with du's own exit status (no pipe in front of it): a du that could not read
@@ -379,7 +379,7 @@ def used_bytes(remote, account):
     the default limit on their own (docs/websites.md, "Disk").
     """
     site_dir = _core._quote("/home/%s/site" % account)
-    out, _err, rc = _core.shell_as_game_user(remote, account, "du -sxb -- %s 2>/dev/null" % site_dir, timeout=60)
+    out, _err, rc = _core.shell_as_game_user(remote, account, "du -sxb -- %s 2>/dev/null" % site_dir, timeout=timeout)
     text = (out or "").strip().split("\t", 1)[0]
     return int(text) if rc == 0 and text.isdecimal() else None
 
@@ -393,6 +393,29 @@ def room_bytes(remote, site):
     if room <= 0:
         return 0, i18n.tr(S_DISK_FULL, mb=int(site.disk_mb))
     return room, None
+
+
+ROOM_KEPT = 60                     # seconds SFTP reuses a site's measured disk use ...
+ROOM_AFTER_UPLOAD = 5              # ... and at most this long once an upload ended: a folder of small files is not
+ROOM_TIMEOUT = 20                  # measured per file
+_USED = {}                         # site id -> (measured at, good until, bytes or None when it could not be read)
+
+
+def room_left(site):
+    """Bytes an SFTP upload may still write under the site's disk limit, or None when its use could not be read."""
+    got = _USED.get(site.id)
+    if got is None or time.monotonic() >= got[1]:
+        used = used_bytes(site.remote, site.account, timeout=ROOM_TIMEOUT)
+        now = time.monotonic()
+        got = _USED[site.id] = (now, now + ROOM_KEPT, used)
+    return None if got[2] is None else max(0, int(site.disk_mb) * MIB - got[2])
+
+
+def note_upload(site_id):
+    """An SFTP upload to the site ended: its next one measures it again, ROOM_AFTER_UPLOAD after the last time."""
+    got = _USED.get(site_id)
+    if got is not None:
+        _USED[site_id] = (got[0], min(got[1], got[0] + ROOM_AFTER_UPLOAD), got[2])
 
 
 def _b64_of(fh):

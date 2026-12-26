@@ -145,7 +145,9 @@ named after the site. Inside it is the site's own folder (what visitors are serv
 read-only. Files are read and written **as the site's own account**, never as root, the panel's account
 or a game account, and nothing outside the site's folder can be reached. The name rules apply there
 too, but not the game servers' rules about LinuxGSM's folders, the console's log or a game account's
-sign-in files: a site's own `log` folder or `.bashrc`-named file is just a file of the site. A customer
+sign-in files: a site's own `log` folder or `.bashrc`-named file is just a file of the site. An upload that would
+take the site past its disk limit is refused, as on the Files tab; its use is measured at most once a minute, or a few
+seconds after an upload. A customer
 therefore needs a panel account and the SFTP service on; there are no separate FTP or SSH accounts.
 
 ## Signing in safely

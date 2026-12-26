@@ -16,6 +16,7 @@
 7. A customer's site quota holds when two adds overlap, for a plain site and an app.
 8. Only a superadmin is told the customers' names.
 9. An app install whose database write fails ends failed, and the site can be deleted.
+10. An SFTP upload to a website counts against its disk limit.
 
 HOW IT RUNS. part12's app and its database; the host is real bash with /home/ws<id> moved under a scratch folder and a
 stand-in systemctl first on its PATH; ssh_manager.websites' own start, stop and install are recorded stand-ins. Nothing
@@ -42,6 +43,8 @@ from panel.routes import _shared as _shared348
 from panel.routes import websites as _w348
 from panel.routes import websites_backups as _wbk348
 from panel.services import notifications as _notif348
+from panel.services import sftp_backend as _bk348, sftp_broker as _br348
+from panel.services import sftp_files as _sf348, sftp_server as _ss348
 from panel.services import updates_auto as _ua348
 from panel.services import website_claims as _claims348
 from panel.services import website_disk as _wd348
@@ -806,6 +809,66 @@ def _s9_job(host, su):
        {"once": ("failed", True, True, True), "every write": ("failed", True, True, True)})
 
 
+# ── 10. SFTP and the disk limit ─────────────────────────────────────────────────────────────────
+class _Host348:
+    """The host's sftp-server as the file layer calls it: every upload is new, and the free space is unknown."""
+
+    def stat(self, path, follow=True):
+        raise _bk348.BackendError(_bk348.NO_SUCH_FILE, "No such file")
+
+    def free_bytes(self, path):
+        return None
+
+    def open(self, path, pflags, attrs=None):
+        return b"h"
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def _s10_upload(user, name, size):
+    """What an SFTP client is told about an upload of `size` bytes to `name` through the service and the panel's answers."""
+    srv = object.__new__(_ss348.VirtualSftp)
+    ask = _NS348(ask=lambda req, timeout=60: _br348.handle(_p9, dict(req, ip="198.51.100.9"), {}))
+    files = _sf348.Files({"cap_mb": 64})
+    srv.conn = _NS348(signed_in=lambda: {"uid": user.id, "epoch": user.auth_epoch or 0, "fp": ""}, ip="198.51.100.9")
+    srv.service, srv.open_count = _NS348(panel=ask, files=files), 0
+
+    def resolve(path, write=False, follow=True):
+        target = srv.ask_folder(srv.split(path)[0], write)
+        rel = srv.split(path)[1]
+        return target, _Host348(), target.home + "/" + rel, rel
+    srv.resolve = resolve
+    wh = files.open(srv, "/" + name + "/new.bin", os.O_WRONLY | os.O_CREAT, None)
+    try:
+        return wh._size_problem(size)
+    finally:
+        srv.audit(wh.target, "upload_file", "new.bin")
+
+
+def _s10_sftp(host, su):
+    from panel.services import website_files as wf
+    site = _site348(host, "p348-sftp", disk_mb=2)
+    _p9_patch(_br348, "editable", lambda user: {})
+    _fill348(_html348(site, "a.bin"), 1500)
+    mb = 1024 * 1024
+    first = [_s10_upload(su, site.name, n) for n in (mb, 300 * 1024)]
+    _fill348(_html348(site, "b.bin"), 400)
+    if site.id in wf._USED:                 # its last measurement is 6 seconds old
+        wf._USED[site.id] = (wf._USED[site.id][0] - 6,) + wf._USED[site.id][1:]
+    wf.note_upload(site.id)
+    after = _s10_upload(su, site.name, 300 * 1024)
+    eq("sftp (the service's upload, the panel's own answer, real du): an upload past the website's disk limit is refused in "
+       "words, one inside it goes on, and the next one counts what was uploaded", (first, after),
+       ([_sf348.SITE_FULL, None], _sf348.SITE_FULL))
+    _p9_patch(_core348, "shell_as_game_user", lambda *a, **k: ("", "", 1))
+    wf._USED.clear()
+    unread = [_s10_upload(su, site.name, n) for n in (mb, 65 * mb)]
+    _p9_patch(_core348, "shell_as_game_user", _bash348)
+    wf._USED.clear()
+    eq("sftp: a website whose use can't be read keeps the size limit alone (control)", unread, [None, _sf348.TOO_BIG])
+
+
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def _cleanup348():
     _db348.session.rollback()
@@ -840,7 +903,7 @@ with _p9.app_context():
         _p9_arm(who="part348")
         _seams348()
         _hostrow348, _su348 = _rows348()
-        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota, _s8_names, _s9_job):
+        for _sec348 in (_s1_disk, _s2_backups, _s3_stopped, _s4_held, _s5_failed, _s6_archives, _s7_quota, _s8_names, _s9_job, _s10_sftp):
             check("part348: %s ran to the end" % _sec348.__name__, _ran348(_sec348, _hostrow348, _su348), _ran348.last)
         eq("part348: nothing reached a host (part12's tripwire)", _P9_TRIPPED[_trips348:], [])
     finally:

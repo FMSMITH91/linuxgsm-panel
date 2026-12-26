@@ -339,6 +339,14 @@ class VirtualSftp(SFTPServerInterface):
             raise Refused(SFTP_PERMISSION_DENIED, reply.get("reason") or DENIED)
         return Target(reply)
 
+    def room(self, path):
+        """Bytes an upload to `path`, in a website's folder, may still write under its disk limit; None when unknown."""
+        u = self.conn.signed_in()
+        reply = self.service.panel.ask({"op": "room", "uid": u["uid"], "epoch": u["epoch"], "fp": u["fp"],
+                                        "folder": self.split(path)[0]})
+        room = reply.get("room")
+        return room if isinstance(room, int) else None
+
     def _folders(self):
         u = self.conn.signed_in()
         reply = self.service.panel.ask({"op": "servers", "uid": u["uid"], "epoch": u["epoch"], "fp": u["fp"]})
