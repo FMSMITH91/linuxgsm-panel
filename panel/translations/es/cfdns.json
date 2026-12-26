@@ -75,5 +75,6 @@
   "Proven. You can delete the {record} TXT record now; it is only needed again if this domain is added again.": "Demostrado. Ya puedes eliminar el registro TXT {record}; solo se vuelve a necesitar si este dominio se añade de nuevo.",
   "Proven. The panel deleted the {record} TXT record it had created in Cloudflare; it is only needed again if this domain is added again.": "Demostrado. El panel eliminó el registro TXT {record} que había creado en Cloudflare; solo se vuelve a necesitar si este dominio se añade de nuevo.",
   "Cloudflare DNS (api.cloudflare.com)": "DNS de Cloudflare (api.cloudflare.com)",
-  "Only once Cloudflare is connected on the Websites page: the panel reads your zones' records and creates or deletes the ones you confirm. Off: nothing is sent to Cloudflare; create DNS records by hand.": "Solo cuando Cloudflare está conectado en la página Sitios web: el panel lee los registros de tus zonas y crea o elimina los que confirmes. Desactivado: no se envía nada a Cloudflare; crea los registros DNS a mano."
+  "Only once Cloudflare is connected on the Websites page: the panel reads your zones' records and creates or deletes the ones you confirm. Off: nothing is sent to Cloudflare; create DNS records by hand.": "Solo cuando Cloudflare está conectado en la página Sitios web: el panel lee los registros de tus zonas y crea o elimina los que confirmes. Desactivado: no se envía nada a Cloudflare; crea los registros DNS a mano.",
+  "Cloudflare did not say whether these were deleted: {records}.": "Cloudflare no dijo si se borraron: {records}."
 }
