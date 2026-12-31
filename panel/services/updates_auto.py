@@ -187,12 +187,26 @@ def _update_held(site, who, user):
         U.forget_counts()
         return True, said
     back, back_said = rollback_site(site, prev)
+    if not back:
+        _note_down(site, said)
     words = "%s: failed: %s; %s" % (who, i18n.tr(said), "put back on its previous image" if back
                                      else "could not be put back: %s" % i18n.tr(back_said))
     _site_audit(site, "website_update", words, False, who, user)
     if user is None:
         _alert(site.name, back)
     return False, said
+
+
+def _note_down(site, said):
+    """Neither the new image nor the previous one runs: the page says failed, and its Start sets the site up again.
+
+    A site someone stopped meanwhile stays stopped.
+    """
+    from panel.db.models import db
+    from panel.routes import websites as _w
+    db.session.refresh(site)
+    if site.state == "running":
+        _w.note_run_state(site, False, said)
 
 
 def rollback_site(site, prev):
