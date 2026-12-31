@@ -1,0 +1,4 @@
+{
+  "The signed add-on catalog has expired, and this add-on doesn't run the version it names. Refresh the catalog and update the add-on first, then apply its settings.": "Le catalogue signé des modules a expiré, et ce module n'exécute pas la version qu'il indique. Actualisez d'abord le catalogue et mettez le module à jour, puis appliquez ses réglages.",
+  "The update failed, so the add-on was put back on its previous version.": "La mise à jour a échoué : le module a été remis sur sa version précédente."
+}

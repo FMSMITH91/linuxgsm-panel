@@ -1149,6 +1149,52 @@ def _image_sh(addon_id, d):
             % (args, shlex.quote(a["image"]), d, BUILD_DIR, d, BUILD_DIR, d, BUILD_DIR, TAIL_LINES, d, BUILD_DIR))
 
 
+def _stop_mark(addon_id):
+    """The file a Stop leaves, from the account's home (every body's working folder, _ENV): a drop-in of the unit.
+
+    Its one line is a condition on the file itself being absent, so while it is there systemd does not start the
+    add-on: not at the next boot (the unit is wanted by default.target), not by an update. A drop-in holds for a
+    unit written before the panel had this mark too.
+    """
+    return "%s/%s.service.d/stopped.conf" % (USER_UNIT_DIR, unit_name(addon_id))
+
+
+def _unmark_sh(addon_id):
+    """Shell taking a Stop's mark away, before a start somebody asked for."""
+    f = _stop_mark(addon_id)
+    return ("if [ -e %s ]; then rm -f %s; rmdir %s 2>/dev/null; systemctl --user daemon-reload; fi; "
+            % (f, f, os.path.dirname(f)))
+
+
+def _stop_sh(addon_id):
+    """Shell stopping the add-on and leaving the mark (before the stop, so a watch sees whose stop it was).
+
+    The reload makes the running manager know the condition, so a start an update is about to make is refused
+    as well. A stop that fails takes the mark away again.
+    """
+    f = _stop_mark(addon_id)
+    return ("mkdir -p %s && printf '[Unit]\\nConditionPathExists=!%%%%h/%%s\\n' %s > %s "
+            "&& systemctl --user daemon-reload 2>/dev/null; "
+            "systemctl --user stop %s.service || { rc=$?; %s(exit $rc); }"
+            % (os.path.dirname(f), f, f, unit_name(addon_id), _unmark_sh(addon_id)))
+
+
+def _start_unless_stopped_sh(addon_id, verb):
+    """Shell for the start that ends an install or a change: not made for an add-on that is to stay stopped.
+
+    That is one whose Stop left its mark (before the change, or while it ran), or with `stay` set by the caller's
+    shell. Sets `kept` then, and the watch is left out (_watch_sh).
+    """
+    return ("kept=; if [ -n \"${stay:-}\" ] || [ -e %s ]; then kept=1; systemctl --user stop %s.service 2>/dev/null; "
+            "echo ADDON_KEPT_STOPPED; else %s; fi"
+            % (_stop_mark(addon_id), unit_name(addon_id), _fresh_start_sh(addon_id, verb)))
+
+
+def _watch_sh(user, addon_id):
+    """_settle_sh, for an add-on _start_unless_stopped_sh did start."""
+    return "[ -n \"$kept\" ] || { %s}; " % _settle_sh(user, addon_id)
+
+
 def _fresh_start_sh(addon_id, verb):
     """Shell for a start or restart the operator asked for: the unit's start limit cleared first.
 
@@ -1211,7 +1257,7 @@ def _settle_sh(user, addon_id):
     """Shell that watches the started unit for SETTLE_SECONDS: active the whole time and never restarted.
 
     Otherwise it stops the unit (so it does not restart in a loop), prints ADDON_DIED and the last
-    TAIL_LINES of its log (base64), and exits 26.
+    TAIL_LINES of its log (base64), and exits 26. A Stop pressed meanwhile (its mark is there) ends the watch.
     """
     unit = unit_name(addon_id)
     # systemd counts NRestarts from the last start it was told to make (a start that is not an automatic
@@ -1219,9 +1265,9 @@ def _settle_sh(user, addon_id):
     return ("i=0; while [ $i -lt %d ]; do sleep 2; i=$((i + 2)); "
             "s=$(systemctl --user is-active %s.service 2>/dev/null); "
             "r=$(systemctl --user show -p NRestarts --value %s.service 2>/dev/null); "
-            "if [ \"$s\" != active ] || [ \"${r:-0}\" != 0 ]; then systemctl --user stop %s.service 2>/dev/null; "
+            "if [ \"$s\" != active ] || [ \"${r:-0}\" != 0 ]; then [ -e %s ] && break; systemctl --user stop %s.service 2>/dev/null; "
             "echo ADDON_DIED; %s | tail -c 4000 | base64 -w0 | sed 's/^/tail.b64=/'; echo; exit 26; fi; done; "
-            % (SETTLE_SECONDS, unit, unit, unit, _tail_sh(user, addon_id)))
+            % (SETTLE_SECONDS, unit, unit, _stop_mark(addon_id), unit, _tail_sh(user, addon_id)))
 
 
 def install_sh(user, addon_id, unit_text, meta_text, files=None, units=None, extra=""):
@@ -1232,6 +1278,8 @@ def install_sh(user, addon_id, unit_text, meta_text, files=None, units=None, ext
     and the panel's record are base64 here (they hold no secret). Every file is 0600 and every
     folder 0700. `extra` is shell run before the image is fetched (BlueMap's client file:
     addons_bluemap.client_sh). Ends with ADDON_INSTALLED, or one of _FAIL_MARKS.
+    The record (the card's "installed") is written last, once the image and the units are there: an install that
+    fails before it leaves no add-on and no folder with a password in it (_unmade_sh).
     """
     a = CATALOG[addon_id]
     d = addon_dir(user, addon_id)
@@ -1239,15 +1287,16 @@ def install_sh(user, addon_id, unit_text, meta_text, files=None, units=None, ext
     uu = "/home/%s/%s" % (user, USER_UNIT_DIR)
     unit = unit_name(addon_id)
     dirs = _dirs(d, a, files)
-    early = [_put_sh("%s/%s" % (d, META_FILE), meta_text)]
-    early += [_put_sh("%s/%s" % (d, rel), text) for rel, text in sorted((files or {}).items())]
+    early = [_put_sh("%s/%s" % (d, rel), text) for rel, text in sorted((files or {}).items())] or ["true"]
     # The units are written only once the image exists: a user manager that comes up meanwhile
     # (lingering was just turned on) would start the unit through default.target and fail on an
     # image it doesn't have yet.
     late = [_put_sh("%s/%s.container" % (q, unit), unit_text)]
     late += [_put_sh("%s/%s" % (uu, name), text) for name, text in sorted((units or {}).items())]
+    late += [_put_sh("%s/%s" % (d, META_FILE), meta_text)]
     secret = shlex.quote("%s/%s" % (d, a["settings"]))
-    return (_ENV + "umask 077; " + _made_sh(user) + "mkdir -p %s %s %s || { echo ADDON_WRITE_FAILED; exit 20; }; "
+    return (_ENV + "umask 077; " + _unmark_sh(addon_id) + _unmade_sh(user, addon_id) + _made_sh(user)
+            + "mkdir -p %s %s %s || { echo ADDON_WRITE_FAILED; exit 20; }; "
             "cat > %s.new && mv -f -T %s.new %s && %s || { echo ADDON_WRITE_FAILED; exit 21; }; "
             "i=0; while [ ! -S \"$XDG_RUNTIME_DIR/bus\" ] && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done; "
             "[ -S \"$XDG_RUNTIME_DIR/bus\" ] || { echo ADDON_NO_USER_MANAGER; exit 22; }; "
@@ -1258,9 +1307,21 @@ def install_sh(user, addon_id, unit_text, meta_text, files=None, units=None, ext
             "%s | tail -c 4000 | base64 -w0 | sed 's/^/tail.b64=/'; echo; exit 25; }; "
             "%secho %s"
             % (dirs, shlex.quote(q), shlex.quote(uu), secret, secret, secret, " && ".join(early), extra,
-               _image_sh(addon_id, shlex.quote(d)), " && ".join(late), _fresh_start_sh(addon_id, "start"), unit,
+               _image_sh(addon_id, shlex.quote(d)), " && ".join(late), _start_unless_stopped_sh(addon_id, "start"), unit,
                _tail_sh(user, addon_id),
-               _settle_sh(user, addon_id), _MARK_INSTALLED))
+               _watch_sh(user, addon_id), _MARK_INSTALLED))
+
+
+def _unmade_sh(user, addon_id):
+    """Shell that, when an install ends without its record written, removes what it had made of the add-on.
+
+    A folder that already held the add-on's settings before this install is left as it is.
+    """
+    d = addon_dir(user, addon_id)
+    return ("had=; [ -e %s ] && had=1; unmade() { [ $? -eq 0 ] || [ -n \"$had\" ] || [ -f %s ] "
+            "|| { %srm -f %s; rm -rf -- %s; }; }; trap unmade EXIT; "
+            % (shlex.quote("%s/%s" % (d, CATALOG[addon_id]["settings"])), shlex.quote("%s/%s" % (d, META_FILE)),
+               _relays_gone_sh(user, addon_id), _previous_paths(user, addon_id)[1], shlex.quote(d)))
 
 
 def _made_sh(user):
@@ -1311,8 +1372,12 @@ def reconfigure_sh(user, addon_id, unit_text, meta_text, files=None, units=None,
     replaced by `units` and the unit by `unit_text`, then the add-on restarts and is watched as an install is.
     how["dirs"] are more folders of the add-on to make (B3's own-plugins folder, when it is mounted).
     how["extra"] is shell run before the image (BlueMap's client file: addons_bluemap.client_sh), and
-    how["after"] shell run once the image and the record are in place (its tidy-up: client_tidy_sh).
-    Its data, settings and database stay. how["old_image"], when the update moved it, is removed afterwards.
+    how["after"] shell run once the image and the record are in place (its page: fresh_page_sh).
+    Its data, settings and database stay. how["old_image"], when the update moved it, is removed once the add-on
+    has passed the watch, and how["tidy"] (BlueMap's client_tidy_sh) runs then too: until then a rollback needs both.
+    An add-on stopped from its card is changed and left stopped; with how["unattended"] (nobody pressed Update on
+    it), so is one that was not running for any other reason. how["keep_prev"], the name of this run, keeps the
+    record and units it replaces for rollback_sh.
     how["check"] (B3's settings check, b3_control.check_sh) runs after the new settings file is written
     beside the old one and before anything is moved into place; it exits on a refusal. how["reload"]
     (b3_control.reload_sh) runs once the files are in place and, when B3 can take them without a restart,
@@ -1329,28 +1394,32 @@ def reconfigure_sh(user, addon_id, unit_text, meta_text, files=None, units=None,
     secret = shlex.quote("%s/%s" % (d, a["settings"]))
     early = [_put_sh("%s/%s" % (d, rel), text) for rel, text in sorted((files or {}).items())] or ["true"]
     record = "%s || { echo ADDON_WRITE_FAILED; exit 21; }; " % _put_sh("%s/%s" % (d, META_FILE), meta_text)
-    keep = _keep_previous_sh(user, addon_id, how.get("keep_prev"))
-    record = keep[0] + record
+    clear, keep = _previous_gone_sh(user, addon_id), _keep_previous_sh(user, addon_id, how.get("keep_prev"))
+    stay = _stay_sh(addon_id) if how.get("unattended") else ""
     late = [_put_sh("%s/%s.container" % (q, unit), unit_text)]
     late += [_put_sh("%s/%s" % (uu, name), text) for name, text in sorted((units or {}).items())]
     stdin, move = _settings_io(secret, settings)
-    drop = ("podman rmi %s >/dev/null 2>&1; " % shlex.quote(old_image)) if old_image and old_image != a["image"] else ""
-    drop += keep[1]
+    drop = _old_image_sh(old_image, a["image"]) + how.get("tidy", "") + clear
     # The user manager first: B3's check runs Podman, which needs it, before anything is written.
     return (_ENV + "umask 077; mkdir -p %s %s %s || { echo ADDON_WRITE_FAILED; exit 20; }; "
             "[ -S \"$XDG_RUNTIME_DIR/bus\" ] || { echo ADDON_NO_USER_MANAGER; exit 22; }; "
-            "%s%s%s%s || { echo ADDON_WRITE_FAILED; exit 21; }; %s%s%s%s"
+            "%s%s%s%s%s || { echo ADDON_WRITE_FAILED; exit 21; }; %s%s%s%s"
             "%s%s || { echo ADDON_WRITE_FAILED; exit 21; }; "
             "systemctl --user daemon-reload && { %s; } "
             "|| { systemctl --user stop %s.service 2>/dev/null; echo ADDON_START_FAILED; "
             "%s | tail -c 4000 | base64 -w0 | sed 's/^/tail.b64=/'; echo; exit 25; }; "
             "%s%secho %s"
-            % (folders, shlex.quote(q), shlex.quote(uu), stdin, how.get("check", ""), move, " && ".join(early),
-               how.get("extra", ""), _image_sh(addon_id, shlex.quote(d)) if rebuild else "", record + how.get("after", ""),
+            % (folders, shlex.quote(q), shlex.quote(uu), stay + clear, stdin, how.get("check", ""), move, " && ".join(early),
+               how.get("extra", ""), _image_sh(addon_id, shlex.quote(d)) if rebuild else "", keep + record + how.get("after", ""),
                how.get("reload", ""), _relays_gone_sh(user, addon_id),
-               " && ".join(late), _fresh_start_sh(addon_id, "restart"), unit, _tail_sh(user, addon_id),
-               _settle_sh(user, addon_id), drop,
+               " && ".join(late), _start_unless_stopped_sh(addon_id, "restart"), unit, _tail_sh(user, addon_id),
+               _watch_sh(user, addon_id), drop,
                _MARK_INSTALLED))
+
+
+def _old_image_sh(old, new):
+    """Shell removing the image an update replaced ("" when there was none, or it stayed the same)."""
+    return ("podman rmi %s >/dev/null 2>&1; " % shlex.quote(old)) if old and old != new else ""
 
 
 def _previous_paths(user, addon_id):
@@ -1360,35 +1429,81 @@ def _previous_paths(user, addon_id):
     return [shlex.quote(p) for p in (rec, unit, rec + ".prev", unit + ".prev")]
 
 
-def _keep_previous_sh(user, addon_id, keep):
-    """(shell keeping a copy of the record and the unit before an update writes its own, shell removing them).
+def _previous_dir(user, addon_id):
+    """The folder of an update's copies beside the .prev ones: the relay units, and the run's own marks (run, up)."""
+    return shlex.quote("%s/units.prev" % addon_dir(user, addon_id))
+
+
+def _previous_gone_sh(user, addon_id):
+    """Shell removing every copy an update kept: after one that ended well, and an earlier run's before a new change."""
+    _rec, _unit, rec_prev, unit_prev = _previous_paths(user, addon_id)
+    return "rm -f %s %s; rm -rf -- %s; " % (rec_prev, unit_prev, _previous_dir(user, addon_id))
+
+
+def _stay_sh(addon_id):
+    """Shell setting `stay` when the add-on is not running now (a unit waiting for its automatic restart is)."""
+    return ("stay=1; case \"$(systemctl --user is-active %s.service 2>/dev/null)\" in active|activating|reloading) stay= ;; "
+            "esac; " % unit_name(addon_id))
+
+
+def _copy_relays_sh(addon_id, src, dst):
+    """Shell copying the add-on's relay units from folder `src` to `dst` (shell words)."""
+    return ("for f in %s/%s%s-*; do [ -e \"$f\" ] || continue; cp -pf \"$f\" %s/ "
+            "|| { echo ADDON_WRITE_FAILED; exit 21; }; done; " % (src, UNIT_PREFIX, addon_id, dst))
+
+
+def _keep_previous_sh(user, addon_id, run):
+    """Shell keeping a copy of the record, the unit and the relay units before update `run` writes its own.
 
     The copies are what rollback_sh puts back when the updated add-on does not start (an automatic update:
-    services/updates_auto); a change that ended well removes them. ("", "") when `keep` is false.
+    services/updates_auto). The relay units belong with them: each update gives the relays new ports, which the
+    unit's Network= names. A copy that fails stops the change with nothing of the add-on touched; the run's name
+    goes in last, so with it there the copies are whole. An add-on without a unit has nothing to go back to: only
+    the run is noted. "" when `run` is empty.
     """
-    if not keep:
-        return "", ""
+    if not run:
+        return ""
     rec, unit, rec_prev, unit_prev = _previous_paths(user, addon_id)
-    return ("cp -pf %s %s 2>/dev/null; cp -pf %s %s 2>/dev/null; " % (rec, rec_prev, unit, unit_prev),
-            "rm -f %s %s; " % (rec_prev, unit_prev))
+    d = _previous_dir(user, addon_id)
+    failed = "|| { echo ADDON_WRITE_FAILED; exit 21; }; "
+    return ("mkdir -p %s %sif [ -f %s ] && [ -f %s ]; then %scp -pf %s %s && cp -pf %s %s %sfi; "
+            "if [ -z \"${stay:-}\" ]; then : > %s/up; fi; printf '%%s\\n' %s > %s/run %s"
+            % (d, failed, rec, unit, _copy_relays_sh(addon_id, "/home/%s/%s" % (user, USER_UNIT_DIR), d),
+               rec, rec_prev, unit, unit_prev, failed, d, shlex.quote(str(run)), d, failed))
 
 
-def rollback_sh(user, addon_id):
-    """Shell, as the account, putting an add-on back on the record and unit it had before an update, and starting it.
+def rollback_sh(user, addon_id, run):
+    """Shell, as the account, putting an add-on back on the record and units it had before update `run`, and starting it.
 
     The image those name is still on the host: an update removes the old image only once the new one has run for
-    SETTLE_SECONDS. Prints ADDON_ROLLED_BACK once it runs again and is watched as an install is; ADDON_NO_PREVIOUS
-    when no copy was kept; otherwise the install's marks (ADDON_START_FAILED, ADDON_DIED) and the log's tail.
+    SETTLE_SECONDS. Prints ADDON_ROLLED_BACK once it runs again and is watched as an install is, or once it is back
+    and left stopped, as it was. ADDON_NOT_CHANGED when that update never got to replacing anything (copies another
+    update left are never put back: they can be older than what runs now); ADDON_NO_PREVIOUS when there was no unit
+    to copy; otherwise the install's marks (ADDON_START_FAILED, ADDON_DIED) and the log's tail.
     """
     rec, unit, rec_prev, unit_prev = _previous_paths(user, addon_id)
-    name = unit_name(addon_id)
-    return (_ENV + "[ -f %s ] && [ -f %s ] || { echo ADDON_NO_PREVIOUS; exit 27; }; "
-            "mv -f %s %s && mv -f %s %s || { echo ADDON_WRITE_FAILED; exit 21; }; "
+    d, uu, name = _previous_dir(user, addon_id), "/home/%s/%s" % (user, USER_UNIT_DIR), unit_name(addon_id)
+    page = ""
+    if CATALOG[addon_id]["reads"] == "world":
+        from panel.services import addons_bluemap as _bm     # it imports world_reset, which needs ssh_manager
+        page = _bm.fresh_page_sh(addon_dir(user, addon_id))
+    return (_ENV + "[ \"$(head -c 100 %s/run 2>/dev/null)\" = %s ] || { echo ADDON_NOT_CHANGED; exit 28; }; "
+            "[ -f %s ] && [ -f %s ] || { echo ADDON_NO_PREVIOUS; exit 27; }; "
+            "stay=1; [ -e %s/up ] && stay=; %s%s"
+            "mv -f %s %s && mv -f %s %s || { echo ADDON_WRITE_FAILED; exit 21; }; rm -rf -- %s; %s"
             "systemctl --user daemon-reload && { %s; } "
             "|| { systemctl --user stop %s.service 2>/dev/null; echo ADDON_START_FAILED; "
             "%s | tail -c 4000 | base64 -w0 | sed 's/^/tail.b64=/'; echo; exit 25; }; %secho ADDON_ROLLED_BACK"
-            % (rec_prev, unit_prev, rec_prev, rec, unit_prev, unit, _fresh_start_sh(addon_id, "restart"), name,
-               _tail_sh(user, addon_id), _settle_sh(user, addon_id)))
+            % (d, shlex.quote(str(run)), rec_prev, unit_prev, d, _relays_gone_sh(user, addon_id),
+               _copy_relays_sh(addon_id, d, uu), rec_prev, rec, unit_prev, unit, d, page,
+               _start_unless_stopped_sh(addon_id, "restart"), name, _tail_sh(user, addon_id), _watch_sh(user, addon_id)))
+
+
+def rollback_outcome(out, rc):
+    """What rollback_sh did: "back", "same" (the update had changed nothing), or "" (not put back)."""
+    if rc == 0 and "ADDON_ROLLED_BACK" in (out or ""):
+        return "back"
+    return "same" if "ADDON_NOT_CHANGED" in (out or "") else ""
 
 
 def _settings_io(secret, settings):
@@ -1439,7 +1554,7 @@ def start_sh(user, addon_id, cfg=""):
     set off ended as a bare "failed": systemd's last result there is exit-code, not start-limit-hit.
     """
     return (_ENV + secrets_sh(user, addon_id, cfg)
-            + "{ %s; } || { echo ADDON_START_FAILED; %s | tail -c 4000 | base64 -w0 | sed 's/^/tail.b64=/'; "
+            + _unmark_sh(addon_id) + "{ %s; } || { echo ADDON_START_FAILED; %s | tail -c 4000 | base64 -w0 | sed 's/^/tail.b64=/'; "
             "echo; exit 25; }; %secho %s"
             % (_fresh_start_sh(addon_id, "start"), _tail_sh(user, addon_id), _settle_sh(user, addon_id), _MARK_STARTED))
 
@@ -1455,13 +1570,14 @@ def start_outcome(out, rc):
 def action_sh(addon_id, action):
     """Start or stop the add-on's unit, as the account (`action` is "start" or "stop").
 
-    A start is the operator's, so the unit's start limit is cleared first (_fresh_start_sh).
+    A start is the operator's, so the unit's start limit is cleared first (_fresh_start_sh). A stop holds until
+    a start is asked for: over a reboot of the host and through an update (_stop_mark).
     """
     if action not in ("start", "stop"):
         raise ValueError("unknown add-on action")
     if action == "start":
-        return _ENV + _fresh_start_sh(addon_id, "start")
-    return _ENV + "systemctl --user stop %s.service" % unit_name(addon_id)
+        return _ENV + _unmark_sh(addon_id) + _fresh_start_sh(addon_id, "start")
+    return _ENV + _stop_sh(addon_id)
 
 
 def logs_sh(user, addon_id, cfg=""):
@@ -1511,7 +1627,7 @@ def remove_sh(user, addon_id):
     quadlet = shlex.quote("/home/%s/%s/%s.container" % (user, QUADLET_DIR, unit))
     relay_glob = "/home/%s/%s/%s%s-*" % (user, USER_UNIT_DIR, UNIT_PREFIX, addon_id)
     return (_ENV + "img=$(sed -n 's/^Image=//p' %s 2>/dev/null | head -n 1); "
-            "systemctl --user stop %s.service 2>/dev/null; rm -f %s; "
+            "systemctl --user stop %s.service 2>/dev/null; rm -f %s %s.prev; rm -rf -- %s; "
             "for f in %s; do [ -e \"$f\" ] || continue; systemctl --user stop \"${f##*/}\" 2>/dev/null; rm -f \"$f\"; "
             "done; systemctl --user daemon-reload 2>/dev/null; podman rm -f --ignore %s >/dev/null 2>&1; "
             "podman rmi %s >/dev/null 2>&1; "
@@ -1522,7 +1638,7 @@ def remove_sh(user, addon_id):
             "if [ -z \"$(find %s -mindepth 1 -maxdepth 1 ! -name %s 2>/dev/null | head -n 1)\" ]; then "
             "made=$(head -c 256 %s 2>/dev/null); rm -f -- %s %s.new; fi; rmdir %s 2>/dev/null; "
             "if [ -d %s ]; then echo others=1; else %s%secho others=0; fi; echo %s"
-            % (quadlet, unit, quadlet, relay_glob, unit,
+            % (quadlet, unit, quadlet, quadlet, os.path.dirname(_stop_mark(addon_id)), relay_glob, unit,
                shlex.quote(CATALOG[addon_id]["image"]), d, d, d, home, shlex.quote(MADE_FILE + "*"), made, made, made, home,
                home,
                _podman_purge_sh(user), _made_cleanup_sh(user), _MARK_REMOVED))

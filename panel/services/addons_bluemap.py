@@ -281,8 +281,13 @@ def client_tidy_sh(addon_dir, version, fresh_webapp=False):
     """
     d = shlex.quote(addon_dir + "/data")
     f = shlex.quote("%s/data/%s" % (addon_dir, client_file(version)))
-    page = "rm -f %s; " % shlex.quote(addon_dir + "/web/index.html") if fresh_webapp else ""
+    page = fresh_page_sh(addon_dir) if fresh_webapp else ""
     return "for j in %s/minecraft-client-*.jar; do [ \"$j\" = %s ] || rm -f -- \"$j\"; done; %s" % (d, f, page)
+
+
+def fresh_page_sh(addon_dir):
+    """Shell, as the account: web/index.html removed, so the BlueMap that starts next writes the page of its own version."""
+    return "rm -f %s; " % shlex.quote(addon_dir + "/web/index.html")
 
 
 # ── Mojang's version list (read by the panel's host) ─────────────────────────────────────────────

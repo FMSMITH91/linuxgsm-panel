@@ -45,7 +45,10 @@ LE_STAGED = ("le-fullchain.pem", "le-privkey.pem")
 # How often the Let's Encrypt copy is refreshed: certbot renews 30 days before expiry, so once a day
 # picks a renewal up with weeks to spare.
 RENEW_EVERY = 86400
-_RENEW = {"at": 0.0}
+# at: when the last daily refresh ran. waiting: a renewed certificate was installed and this process still serves the
+# earlier one (the restart ends it, and the mark with it). alerted: when that was last said.
+_RENEW = {"at": 0.0, "waiting": False, "alerted": 0.0}
+RESTART_ALERT_EVERY = 7 * 86400
 # The days left below which a certificate is noted, as certs.py warns from for an operator's.
 SOON_DAYS = 30
 
@@ -455,21 +458,22 @@ def settings_view(cfg, boot):
 
 
 def _renew_due(cfg, boot, now):
-    """Whether the daily Let's Encrypt refresh should run now."""
+    """Whether the daily Let's Encrypt refresh should run now (each tick while a renewed one waits for a restart)."""
     if cfg.get("tls_cert_source") != "letsencrypt" or cfg.get("tls_le_autorenew", True) is False:
         return False
     if not LE_NAME_RE.fullmatch(cfg.get("tls_le_name") or ""):
         return False
     if boot is not None and boot.get("BOOT_TLS") is False and not boot.get("BOOT_TLS_ERROR"):
         return False    # Tailscale Serve or a proxy terminates TLS: the file is not what is served
-    return now - _RENEW["at"] >= RENEW_EVERY
+    return _RENEW["waiting"] or now - _RENEW["at"] >= RENEW_EVERY
 
 
 def maybe_renew(boot=None, now=None):
     """Once a day, load a Let's Encrypt certificate certbot has renewed. -> what happened, as a word.
 
     "renewed" (installed and a restart asked for), "same" (nothing newer), "refused" (the copy
-    failed its check), "failed" (it could not be copied), "busy" (the panel may not restart now:
+    failed its check), "failed" (it could not be copied), "restart" (one installed earlier still waits for the
+    restart, which was asked for again), "busy" (the panel may not restart now:
     host_reboot.panel_host_busy; the next tick tries again) or "" (not due). Never raises: it rides
     the update-check ticker beside the expiry alert.
     """
@@ -481,15 +485,35 @@ def maybe_renew(boot=None, now=None):
         from panel.services import host_reboot
         if host_reboot.panel_host_busy():
             return "busy"     # a restore or the host's reboot is running; not marked as done
+        if _RENEW["waiting"]:
+            _restart_to_load(now)
+            return "restart"
         _RENEW["at"] = now
-        return _renew(cfg)
+        return _renew(cfg, now)
     except Exception:  # noqa: BLE001 - a background tick; the expiry alert still warns
         _log.warning("Let's Encrypt refresh failed", exc_info=True)
         return "failed"
 
 
-def _renew(cfg):
+def _restart_to_load(now):
+    """Restart the panel so it serves the certificate just installed. -> whether the restart was started.
+
+    One that is not started is asked for again at each tick, and said: the expiry alert reads the file, which is
+    the new certificate, so it stays silent while the served one runs out.
+    """
     from panel.ops import system_ops as so
+    _RENEW["waiting"] = True
+    ok, _msg = so.restart_panel(delay_seconds=2)
+    if not ok and now - _RENEW["alerted"] >= RESTART_ALERT_EVERY:
+        from panel.services import notifications
+        _RENEW["alerted"] = now
+        notifications.notify("cert_expiring", "TLS certificate not loaded",
+                             "The panel copied the renewed Let's Encrypt certificate but could not restart to load it, so "
+                             "it still serves the earlier one. It tries again; restart the panel if this message comes back.")
+    return ok
+
+
+def _renew(cfg, now):
     chain_pem, key_pem, why = fetch_letsencrypt(cfg.get("tls_le_name") or "")
     if why:
         _log.warning("Let's Encrypt refresh: %s", why)
@@ -502,7 +526,7 @@ def _renew(cfg):
     if now_chain and checked.chain[0].not_valid_after_utc <= now_chain[0].not_valid_after_utc:
         return "same"
     install(checked, "letsencrypt", cfg.get("tls_le_name") or "")
-    ok, _msg = so.restart_panel(delay_seconds=2)
+    ok = _restart_to_load(now)
     _log.warning("Let's Encrypt certificate renewed (valid until %s); %s",
                  checked.chain[0].not_valid_after_utc.strftime("%Y-%m-%d"),
                  "the panel restarts to load it" if ok else "restart the panel to load it")

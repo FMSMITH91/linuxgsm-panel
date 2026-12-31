@@ -27,8 +27,12 @@ is not known. A skip is recorded in the history (update_skipped).
 
 FAILURE. The update's own code runs (the website's Update, the add-on's Update with the account's write
 refusal first). When it fails, the item is put back on what it ran before: the website installed again from
-its previous image (services/websites.pinned_image), the add-on's previous record and unit restored and
-started (services/addons.rollback_sh). The history says so, and the auto_update_failed alert is sent.
+its previous image (services/websites.pinned_image), the add-on's previous record and units restored and
+started (services/addons.rollback_sh), unless the update had not changed anything yet. The history says so, and
+the auto_update_failed alert is sent.
+
+STOPPED. A stopped website, or an add-on that is not running, is updated and left stopped. A server whose add-ons
+could not be read is read again at the next pass of the same window; the history says so once.
 """
 import logging
 import threading
@@ -43,6 +47,8 @@ TICK = 300
 FIRST_DELAY = 90          # the loop's first pass waits for the start to settle (the player poll's first counts)
 ACTOR = "automatic"
 _DONE = {}                 # item ref -> the window key it was tried in
+_UNREAD = {}               # server id -> the window key its add-ons could not be read in (said once a window)
+S_CLAIMED = "the panel is doing something else to it"
 RUN_LOCK = threading.Lock()
 SITE_STATES = ("running", "stopped", "failed")
 # A game update the window leaves alone: whether a scheduled task of its own updates it is not known.
@@ -72,19 +78,25 @@ def tick(app, now=None):
     try:
         with app.app_context():
             # Between two items too: a night of updates runs for longer than the disk check may wait.
-            for site_id in _site_ids():
-                _site_pass(app, site_id, now)
-                website_disk.tick(app)
-            for gs_id in _server_ids():
-                _server_pass(app, gs_id, now)
-                website_disk.tick(app)
-            for gs_id in _server_ids():
-                _game_pass(app, gs_id, now)
-                website_disk.tick(app)
+            for ids, one in ((_site_ids, _site_pass), (_server_ids, _server_pass), (_server_ids, _game_pass)):
+                for item_id in ids():
+                    _item(one, app, item_id, now)
+                    website_disk.tick(app)
             from panel.services import game_updates as _gu
             _gu.check_pass(now)
     finally:
         RUN_LOCK.release()
+
+
+def _item(one, app, item_id, now):
+    """Run one item's pass: one that raises is logged and counted, and the items after it still get theirs."""
+    from panel.db.models import db
+    try:
+        one(app, item_id, now)
+    except Exception:
+        db.session.rollback()          # a refused write must not refuse the next item's
+        runtime_stats.bump("loopfail", "auto-updates")
+        _log.warning("automatic update of one item failed (%s %s)", one.__name__, item_id, exc_info=True)
 
 
 def _site_ids():
@@ -211,13 +223,17 @@ def rollback_site(site, prev):
     return ok, said
 
 
+# How a failed update left the item, for the alert: put back (True, "back"), nothing changed ("same"), or neither.
+_LEFT = {"back": "It was put back on what it ran before.", "same": "Nothing of it was changed."}
+
+
 def _alert(name, back):
     from panel.services import notifications
+    left = _LEFT.get("back" if back is True else back, "It could not be put back: check it now.")
     try:
         notifications.notify(
             "auto_update_failed", "Automatic update failed: %s" % name,
-            "The automatic update of %s failed. %s See Updates in the panel." % (
-                name, "It was put back on what it ran before." if back else "It could not be put back: check it now."))
+            "The automatic update of %s failed. %s See Updates in the panel." % (name, left))
     except Exception:
         _log.debug("auto_update_failed alert not sent", exc_info=True)
 
@@ -234,8 +250,12 @@ def _server_pass(app, gs_id, now):
     key = _due("server:%d" % gs.id, gs.remote, cfg, now)
     if key is None or not _ad.offered(gs.game_type):
         return
+    pending = _pending_addons(gs, cfg)
+    if pending is None:                  # not read: the next pass of this window reads it again
+        _note_unread(gs, key)
+        return
     _DONE["server:%d" % gs.id] = key
-    for addon_id, security in _pending_addons(gs, cfg):
+    for addon_id, security in pending:
         ref = "addon:%d:%s" % (gs.id, addon_id)
         key = _due(ref, gs.remote, cfg, now)
         if key is None or not wanted(ref, security, cfg):
@@ -245,21 +265,35 @@ def _server_pass(app, gs_id, now):
 
 
 def _pending_addons(gs, cfg):
-    """[(add-on id, security)] of the server's installed add-ons with an image update, read from its host now."""
+    """[(add-on id, security)] of the server's installed add-ons with an image update, read from its host now.
+
+    None when they could not be read: that is not a server without updates.
+    """
     from panel.ops import ssh_manager as _sm
     from panel.routes._shared import game_account_write_refusal
     from panel.services import addons as _ad
     if game_account_write_refusal(gs.remote, gs.short_name, reading=True):
-        return []
+        return None
     try:
         out, _err, rc = _sm.shell_as_game_user(gs.remote, gs.short_name, _ad.status_sh(), timeout=30)
     except Exception:
-        return []
+        return None
     if rc != 0:
-        return []
+        return None
     U.note_addons(gs.id, _ad.parse_status(out)["addons"])
     sec = U.security()["addons"]
     return [(k, k in sec) for k, row in sorted(U.addons_seen(gs.id).items()) if row.get("reason") == "image"]
+
+
+def _note_unread(gs, key):
+    """Say once a window, for a server the panel knows add-ons of, that they could not be read."""
+    if _UNREAD.get(gs.id) == key or not U.addons_seen(gs.id):
+        return
+    _UNREAD[gs.id] = key
+    from panel.security.auth import log_action
+    log_action(None, "update_skipped", target=gs.name, actor=ACTOR, server=gs,
+               detail="%s: add-ons not updated, they could not be read on the host; tried again until the window ends"
+                      % ACTOR)
 
 
 def _addon_once(app, gs, addon_id):
@@ -291,8 +325,15 @@ def _addon_refusal(gs):
     return "its host is being rebooted" if _reboot_holds(gs) else ""
 
 
+_LEFT_AUDIT = {"back": "put back on its previous version", "same": "nothing was changed"}
+
+
 def update_addon(app, gs, addon_id, who):
-    """Update the add-on with its card's Update, in this thread; put it back when it fails. -> (ok, why)."""
+    """Update the add-on with its card's Update, in this thread; put it back when it fails. -> (ok, why).
+
+    One that is not running is updated and left stopped. The rollback runs inside the add-on's job
+    (addons_change.Undo), so nothing else starts or changes it before it is back.
+    """
     from panel.db.models import row_birth
     from panel.routes import addons as _ra, addons_change as _ch
     from panel.security.auth import log_action
@@ -304,34 +345,35 @@ def update_addon(app, gs, addon_id, who):
     with _ra._JOBS_LOCK:
         job = _ra.claim_job(gs.id, addon_id, "update")
     if job is not None:
+        _addon_skipped(gs, addon_id, S_CLAIMED, who)
         return False, _ra.busy_sentence(job)
+    undo = _ch.Undo(rollback_addon)
     _aw.revoke_server(gs.id, addon_id)
-    _ch._worker(app, gs.id, row_birth(gs), addon_id, who, "update", None)
+    _ch._worker(app, gs.id, row_birth(gs), addon_id, who, "update", None, undo)
     with _ra._JOBS_LOCK:
         why = (_ra._JOBS.get((gs.id, addon_id)) or {}).get("why") or ""
     U.forget_counts()
     if not why:
         return True, ""
-    back = rollback_addon(gs, addon_id)
     log_action(None, "addon_update", target=gs.name, actor=who, server=gs, success=False,
-               detail="%s: %s" % (addon_id, "put back on its previous version" if back else "could not be put back"))
-    _alert("%s (%s)" % (addon_id, gs.name), back)
+               detail="%s: %s" % (addon_id, _LEFT_AUDIT.get(undo.outcome, "could not be put back")))
+    _alert("%s (%s)" % (addon_id, gs.name), undo.outcome)
     return False, why
 
 
-def rollback_addon(gs, addon_id):
-    """Put the add-on back on the record and unit it had before the update (addons.rollback_sh): whether it runs."""
+def rollback_addon(gs, addon_id, run):
+    """Put the add-on back as it was before update `run` (addons.rollback_sh): "back", "same" or "" (rollback_outcome)."""
     from panel.ops import ssh_manager as _sm
     from panel.routes._shared import game_account_write_refusal
     from panel.services import addons as _ad
     if game_account_write_refusal(gs.remote, gs.short_name):
-        return False
+        return ""
     try:
-        out, _err, rc = _sm.shell_as_game_user(gs.remote, gs.short_name, _ad.rollback_sh(gs.short_name, addon_id),
+        out, _err, rc = _sm.shell_as_game_user(gs.remote, gs.short_name, _ad.rollback_sh(gs.short_name, addon_id, run),
                                                timeout=_ad.INSTALL_TIMEOUT, selfname=gs.lgsm_name)
     except Exception:
-        return False
-    return rc == 0 and "ADDON_ROLLED_BACK" in (out or "")
+        return ""
+    return _ad.rollback_outcome(out, rc)
 
 
 # ── game servers' games ────────────────────────────────────────────────────────────────────────

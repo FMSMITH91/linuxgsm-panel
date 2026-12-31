@@ -755,9 +755,14 @@ def _setup_answer(app, remote):
         if _SETUP.get(remote.id, {}).get("running"):
             return _say(409, "Databases are already being set up on this host.")
         _SETUP[remote.id] = {"running": True, "why": ""}
-    log_action(current_user, "db_setup", target=remote.name, detail="started", remote=remote)
-    threading.Thread(target=_setup_worker, args=(app, remote.id, row_birth(remote), current_user.username),
-                     daemon=True).start()
+    try:
+        log_action(current_user, "db_setup", target=remote.name, detail="started", remote=remote)
+        threading.Thread(target=_setup_worker, args=(app, remote.id, row_birth(remote), current_user.username),
+                         daemon=True).start()
+    except BaseException:       # no worker to end it: the host would read as being set up until a restart
+        with _SETUP_LOCK:
+            _SETUP.pop(remote.id, None)
+        raise
     return jsonify({"success": True, "started": True,
                     "message": i18n.tr("Setting up databases on this host. This takes a minute or two.")}), 202
 

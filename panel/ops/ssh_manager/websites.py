@@ -556,31 +556,51 @@ GUARD_LIST_FAILED = "The host's list of blocked visitors could not be read. Try 
 OK_RELEASED = "{ip} is no longer blocked."
 
 
+# The last second of the year 9999: datetime reads no later one, and no ban or certificate has one.
+LAST_EPOCH = 253402300799
+
+
+def _number(text, most):
+    """The whole number from 0 to `most` that `text` spells, or None (the length first: int() refuses a huge one)."""
+    return int(text) if text.isascii() and text.isdecimal() and len(text) <= len(str(most)) and int(text) <= most else None
+
+
 def _guard_ban(parts):
     """One ban= line: `jail` and `host` as printed (comma-joined when the ban names more than one), and as lists."""
     ok = len(parts) == 5 and parts[2].isdecimal() and parts[3].isdecimal()
-    return {"ip": parts[0], "jail": parts[1], "jails": parts[1].split(","), "at": int(parts[2]), "until": int(parts[3]),
-            "host": parts[4], "hosts": parts[4].split(",")} if ok else None
+    return {"ip": parts[0], "jail": parts[1], "jails": parts[1].split(","), "at": _number(parts[2], LAST_EPOCH),
+            "until": _number(parts[3], LAST_EPOCH), "host": parts[4], "hosts": parts[4].split(",")} if ok else None
+
+
+# The highest event number: the helper takes one of at most 12 digits (v_guard_seq).
+LAST_SEQ = 999999999999
 
 
 def _guard_event(parts):
-    ok = len(parts) == 6 and parts[0].isdecimal() and parts[1].isdecimal()
-    return (int(parts[0]), int(parts[1]), parts[2], parts[3], parts[4], parts[5]) if ok else None
+    seq = _number(parts[0], LAST_SEQ) if len(parts) == 6 and parts[1].isdecimal() else None
+    return (seq, _number(parts[1], LAST_EPOCH), parts[2], parts[3], parts[4], parts[5]) if seq is not None else None
 
 
 def parse_guard_list(out):
-    """website-guard-list's lines as (entries [{ip, jail, at, until, host}], events [(seq, at, kind, ip, jail, host)])."""
-    entries, events = [], []
+    """website-guard-list's lines: (entries [{ip, jail, at, until, host}], events [(seq, at, kind, ip, jail, host)], last).
+
+    `last` is the number of the newest event in the host's file, None from a helper that does not print it. A time out
+    of range is None and the ban is still listed and audited (OWASP Logging Cheat Sheet, "Event collection": a
+    malformed field does not discard the event); a malformed line is left out.
+    """
+    entries, events, last = [], [], None
     for line in (out or "").splitlines():
         key, _sep, rest = line.partition("=")
         got = _guard_ban(rest.split()) if key == "ban" else _guard_event(rest.split()) if key == "event" else None
         if got is not None:
             (entries if key == "ban" else events).append(got)
-    return entries, events
+        elif key == "last":
+            last = _number(rest, LAST_SEQ)
+    return entries, events, last
 
 
 def guard_list(remote, after=0):
-    """(ok, (entries, events) or a sentence): the host's blocked visitors and the ban events after number `after`."""
+    """(ok, parse_guard_list's answer or a sentence): the blocked visitors and the ban events after number `after`."""
     ok, out = _helper(remote, "website-guard-list", [str(int(after))], timeout=45)      # under the helper's read deadline
     if not ok:
         return False, out if _host_said(out) else GUARD_LIST_FAILED
@@ -670,11 +690,12 @@ def _tunnel_link_sh(unit):
 def _cert_line(certs, line):
     """Record one `cert=<domain> issuer= not_after=` line in `certs`, keeping the later date for a domain."""
     parts = dict(p.split("=", 1) for p in line.split() if "=" in p)
-    if not parts.get("not_after", "").isdecimal():
+    until = _number(parts.get("not_after", ""), LAST_EPOCH)
+    if until is None:
         return
     seen = certs.get(parts["cert"])
-    if seen is None or int(parts["not_after"]) > seen["not_after"]:
-        certs[parts["cert"]] = {"issuer": parts.get("issuer", ""), "not_after": int(parts["not_after"])}
+    if seen is None or until > seen["not_after"]:
+        certs[parts["cert"]] = {"issuer": parts.get("issuer", ""), "not_after": until}
 
 
 def parse_proxy_status(out):
