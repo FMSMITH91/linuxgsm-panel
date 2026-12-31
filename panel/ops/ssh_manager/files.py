@@ -483,7 +483,8 @@ def _write_one_shot(server, user, abspath, data_bytes, selfname=None, before="")
                               stdin_text=_b64_stdin(data_bytes))
     if _r12b_outside_home(out):
         return False, "Invalid path"
-    mark = _r31j_console_mark(out)
+    # A host that warns on every command (stderr) must not hide what the command itself answered.
+    mark = _r31j_console_mark(out) or (_CR_MARK if rc != 0 and _CR_MARK in (out or "") else "")
     if mark:
         return False, mark
     return (rc == 0), (e or out or "")
