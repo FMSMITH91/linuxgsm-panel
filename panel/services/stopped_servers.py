@@ -1,12 +1,14 @@
 """Game servers a job of the panel stopped, remembered in config.json until they run again.
 
-Two jobs stop a running server, work on it for minutes or hours, and start it again: a scheduled wipe or world reset
-(routes/wipe_schedule) and the nightly window's game update with "Back up first" (services/game_updates_run). Kept in
-the job's own memory, "I stopped it" was lost when the panel restarted or the host's connection dropped in between:
-the server stayed down (LinuxGSM's stop turns its monitor off too), and the next try read it as one that had been
-stopped all along. So both jobs hold to one rule:
+Three jobs stop a running server, work on it for minutes or hours, and start it again: a scheduled wipe or world reset
+(routes/wipe_schedule), the nightly window's game update with "Back up first" (services/game_updates_run), and a
+restore from a backup (routes/game_restore), which stores its mark once its files are settled and its start is due:
+until then the server must stay down, and its own record remembers whether it was up. Kept in the job's own memory,
+"I stopped it" was lost when the panel restarted or the host's connection dropped in between: the server stayed down
+(LinuxGSM's stop turns its monitor off too), and the next try read it as one that had been stopped all along. So the
+jobs hold to one rule:
 
-* mark(gs, job) BEFORE the stop is sent, and nothing is stopped when it cannot be stored;
+* mark(gs, job) BEFORE the stop is sent, and nothing is stopped when it cannot be stored (a restore: see above);
 * clear(gs.id) once the server runs again, or was not stopped after all;
 * a mark no job of this process holds is a job that was cut off, or one whose start did not get through:
   recover_pass (every minute) starts that server again (host_reboot.safe_start, which leaves a server alone while
@@ -31,18 +33,19 @@ import time
 
 from panel.core import i18n, runtime_stats
 from panel.core.config import config_value, update_config
-from panel.core.panel_state import r36j_route_jobs, register_server_state
+from panel.core.panel_state import r36j_route_job, r36j_route_jobs, register_server_state
 from panel.services import wipe_schedule as _wipe
 
 _log = logging.getLogger("panel.stopped_servers")
 
 _CFG_KEY = "stopped_by_job"
-WIPE, UPDATE = "wipe", "update"
+WIPE, UPDATE, RESTORE = "wipe", "update", "restore"
 MAX_HOLD = 12 * 3600        # longer than any job's own time limits add up to
 MAX_AGE = 7 * 86400         # an older mark (a host gone for days, a config.json put back) starts nothing
 START_TRIES = 3
 EVERY = 60
 _FIRST = 60
+PROBE_EVERY = 900           # a server given up on is asked this often whether someone started it since
 RETRY = 300                 # a server whose start failed, or whose host did not answer, is tried again this often
 # safe_start's "not now" answers. Asked again at the next pass: after RETRY, the period of LinuxGSM's own monitor in
 # cron, a first try that met the monitor would meet it every time and the server would never be started.
@@ -53,7 +56,8 @@ RESTART_REFUSED = i18n.Sentence("A scheduled wipe or a game update of a game ser
                                 "restart until it has finished; try again then.")
 
 _lock = threading.Lock()
-_held = {}                              # server id -> [monotonic time a job took it, ...]
+_held = {}                              # server id -> [(monotonic time a job took it, its thread), ...]
+_before_start = set()                   # server ids recover_pass holds and has not sent a start to yet
 _next = register_server_state({})       # server id -> monotonic time its next start may be tried
 
 
@@ -61,7 +65,7 @@ _next = register_server_state({})       # server id -> monotonic time its next s
 @contextlib.contextmanager
 def job(gs_id):
     """Hold server `gs_id` for a job that may stop it, for the whole block."""
-    at = time.monotonic()
+    at = time.monotonic(), threading.get_ident()
     with _lock:
         _held.setdefault(gs_id, []).append(at)
     try:
@@ -83,7 +87,7 @@ def running():
     """Whether any job began less than MAX_HOLD ago: the panel does not restart under it."""
     oldest = time.monotonic() - MAX_HOLD
     with _lock:
-        return any(at > oldest for times in _held.values() for at in times)
+        return any(at > oldest for holds in _held.values() for at, _who in holds)
 
 
 # ── the mark ───────────────────────────────────────────────────────────────────────────────────
@@ -144,9 +148,32 @@ def told(gs_id):
 
 
 def person_acts(gs):
-    """A person started, stopped or restarted `gs`: nothing starts it for a job any more (unless one runs now)."""
-    if not held(gs.id):
+    """A person started, stopped or restarted `gs`: nothing starts it for a job any more (unless one runs now).
+
+    A recovery that has not sent its start yet is no such job: it reads the mark again and leaves the server alone.
+    """
+    if not held(gs.id) or gs.id in _before_start:
         clear(gs.id)
+
+
+def stop_refusal(gs):
+    """Why a Stop of `gs` is not run now: a job has it down and starts it again by itself. None when it may run.
+
+    Not for the job's own stop, which comes from the thread that holds the server. Without this a Stop pressed
+    between two of the job's steps was answered "already stopped", and the server came up minutes later.
+    """
+    with _lock:
+        others = any(who != threading.get_ident() for _at, who in _held.get(gs.id, ()))
+    if not others or gs.id in _before_start or left(gs) is None:
+        return None
+    return i18n.Sentence("The panel has '{name}' stopped for its own work (a wipe, an update or a restore) and starts "
+                         "it again afterwards, so 'stop' was not run. Stop it once it is running again.", name=gs.name)
+
+
+def comes_back(gs):
+    """Whether `gs`, read as stopped, is one a job has down and that is started again (so a queued stop still counts)."""
+    mark = left(gs)
+    return held(gs.id) or (mark is not None and not mark.get("gave_up"))
 
 
 # ── starting a server a job left stopped ───────────────────────────────────────────────────────
@@ -174,19 +201,34 @@ def _recover_one(app, gs_id):
     if entry is None:
         clear(gs_id)            # its server is gone, or the id is another server's now
         return
-    if entry.get("gave_up") or time.monotonic() < _next.get(gs_id, 0) or _busy(gs):
-        return
-    if time.time() - float(entry.get("at") or 0) > MAX_AGE:
-        _give_up(app, gs, entry, "it could not be started within %d days" % (MAX_AGE // 86400))
+    if time.monotonic() < _next.get(gs_id, 0) or _busy(gs):
         return
     refused = _account_refused(gs)
+    if entry.get("gave_up") or time.time() - float(entry.get("at") or 0) > MAX_AGE:
+        _too_late(app, gs, entry, refused)
+        return
     if refused is not None:
         if refused:
             _give_up(app, gs, entry, refused)
         return
-    with job(gs_id):
+    if _busy(gs):
+        return                  # asked again: the account's check above went over SSH
+    # Registered as an action from here (nothing yields between the question and this), so an uninstall, a restore,
+    # a wipe, a backup and a reboot of the host all see the start and wait for it.
+    with job(gs_id), r36j_route_job(gs_id, "action"):
         outcome, detail = _start(gs)
-    _settle(app, gs, entry, outcome, detail)
+    if left(gs) is not None:
+        _settle(app, gs, entry, outcome, detail)
+
+
+def _too_late(app, gs, entry, refused):
+    """A mark nothing is started for any more: dropped when the server runs again (started outside the panel)."""
+    from panel.services import host_reboot as _hr
+    _next[gs.id] = time.monotonic() + PROBE_EVERY
+    if refused is None and _hr.probe_server(gs.remote, gs).get("session") == 1:
+        clear(gs.id)
+    elif not entry.get("gave_up"):
+        _give_up(app, gs, entry, "it could not be started within %d days" % (MAX_AGE // 86400))
 
 
 def _busy(gs):
@@ -206,14 +248,24 @@ def _account_refused(gs):
 
 
 def _start(gs):
-    """host_reboot.safe_start, asked again while its part of the minute is not reached: (outcome, detail)."""
+    """host_reboot.safe_start, asked again while its part of the minute is not reached: (outcome, detail).
+
+    Not sent once the mark is gone: a person's Stop, Start or Restart while this waited took it (person_acts).
+    """
     from panel.services import host_reboot as _hr
-    got = "wait", ""
+    got = "wait", "window"
     for _ in range(_WINDOW_TRIES):
+        _before_start.discard(gs.id)
+        if left(gs) is None:
+            break
         got = _hr.safe_start(gs.remote, gs)
         if got != ("wait", "window"):
             break
-        time.sleep(_WINDOW_WAIT)
+        _before_start.add(gs.id)
+        try:
+            time.sleep(_WINDOW_WAIT)
+        finally:
+            _before_start.discard(gs.id)
     return got
 
 
@@ -258,7 +310,8 @@ def _give_up(app, gs, entry, why):
     _change(gs.id, lambda old: dict(old, gave_up=True) if old else None)
     why = str(why).strip()[:250]
     update = entry.get("job") == UPDATE
-    log_action(None, "update_left_stopped" if update else "wipe_server", target=gs.name, server=gs, success=False,
+    action = {UPDATE: "update_left_stopped", RESTORE: "game_backup_restore"}.get(entry.get("job"), "wipe_server")
+    log_action(None, action, target=gs.name, server=gs, success=False,
                actor=entry.get("who") or "the panel", detail="%s had stopped it: left stopped: %s" % (_what(entry), why))
     text = "%s was stopped by %s and could not be started again: %s" % (gs.name, _what(entry), why)
     if update:
@@ -268,7 +321,8 @@ def _give_up(app, gs, entry, why):
 
 
 def _what(entry):
-    return "an automatic game update" if entry.get("job") == UPDATE else "a scheduled wipe"
+    return {UPDATE: "an automatic game update", RESTORE: "a restore from a backup"}.get(entry.get("job"),
+                                                                                       "a scheduled wipe")
 
 
 def _notify(kind, title, text):

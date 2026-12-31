@@ -479,14 +479,21 @@ def _edit_user_or_key_refusal(remote, new_user):
 
 
 def _r36c_delete_refused(remote):
-    """The answer refusing to delete `remote` while the panel is rebooting it cleanly, else None."""
+    """The answer refusing to delete `remote` while the panel reboots it cleanly or works on its servers, else None."""
     # As an uninstall is refused (manage_servers._r35b_reboot_refusal): the bulk delete took every
     # row the plan holds, the job went on and sent the reboot, and its restore found no rows, so
     # every server the panel was to bring back stayed stopped.
     from panel.services import host_reboot as _hr
-    if not _hr.reboot_busy(remote.id):
-        return None
-    name, _busy = remote.name, _hr.busy_message(remote.display_name)
+    if _hr.reboot_busy(remote.id):
+        _busy = _hr.busy_message(remote.display_name)
+    else:
+        # Nor while something works on one of its servers: a wipe, a restore or a nightly update starts the server
+        # again at its end by reading its row, so with the row gone it stayed stopped, on a host nobody watches.
+        work = _hr._row_blockers(GameServer.query.filter_by(remote_id=remote.id).all())
+        if not work:
+            return None
+        _busy = _hr._rw.delete_blocked_sentence(work)
+    name = remote.name
     # No remote=, as delete_remote's other rows: the action is not a host action (models.AUDIT_HOST_ACTIONS).
     log_action(current_user, "delete_remote", target=name, success=False, detail="refused: %s" % _busy)
     if _wants_json():

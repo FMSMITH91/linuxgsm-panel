@@ -1,0 +1,6 @@
+{
+  "Not deleted: {what} is running. Try again once it has finished.": "Pas supprimé : {what} est en cours. Réessayez une fois que c'est terminé.",
+  "The panel has '{name}' stopped for its own work (a wipe, an update or a restore) and starts it again afterwards, so 'stop' was not run. Stop it once it is running again.": "Le panneau a arrêté '{name}' pour une tâche à lui (une réinitialisation, une mise à jour ou une restauration) et le redémarre ensuite : 'stop' n'a donc pas été exécuté. Arrêtez-le une fois qu'il est de nouveau en marche.",
+  "a wipe, reset or update of a game server": "une réinitialisation ou une mise à jour d'un serveur de jeu",
+  "{host} has not said that the '{user}' account is removed: large game files take a while. '{name}' stays in the panel until then. Uninstall it again in a few minutes to finish.": "{host} n'a pas confirmé la suppression du compte '{user}' : les gros fichiers de jeu prennent du temps. '{name}' reste dans le panneau d'ici là. Désinstallez-le à nouveau dans quelques minutes pour terminer."
+}

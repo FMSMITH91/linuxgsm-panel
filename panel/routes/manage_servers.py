@@ -2764,6 +2764,10 @@ def _r25b_uninstall_claimed(app, gs, remote, server_id, name):
     return _uninstall_claimed(app, gs, remote, server_id, name)
 
 
+# `userdel -r` deletes the game's files and its backups with the account: many minutes on a slow disk.
+_USERDEL_TIMEOUT = 900
+
+
 def _uninstall_claimed(app, gs, remote, server_id, name):
     """The host side of an uninstall and the row delete, with the server held."""
     short_name = gs.short_name
@@ -2819,9 +2823,15 @@ def _uninstall_claimed(app, gs, remote, server_id, name):
         except Exception:
             _log.debug("uninstall: steam dumps sweep failed", exc_info=True)
         _remove_account_crontab(remote, short_name)
-        out, err, rc = _sm.run_privileged(remote, "user-delete-force", [short_name], timeout=30)
+        out, err, rc = _sm.run_privileged(remote, "user-delete-force", [short_name],
+                                          timeout=_USERDEL_TIMEOUT)
         _gone = rc in (0, 6, 12)
         log_action(current_user, "uninstall_server", target=gs.name, success=_gone, server=gs)
+        if rc == -1:        # no exit code: userdel runs as root and goes on by itself, so it did not fail
+            return _index_reply(i18n.tr(
+                "{host} has not said that the '{user}' account is removed: large game files take a while. '{name}' stays "
+                "in the panel until then. Uninstall it again in a few minutes to finish.",
+                host=remote.display_name, user=short_name, name=name), False, "warning", 409)
         if not _gone:
             _em = i18n.tr("Could not remove the '{user}' account on {host}, so '{name}' has been left in "
                           "place — nothing was deleted from the panel. {why}",
