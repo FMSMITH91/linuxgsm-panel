@@ -151,6 +151,7 @@ def _remote_listening_ports(remote):
     # a port that is already listening, when the unprivileged `ss` would have answered.
     # Same idiom as the two siblings running this kind of read: _core.py:1258, firewall.py:395.
     #
+    # The first uid: is the kernel's; `cgroup:<path>` comes after it, and an account names its own cgroups.
     # -e: each socket's owner (uid:<n>), named from /etc/passwd, so a game is read up only on a socket of its own
     # account (held_by). `ss -e` prints nothing for root's.
     out, _, _ = _core.run_command(remote, "ss -H -lntue 2>/dev/null | awk " + _SCAN_AWK, timeout=8, sudo=False)
@@ -165,7 +166,7 @@ def _remote_listening_ports(remote):
 # `<address> <protocol> <owner>` per listening socket (`ss`'s Netid column, tcp or udp; the owner left out for
 # root's): _remote_listening_ports' read.
 _SCAN_AWK = ("'BEGIN {while ((getline l < \"/etc/passwd\") > 0) {split(l, p, \":\"); u[p[3]] = p[1]}} "
-             "{o = \"\"; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) {o = substr($i, 5); if (o in u) o = u[o]} "
+             "{o = \"\"; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) {o = substr($i, 5); if (o in u) o = u[o]; break} "
              "print $5, $1, o}'")
 
 

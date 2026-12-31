@@ -146,29 +146,37 @@ def _cmpd_carry(entry, old, gs):
     if entry is None:
         return None
     entry = dict(entry)
-    if old is not None and wipe.same_server(old, gs) and isinstance(old.get("last"), dict):
+    if old is None or not wipe.same_server(old, gs):
+        return entry
+    if isinstance(old.get("last"), dict):
         entry["last"] = old["last"]
-    if old is not None and _r39a_same_pending(old, entry, gs):
+    if _r39a_same_pending(old, entry, gs):
         # The wipe due now is still this schedule's: it goes on under the new settings rather than
         # being dropped. The save an operator makes to untick "wait until empty" and force a wipe
         # that is waiting for players reset it (anchor now, nothing pending), so the next sweep
         # measured from the new anchor, the forced wipe never ran, and the card just showed next
         # month. Its backup is kept (same server, same kind); `tried` is not, so the next sweep
         # tries at once.
-        entry.update(anchor=old.get("anchor"), pending_since=old["pending_since"],
-                     backed_up=old.get("backed_up") or 0, sent=old.get("sent") or 0)
+        entry.update(pending_since=old["pending_since"], backed_up=old.get("backed_up") or 0,
+                     sent=old.get("sent") or 0)
+    if _same_schedule(old, entry, gs) and old.get("anchor"):
+        # Also of one due that the sweep has not reached yet: measured from now, it was next month's.
+        entry["anchor"] = old["anchor"]
     return entry
+
+
+def _same_schedule(old, entry, gs):
+    """Whether stored entry `old` and new `entry` are one schedule: only "wait until empty" may differ."""
+    return (old is not None and entry is not None and wipe.same_server(old, gs)
+            and all(old.get(k) == entry.get(k) for k in ("kind", "cron", "preset", "tz")))
 
 
 def _r39a_same_pending(old, entry, gs):
     """Whether stored entry `old` is a wipe pending now that new `entry` schedules in the same way.
 
-    The same server and the same kind, cron line, preset and zone; only "wait until empty" may
-    differ. A changed schedule is a new one: what was pending is dropped (_r39a_dropped_pending).
+    A changed schedule is a new one: what was pending is dropped (_r39a_dropped_pending).
     """
-    return (old is not None and entry is not None and wipe.same_server(old, gs)
-            and bool(old.get("pending_since"))
-            and all(old.get(k) == entry.get(k) for k in ("kind", "cron", "preset", "tz")))
+    return _same_schedule(old, entry, gs) and bool(old.get("pending_since"))
 
 
 def _r39a_dropped_pending(gs, old, entry):
@@ -270,7 +278,11 @@ def _cmpd_run_wipe(app, gs, entry):
     cmd = wipe.WIPE_COMMANDS.get(entry.get("kind"), "wipe")
     # Read before the try: a raise from its own config read is not the wipe's connection dropping.
     timeout = _lgp.timeout_for(gs.remote, gs.short_name, gs.lgsm_name, "stop", 900)
-    was_up = _hr.probe_server(gs.remote, gs).get("session") == 1
+    session = _hr.probe_server(gs.remote, gs).get("session")
+    if session is None:         # not read is not "stopped": taken for that, a wipe that left it down said nothing
+        _r37b_wait(gs.id, i18n.Sentence("whether the server is running could not be read"))
+        return
+    was_up = session == 1
     if was_up:
         _stopped.mark(gs, _stopped.WIPE)    # LinuxGSM's wipe stops it, and starts it again
     wipe.patch(gs.id, sent=int(time.time()))
@@ -354,14 +366,14 @@ def _cmpd_left_stopped(app, gs):
     if mark is None:
         return False
     if not mark.get("gave_up"):
-        _r37b_wait(gs.id, i18n.Sentence("the server is being started again after a wipe or an update that was cut off"))
+        _r37b_wait(gs.id, i18n.Sentence("the server is being started again after a wipe, an update or a restore that was cut off"))
         return True
     if _hr.probe_server(gs.remote, gs).get("session") == 1:
         _stopped.clear(gs.id)           # started outside the panel since
         return False
     _cmpd_finish(app, gs, False, i18n.Sentence(
-        "not wiped: a wipe or an update that was cut off had stopped the server, and it could not be started again. Start "
-        "it; its next scheduled wipe runs as usual"))
+        "not wiped: a wipe, an update or a restore that was cut off had stopped the server, and it could not be started "
+        "again. Start it; its next scheduled wipe runs as usual"))
     return True
 
 

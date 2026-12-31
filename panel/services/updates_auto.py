@@ -426,5 +426,7 @@ def game_busy(gs):
     if players is None and gs.status == "online":
         return "its player count is not known"
     if _stopped.left(gs) is not None:
-        return "an earlier update or wipe had stopped it and it is not running again yet"
+        return "an earlier update, wipe or restore had stopped it and it is not running again yet"
+    if gs.stop_pending or gs.restart_pending:
+        return "a stop or restart is queued for when its players leave"     # its own start would undo the stop
     return _gu.busy_reason(gs)

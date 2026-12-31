@@ -3062,7 +3062,7 @@ def host_live_metrics(server, force=False):
 # Accounts are named from /etc/passwd; one not there is printed as its uid.
 _HOST_SS = ("ss -H -ltnue 2>/dev/null | awk 'BEGIN {while ((getline l < \"/etc/passwd\") > 0) {split(l, p, \":\"); "
             "u[p[3]] = p[1]}} {n = split($5, a, \":\"); o = \"\"; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) "
-            "{o = substr($i, 5); if (o in u) o = u[o]} if (!s[a[n] \" \" $1 \" \" o]++) print \"PORT\", a[n], $1, o} "
+            "{o = substr($i, 5); if (o in u) o = u[o]; break} if (!s[a[n] \" \" $1 \" \" o]++) print \"PORT\", a[n], $1, o} "
             "END {if (NR) print \"PORTS\", NR}'")
 
 
@@ -3324,7 +3324,8 @@ def _game_sample_cmd(short_name, game_port, game_type=None):
 # server's query socket on UDP 25565 beside a Minecraft server's TCP 25565) is not this game running: it made a
 # stopped server read as running, and the panel refused to start it. When no socket on those ports names an owner
 # (root's only, or an `ss` without -e), every one counts, as before; so does every one when the account is unknown.
-_OWN_PORT_AWK = ('{ o = ""; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) o = substr($i, 5); t++; '
+# Only the first uid: word is the owner: a cgroup's path is printed after it, and its name is an account's own choice.
+_OWN_PORT_AWK = ('{ o = ""; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) { o = substr($i, 5); break } t++; '
                  'if (o != "") k = 1; if (o == u) m++ } END { print "PORT", (u == "" || !k) ? t + 0 : m + 0 }')
 
 

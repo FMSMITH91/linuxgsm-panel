@@ -53,8 +53,8 @@ from unit.reboot41_c import (
     _power_marks_checks41, _rollback_hold_checks41, _summary_clock_checks41, _unread_idle_checks41,
     _unread_plan_checks41)
 from unit.reboot41_d import (
-    _q_census_chain_checks41, _rbhold_bare_ok_checks41, _rbhold_slow_return_checks41,
-    _rbhold_unread_count_checks41, _rbhold_wait_over_rows_checks41)
+    _asker_checks41, _not_sent_checks41, _q_census_chain_checks41, _rbhold_bare_ok_checks41, _rbhold_slow_return_checks41,
+    _rbhold_unread_count_checks41, _rbhold_wait_over_rows_checks41, _refused_write_checks41, _stop_mid_restore_checks41)
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════
 # Run everything under one set of stubs, and put the world back afterwards.
@@ -116,6 +116,9 @@ _SECTIONS41 = [
     ("an unread count in the stop phase", _rbhold_unread_count_checks41),
     ("a wait over an earlier plan's rows", _rbhold_wait_over_rows_checks41),
     ("an action displaced under one that is ending", _q_census_chain_checks41),
+    ("a Stop while the servers come back", _stop_mid_restore_checks41),
+    ("a plan the database refused", _refused_write_checks41), ("a reboot not sent, no plan", _not_sent_checks41),
+    ("a wait whose asker may not reboot", _asker_checks41),
 ]
 
 

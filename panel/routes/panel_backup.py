@@ -548,8 +548,9 @@ def _register_game_backup(app):
         if _r39a_backup_held(server_id):
             # Its scheduled wipe (or a restore, a queued stop/restart or an uninstall) is running:
             # LinuxGSM's backup would
-            # archive files as the wipe deleted them, its stop and start racing the wipe's. The
-            # worker's own run asks again under its mark (_shared._marked_backup).
+            # archive files as the wipe deleted them, its stop and start racing the wipe's. Nothing
+            # yields between this and the RUNNING mark below, and what starts later sees that mark, so
+            # the worker (_back_up_one_now) does not ask again.
             _why = i18n.Sentence("A scheduled wipe, a restore from a backup, a queued stop or restart, or an "
                                  "uninstall of {name} is running. Try again once it has finished.", name=gs.name)
             log_action(current_user, "game_backup", target=gs.name, detail="refused: %s" % _why,

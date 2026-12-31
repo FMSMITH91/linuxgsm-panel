@@ -3263,9 +3263,10 @@ def _check_bulk_actions_per_id():
             rb = client_as(uidb).post("/api/servers/bulk-action",
                                       json={"action": "start", "server_ids": [other_id]})
             jb = rb.get_json() or {}
-            check("bulk-action: a server on a non-granted host is refused, not queued",
-                  not jb.get("queued")
-                  and any(sk.get("reason") == "no access" for sk in jb.get("skipped") or []),
+            check("bulk-action: a server on a non-granted host is refused, not queued, and answered as an id that is no "
+                  "server: neither its name nor that it exists is said",
+                  not jb.get("queued") and jb.get("skipped") == [
+                      {"server_id": other_id, "name": "#%d" % other_id, "reason": "not found"}],
                   "queued=%s skipped=%s" % (jb.get("queued"), jb.get("skipped")))
             import time as _t
             _t.sleep(0.3)   # the action runs in a background thread; give it time to have fired

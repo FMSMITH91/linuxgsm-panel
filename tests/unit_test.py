@@ -2153,6 +2153,7 @@ _r16d_wrap_ts_handles()
 # part353 (CI, signing, access-log days): 01, 12, 29, 293, 302. part357 (add-on updates): 01, 05, 12, 322.
 # part354 (website accounts and run state): 01, 12.
 # part358 (hosts, firewall, updates): 01, 04, 12, 337.
+# part356 (jobs that stop a server, queued work): 01, 12, 350.
 _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", "part08", "part09", "part10", "part11", "part12", "part13", "part14",
     "part16", "part17", "part18", "part19", "part20", "part21", "part22", "part23", "part24", "part25", "part26", "part27", "part28", "part29", "part30",
     "part31", "part32", "part33", "part34", "part35", "part36", "part37", "part38", "part39", "part40", "part41", "part42", "part43", "part44", "part47",
@@ -2177,7 +2178,7 @@ _PARTS = ("part01", "part02", "part03", "part04", "part05", "part06", "part07", 
     "part308", "part309", "part310", "part311", "part317", "part313", "part314", "part315", "part316", "part318", "part319", "part320", "part321", "part322",
     "part323", "part324", "part325", "part326", "part327", "part328", "part329", "part330", "part331", "part332", "part333", "part334", "part335", "part336",
     "part337", "part338", "part339", "part340", "part341", "part342", "part343", "part347", "part344", "part345", "part350", "part352", "part351", "part348",
-    "part346", "part349", "part353", "part357", "part354", "part358", "part15")
+    "part346", "part349", "part353", "part357", "part354", "part358", "part356", "part15")
 
 
 # ── what each part leaves in the eventlet hub ────────────────────────────────────────────────────
