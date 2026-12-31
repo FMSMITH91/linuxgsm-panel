@@ -53,6 +53,11 @@ REFUSED = "The panel refused the request."
 OK_STARTED = "The website was started."
 OK_STOPPED = "The website was stopped."
 OK_REMOVED = "The website and its account were removed."
+REMOVED_HOME_LEFT = ("The website and its account were removed, but its folder {folder} could not be deleted from the host. "
+                     "Its files are still there: delete that folder on the host yourself.")
+ACCOUNT_TAKEN = ("The host already has a website account of the name this website would get, with another website's files "
+                 "in it, so nothing was installed and nothing there was changed. Delete this website here, then add it again.")
+ACCOUNTS_UNREAD = "The host's website accounts could not be read, so nothing was made. Check the host, then try again."
 OK_PROXY = "The web proxy was installed."
 OK_CACHE_BUILD = "The web proxy with the page cache was built and installed."
 # The helper says which part failed (failed=build|check|install); each part has its own sentence, the reason and
@@ -63,7 +68,9 @@ CACHE_CHECK_FAILED = ("The web proxy with the page cache was built, but the new 
                       "one was kept. The panel's log has the reason.")
 CACHE_INSTALL_FAILED = ("The web proxy with the page cache could not be installed, so the plain one was kept. The "
                         "panel's log has the reason.")
-CACHE_FAILURES = {"build": CACHE_BUILD_FAILED, "check": CACHE_CHECK_FAILED, "install": CACHE_INSTALL_FAILED}
+CACHE_BUSY = "The web proxy with the page cache is already being built on this host. It is installed when that build is done."
+CACHE_FAILURES = {"build": CACHE_BUILD_FAILED, "check": CACHE_CHECK_FAILED, "install": CACHE_INSTALL_FAILED,
+                  "busy": CACHE_BUSY}
 OK_APPLIED = "The web proxy's configuration was checked and applied."
 BAD_CONFIG = "The web proxy refused the new configuration, so the running one was kept: {why}"
 NOT_STARTED = "The web proxy did not start with the new configuration, so the previous one was put back: {why}"
@@ -255,13 +262,93 @@ def _no_progress(_part):
     return None
 
 
+_WS_NAME = r"ws([1-9][0-9]{0,8})"
+
+
+def host_accounts(remote):
+    """The website accounts and home folders `remote` has: {"accounts": {n}, "homes": {n}, "ports": {port}}, or None unread.
+
+    `n` is the number in ws<n>. `ports` are the TCP ports something listens on there. Read as the panel's own login,
+    so it needs no helper (an older one on a managed host answers the same); a list that did not arrive whole (no
+    root in it, no last line) is None, never "no accounts".
+    """
+    out, _err, rc = _core.run_command(
+        remote, 'getent passwd | cut -d: -f1 | sed "s/^/account=/"; for d in /home/ws[1-9]*; do [ -e "$d" ] && '
+        'echo "home=${d##*/}"; done; LC_ALL=C ss -Htln 2>/dev/null | awk \'{print "port=" $4}\'; echo accounts=read',
+        timeout=30, sudo=False)
+    lines = (out or "").split()
+    if rc != 0 or "account=root" not in lines or not lines or lines[-1] != "accounts=read":
+        return None
+
+    def numbers(pattern):
+        return {int(m.group(1)) for m in (re.fullmatch(pattern, ln) for ln in lines) if m}
+    return {"accounts": numbers("account=" + _WS_NAME), "homes": numbers("home=" + _WS_NAME),
+            "ports": numbers(r"port=\S*:([0-9]{1,5})")}
+
+
+def _hold_account(site, held):
+    """Store on `site` whether its account is its own (committed): before the account is made, and once it is gone."""
+    from panel.db.models import db
+    site.account_held = held
+    if held is None:
+        site.account = None      # another site's: no action of this one may name it (files, logs, stop, remove)
+    db.session.commit()
+
+
+def _first_refusal(remote, site):
+    """Why a site that never had an account may not be given its own now (a sentence), or None.
+
+    An account or home folder of that name belongs to another website: one the panel's database lost (a restored
+    backup, a panel installed again). Its account is then taken off this site's row.
+    """
+    if not site.account:
+        return ACCOUNT_TAKEN
+    got = host_accounts(remote)
+    if got is None:
+        return ACCOUNTS_UNREAD
+    if int(site.account[2:]) in got["accounts"] | got["homes"]:
+        _hold_account(site, None)
+        return ACCOUNT_TAKEN
+    return None
+
+
+def _first_account(remote, site):
+    """Make the account of a site that never had one: (ok, the helper's lines or a sentence).
+
+    The host had none of that name (_first_refusal), so from here on one is this install's: that is stored before the
+    helper is asked, and a create that failed, or whose answer never came, is undone (OWASP Multi Tenant Security
+    Cheat Sheet, 7: onboarding is all or nothing). An account the helper calls `present` was made by something else
+    since: it is refused and never removed.
+    """
+    _hold_account(site, True)
+    try:
+        ok, out = _helper(remote, "website-account-create", [site.account])
+    except Exception:  # noqa: BLE001 - the answer was lost: the account may be there
+        _core._log.warning("website %s: making its account raised", site.id, exc_info=True)
+        ok, out = False, FAILED
+    if "account=present" in out.splitlines():
+        _hold_account(site, None)
+        return False, ACCOUNT_TAKEN
+    if not ok:
+        _undo_account(remote, site)
+    return ok, out if ok or _host_said(out) else FAILED
+
+
+def _undo_account(remote, site):
+    """Remove the account a failed first install made; the log says when it could not be."""
+    undone, _t = remove(remote, site)
+    _core._log.warning("website %s: the failed install was %s", site.id, "undone" if undone else "NOT undone")
+
+
 def install(remote, site, db=None, start_it=True, restart=True, progress=None):
     """Create the site's account and folders, pull its image, write its unit and start it.
 
     `db` is (host, port) of the site's database as the host sees it, or None. Podman is made ready
     first (runtime_ready); an install that fails after it made the account removes that account again
     (remove), so a failed first install leaves no account, folder or unit behind. An account that was
-    already there (an update, a settings change) is never removed by a failure. A runtime app with no
+    already there (an update, a settings change) is never removed by a failure. A site's FIRST install
+    (account_held False) refuses an account or home of that name on the host: it is another website's
+    (_first_refusal). A runtime app with no
     files yet is installed and not started (OK_WAITING): its first start could only fail. `start_it`
     False writes everything and starts nothing (an app's rebuild starts it after its build). `restart` False
     starts what is not running and leaves a running site alone (a unit only added beside it, the object cache).
@@ -270,17 +357,23 @@ def install(remote, site, db=None, start_it=True, restart=True, progress=None):
     """
     progress = progress or _no_progress
     progress("account")
-    why = runtime_ready(remote)
-    if why:
-        return False, why
-    ok, out = _helper(remote, "website-account-create", [site.account])
+    ok, out = _account_ready(remote, site)
     if not ok:
-        return False, out if _host_said(out) else FAILED
+        return False, out
     ok, said = _install_made(remote, site, db, start_it, restart, progress)
     if not ok and "account=created" in out.splitlines():
-        undone, _t = remove(remote, site)
-        _core._log.warning("website %s: the failed install was %s", site.id, "undone" if undone else "NOT undone")
+        _undo_account(remote, site)
     return ok, said
+
+
+def _account_ready(remote, site):
+    """The site's account on its host, made on its first install: (ok, the helper's lines or a sentence)."""
+    first = getattr(site, "account_held", None) is False or not site.account
+    why = runtime_ready(remote) or (_first_refusal(remote, site) if first else None)
+    if why:
+        return False, why
+    ok, out = _first_account(remote, site) if first else _helper(remote, "website-account-create", [site.account])
+    return ok, out if ok or out == ACCOUNT_TAKEN or _host_said(out) else FAILED
 
 
 INSTALL_PARTS = ("account", "image", "container")
@@ -315,7 +408,7 @@ def _install_made(remote, site, db, start_it=True, restart=True, progress=_no_pr
     if not start_it:
         return True, OK_INSTALLED
     progress("container")
-    return start(remote, site, restart=restart)
+    return start_unless_stopped(remote, site, restart=restart)
 
 
 def cpu_limit(remote, site, probe=None):
@@ -338,17 +431,61 @@ def start(remote, site, restart=False):
     return (True, OK_STARTED) if ok else (False, _mark(out))
 
 
+def stopped_meanwhile(site):
+    """Whether someone stopped `site` since its row was read: its state as the database has it now, or a Stop running.
+
+    A long step (an image build, a restore) keeps the row it began with, and Stop never waits for it.
+    """
+    from sqlalchemy.orm import object_session
+    from panel.db.models import Website
+    from panel.services import website_claims
+    session = object_session(site) if isinstance(site, Website) else None
+    if session is None:
+        return False
+    now = session.query(Website.state).filter(Website.id == site.id).scalar()
+    return now == "stopped" or website_claims.stop_pressed(site.id)
+
+
+def start_unless_stopped(remote, site, restart=False):
+    """Start `site` after a long step, unless it was stopped meanwhile: then it stays stopped (OK_KEPT_STOPPED).
+
+    Asked right before the start and once after it: a Stop that landed while the start ran is carried out again.
+    """
+    if stopped_meanwhile(site):
+        return True, OK_KEPT_STOPPED
+    ok, said = start(remote, site, restart=restart)
+    if ok and stopped_meanwhile(site):
+        stop(remote, site)
+        return True, OK_KEPT_STOPPED
+    return ok, said
+
+
 def stop(remote, site):
-    """Stop the site's container."""
+    """Stop the site's container, and keep it stopped when its host starts again (websites.stop_sh)."""
     ok, out = _as_site(remote, site.account, _ws().stop_sh(site.account, site), timeout=120)
     return (True, OK_STOPPED) if ok else (False, _mark(out))
 
 
 def remove(remote, site):
-    """Stop and remove the site's container, its unit and its account."""
+    """Stop and remove the site's container, its unit and its account.
+
+    A site that has no account of its own (its first install never got one: account_held False, or the account taken
+    off its row) has nothing on the host: one of that name there is another website's and is left alone.
+    """
+    held = getattr(site, "account_held", None)
+    if held is False or not site.account:
+        return True, OK_REMOVED
     _as_site(remote, site.account, _ws().remove_sh(site.account, site), timeout=180)
     ok, out = _helper(remote, "website-account-remove", [site.account], timeout=180)
-    return (True, OK_REMOVED) if ok else (False, out if _host_said(out) else FAILED)
+    if not ok:
+        return False, out if _host_said(out) else FAILED
+    folder = "/home/%s" % site.account
+    if held:
+        _hold_account(site, False)
+    if "home=left" in out.splitlines():
+        from panel.core import i18n
+        return True, i18n.Sentence(REMOVED_HOME_LEFT, folder=folder)
+    return True, OK_REMOVED
 
 
 def site_probe(remote, site):
@@ -1124,8 +1261,9 @@ def quota_set(remote, site):
 def _rewrite_and_restart(remote, site, files):
     """Write `files` and restart the site; one that is stopped only gets the files (try-restart starts nothing)."""
     verb = "try-restart" if site.state == "stopped" else "restart"
-    sh = (_ws()._ENV + _ws().write_files_sh() + "systemctl --user daemon-reload; systemctl --user %s %s"
-          % (verb, _ws().unit_service(_ws().UNIT)))
+    may = "" if site.state == "stopped" else _ws().may_start_sh()
+    sh = (_ws()._ENV + _ws().write_files_sh() + "%ssystemctl --user daemon-reload; systemctl --user %s %s"
+          % (may, verb, _ws().unit_service(_ws().UNIT)))
     return _as_site(remote, site.account, sh, timeout=180, stdin_text=_ws().bundle(files))
 
 

@@ -15,6 +15,9 @@ stop a site: the panel makes them, not the site's code, and stopping it frees no
 its end is "unread": said on the page and alerted after UNREAD_AFTER readings in a row, never taken for "ok" and never
 a reason to stop. A host that did not answer changes nothing.
 
+The same reading keeps a stopped site stopped: one its page calls stopped that runs, or that its host would start at its
+next boot (stopped by a panel from before websites.keep_stopped_sh), is stopped again (_keep_stopped).
+
 Website.disk_state holds the last word (so a restart of the panel neither forgets it nor alerts again): "" (not
 measured yet), ok, warn, full, unread, or stopped (the panel stopped it: it starts again once its own files are under
 the limit, start_refusal).
@@ -88,14 +91,15 @@ def measure_sh(account):
               "n=$(printf '%s\\n' \"$o\" | tail -n 1); n=${n%%[!0-9]*}; [ -n \"$n\" ] && echo \"$2=$n\"; }; "
               "m . total || echo unread=1; "
               "if [ -d backups ] && [ ! -L backups ]; then m backups backups || echo unread=1; else echo backups=0; fi; "
+            + "[ -e %s ] && echo kept=1; " % _ws._q("%s/%s" % (_ws._home(account), _ws._kept_files()[0]))
             + "echo \"active=$(systemctl --user is-active %s 2>/dev/null | head -n 1)\"" % _ws.unit_service(_ws.UNIT))
 
 
 def read(remote, site):
-    """One reading of `site`: None when its host did not answer, else {"used", "own", "active"}.
+    """One reading of `site`: None when its host did not answer, else {"used", "own", "active", "kept"}.
 
     `used` and `own` (the folder less its backups) are MB, None when du could not finish; `active` says whether the
-    site's container runs.
+    site's container runs, `kept` whether its host leaves it stopped at a boot.
     """
     from panel.ops.ssh_manager import websites as _sw
     try:
@@ -103,14 +107,14 @@ def read(remote, site):
     except Exception:  # noqa: BLE001 - a host that cannot be reached is no reading
         _log.debug("website %s: its disk use was not read", site.id, exc_info=True)
         return None
-    got = dict(re.findall(r"^(total|backups|active|unread)=(\S*)$", out or "", re.M))
+    got = dict(re.findall(r"^(total|backups|active|unread|kept)=(\S*)$", out or "", re.M))
     if not ok or "active" not in got:
         return None
     used = own = None
     if "unread" not in got and got.get("total", "").isdecimal() and got.get("backups", "").isdecimal():
         used = int(got["total"]) / _wf.MIB
         own = max(0.0, used - int(got["backups"]) / _wf.MIB)
-    return {"used": used, "own": own, "active": got["active"] in ("active", "activating", "reloading")}
+    return {"used": used, "own": own, "active": got["active"] in ("active", "activating", "reloading"), "kept": "kept" in got}
 
 
 # ── what the pages ask ──────────────────────────────────────────────────────────────────────────
@@ -200,11 +204,50 @@ def _one(site):
     if got is None:
         return False
     took = time.monotonic() - begun
+    if not _still_there(site):
+        return True
+    was_stopped = site.state == "stopped"     # before _act: what it stops now, it stopped after this reading
     state = _act(site, got)
+    if was_stopped:
+        _keep_stopped(site, got)
     # One near its limit is measured at every pass, whatever that costs.
     wait = EVERY if state in ("warn", "full") else min(SLOWEST, max(EVERY, took * COST))
     _NEXT[site.id] = begun + wait - 10
     return True
+
+
+def _keep_stopped(site, got):
+    """Stop again a site its page calls stopped that runs, or that its host would start at its next boot."""
+    from panel.db.models import db
+    from panel.ops.ssh_manager import websites as _sw
+    from panel.routes import websites as _w
+    from panel.security.auth import log_website_action
+    if got.get("kept", True) and not got["active"]:
+        return
+    with _claims.site_claim(site.id, "stop") as other:
+        if other is not None or _w.gone(site):
+            return                    # another action holds it: the next pass looks again
+        db.session.refresh(site)
+        if site.state != "stopped":
+            return
+        ok, said = _w.host_call(_sw.stop, site.remote, site)
+        _w.forget_status(site.id)
+        if got["active"]:
+            log_website_action(None, site, "website_stop", detail="it ran although it is stopped here: %s" % (
+                "stopped again" if ok else "not stopped: %s" % i18n.tr(said)), success=bool(ok), actor=ACTOR)
+
+
+def _still_there(site):
+    """Read `site`'s row again after a reading that took minutes: whether it still has a site to act on.
+
+    Its limit may have been raised meanwhile, and the reading is judged against the one in force now.
+    """
+    from panel.db.models import db
+    from panel.routes.websites import gone
+    if gone(site):
+        return False
+    db.session.refresh(site)
+    return site.state in STATES
 
 
 def _ask_quota(site):
@@ -246,6 +289,14 @@ def _after_stop(site, got):
     return _record(site, _ws.disk_state(got["used"], site.disk_mb, got["own"]), got)
 
 
+def _still_over(site, got):
+    """Whether the reading `got` is over `site`'s limit as it is now (a Save may have raised it since)."""
+    from panel.services import websites as _ws
+    if site.disk_state == "stopped":
+        return got["own"] >= site.disk_mb
+    return _ws.disk_state(got["used"], site.disk_mb, got["own"]) == "over"
+
+
 def _stop(site, got):
     """Stop `site`, held as its "disk" while that runs: its new state.
 
@@ -259,7 +310,7 @@ def _stop(site, got):
         if other is not None or _w.gone(site):
             return site.disk_state
         db.session.refresh(site)
-        if site.state not in STATES:
+        if site.state not in STATES or not _still_over(site, got):
             return site.disk_state
         ok, said = _w.host_call(_sw.stop, site.remote, site)
         _w.forget_status(site.id)

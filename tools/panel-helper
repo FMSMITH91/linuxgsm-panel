@@ -2921,6 +2921,7 @@ def do_website_account_remove(args, content):
     Refused for an account without the mark (one with neither the mark nor an entry is already gone:
     account=absent, rc 0). Its user journal and /tmp folders go too
     (_addon_forget_account, _forget_account_tmp), then the mark, then the egress guard is refreshed.
+    Prints home=left when the account is gone and its home folder could not be deleted.
     """
     user = args[0]
     if not _web_made(user):
@@ -2945,10 +2946,12 @@ def do_website_account_remove(args, content):
     _run_quiet([resolve("pkill"), "-9", "-u", user])
     forgotten = _addon_forget_account(uid, True) + _forget_account_tmp(user, uid)
     rc = _web_userdel(user)
-    if rc not in (0, 12):           # 12: the home was already gone
+    if rc not in (0, 12):           # 12: the account went, its home could not be removed (or was gone already)
         return rc
     os.unlink(_web_mark(user))
     sys.stdout.write("account=removed\nforgotten=%d\n" % forgotten)
+    if os.path.lexists(HOME_ROOT + "/" + user):
+        sys.stdout.write("home=left\n")
     return _web_guard_refresh()
 
 
@@ -3780,10 +3783,26 @@ def do_website_proxy_install_cache(args, content):
     The binary is checked as the proxy's own user (never root: OWASP Docker Security Cheat Sheet, rule #2,
     an unprivileged user), so it is checked where that user can reach it: written first beside the installed
     one with the installed one's owner and mode (the build's own folder is root's, 0700), then moved over it.
-    A failure prints failed=build, check or install (the page's sentence) and its reason on stderr.
+    A failure prints failed=build, check, install or busy (the page's sentence) and its reason on stderr.
+    One build at a time (an exclusive flock on the proxy's root-owned folder, never replaced): two would share the
+    staged file, and the first to end would remove the images the other is using.
     """
     if not os.path.isfile(WEB_PROXY_BIN):
         return _web_cache_failed("install", "install the web proxy first")
+    lock = os.open(os.path.dirname(WEB_PROXY_BIN), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(lock)
+        return _web_cache_failed("busy", "another build of it is running")
+    try:
+        return _web_cache_install(args)
+    finally:
+        os.close(lock)              # closing the descriptor releases the lock
+
+
+def _web_cache_install(args):
+    """do_website_proxy_install_cache's work, its lock held."""
     pw = pwd.getpwnam(WEB_PROXY_USER)
     staged = WEB_PROXY_BIN + ".lgsm-check"
     with tempfile.TemporaryDirectory(prefix="lgsm-web-cache-") as d:

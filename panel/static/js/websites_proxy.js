@@ -13,8 +13,7 @@
 // Cheat Sheet).
 (function () {
   'use strict';
-  var WS = window.WS, st = {proxies: [], host: null, presets: []};
-  var HSTS_OWASP = 2 * 365 * 24 * 60 * 60;   // OWASP's two years, in seconds
+  var WS = window.WS, st = {proxies: [], host: null, presets: []}, HSTS_OWASP = 2 * 365 * 24 * 60 * 60;   // OWASP's two years, in seconds
 
   function cur() {
     for (var i = 0; i < st.proxies.length; i++) if (String(st.proxies[i].host_id) === String(st.host)) return st.proxies[i];
@@ -163,7 +162,9 @@
   function renderTools(p) {
     var svc = WS.el('wp-tunnel-service');
     if (svc) svc.textContent = p.tunnel_service || '';
-    ['wp-check', 'wp-apply'].forEach(function (id) { var b = WS.el(id); if (b) b.disabled = !p.installed; });
+    // Check works before the proxy is installed too: it also names the website accounts no website here has.
+    ['wp-apply'].forEach(function (id) { var b = WS.el(id); if (b) b.disabled = !p.installed; });
+    drawLeft(null);
   }
   // The proxy's state as the host reports it (version, running, the tunnel connector's state in tunnel mode).
   window.wsProxyStatus = function () {
@@ -171,7 +172,18 @@
     WS.say('wp-status', WS.T('Checking…'));
     WS.get('/websites/proxy/status?host_id=' + encodeURIComponent(st.host)).then(function (d) { if (a.still()) drawStatus(d); });
   };
+  // Website accounts on the host that no website of this panel has (a restored backup, a panel installed again).
+  function drawLeft(d) {
+    var names = (d && d.left_accounts) || [];
+    WS.show('wp-left', names.length > 0);
+    var e = WS.el('wp-left');
+    if (e) {
+      e.textContent = names.length ? WS.TF('Website accounts on this host that no website here has: {names}. Each may hold ' +
+        'the files of a website this panel no longer knows. The panel never deletes them by itself.', {names: names.join(', ')}) : '';
+    }
+  }
   function drawStatus(d) {
+    drawLeft(d);
     if (!d || !d.status_ok) { WS.done(d, 'wp-status'); return; }
     var ACTIVE = {active: 'running', inactive: 'stopped', failed: 'failed', activating: 'starting'};
     var s = d.status || {}, parts = [WS.TF('Caddy {version}: {state}.', {version: s.version || '?', state: WS.T(WS.pick(ACTIVE, s.active, 'state unknown'))})];

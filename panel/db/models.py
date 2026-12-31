@@ -6,8 +6,7 @@ import time
 from markupsafe import Markup
 from panel.core import i18n
 from panel.core.clock import utcnow
-from panel.core.validation import (canonical_host, replace_text_ips, unzoned_ip_address_or_none,
-                                   unzoned_ip_or_network)
+from panel.core.validation import (canonical_host, replace_text_ips, unzoned_ip_address_or_none, unzoned_ip_or_network)
 from flask_login import UserMixin
 from sqlalchemy import text
 from sqlalchemy.orm import validates
@@ -2025,6 +2024,8 @@ _LIGHT_MIGRATIONS = {
     ("website", "domain_proof"): "ALTER TABLE website ADD COLUMN domain_proof VARCHAR(64) DEFAULT ''",
     # Empty on upgrade: no site's disk use was measured before (services/website_disk measures each within minutes).
     ("website", "disk_state"): "ALTER TABLE website ADD COLUMN disk_state VARCHAR(8) DEFAULT ''",
+    # NULL on upgrade: every site there has its account already (Website.account_held).
+    ("website", "account_held"): "ALTER TABLE website ADD COLUMN account_held BOOLEAN",
 }
 
 
