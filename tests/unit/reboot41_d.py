@@ -211,7 +211,7 @@ def _stop_mid_restore_checks41():
         _patch(HR, "safe_start", _start)
         _pass41()
         _patch(HR, "safe_start", real)
-        seen[pressed] = (len(order), len(_lines41(h, "start ")), 
+        seen[pressed] = (len(order), len(_lines41(h, "start ")),
                          [(_rr41(i) or {}).get("result") for i in order], [_rr41(i) for i in ids.values() if i not in order])
     check("restore: a server stopped by a person while the one before it was being started leaves the plan: it is "
           "not started and its row stays empty", seen[True] == (1, 1, ["panel"], [None]), repr(seen))
