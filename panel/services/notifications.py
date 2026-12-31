@@ -26,6 +26,7 @@ import urllib.request
 from panel.core import i18n
 from panel.core import runtime_stats
 from panel.core.config import load_config, update_config, encrypt_secret, decrypt_secret
+from panel.core.http_read import read_capped
 from panel.services import alert_retry, chat_privacy
 
 _log = logging.getLogger("notifications")
@@ -699,7 +700,8 @@ def _post(url, data, headers, allow_configured_host=False, provider="?", private
         # For the debug report (R63): the provider's int status, never anything read off the body.
         runtime_stats.put("notify", "%s|last_http" % _PROVIDER_LABELS.get(provider, "?"), _code)
         return False, alert_retry.refused("rejected", _code)
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        # HTTPException: an answer that is not HTTP, or one cut short, is neither of the others.
         return False, _not_sent_reason(e, provider)
 
 
@@ -794,7 +796,7 @@ def telegram_get_updates(token, offset=None, timeout=25):
         # asked — the one thing _post's comment above says no provider needs. A 3xx is now an
         # HTTPError, a URLError, so this answers None like any other failed poll.
         with _OPENER.open(req, timeout=timeout + 5) as resp:  # nosec B310 - https, host-literal, no redirects
-            data = json.loads(resp.read(_UPDATES_MAX).decode("utf-8", "replace"))
+            data = json.loads(read_capped(resp, _UPDATES_MAX, 30).decode("utf-8", "replace"))
         # A reply that is not an object (a list, a bare number) raised AttributeError here, out of
         # a function that promises never to raise; a `result` that is not a list is no updates.
         if not isinstance(data, dict):
@@ -802,7 +804,7 @@ def telegram_get_updates(token, offset=None, timeout=25):
         result = data.get("result")
         _poll_counted(bool(data.get("ok")), None)
         return (result if isinstance(result, list) else []) if data.get("ok") else None
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         # The class, not exc_info: a URLError renders the URL, and this one carries the bot token.
         _log.debug("telegram getUpdates failed (%s)", e.__class__.__name__)
         _poll_counted(False, getattr(e, "code", None))
@@ -837,10 +839,10 @@ def telegram_get_me(token):
         # _tg_api_url builds the URL on the fixed api.telegram.org host.
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with _OPENER.open(req, timeout=15) as resp:  # nosec B310 - https, host-literal, no redirects
-            data = json.loads(resp.read(200_000).decode("utf-8", "replace"))
+            data = json.loads(read_capped(resp, 200_000, 30).decode("utf-8", "replace"))
         name = (data.get("result") or {}).get("username") if data.get("ok") else None
         return str(name) if name else None
-    except (urllib.error.URLError, OSError, ValueError, AttributeError) as e:
+    except (urllib.error.URLError, OSError, ValueError, AttributeError, http.client.HTTPException) as e:
         # _OPENER and the class name for the reasons telegram_get_updates gives.
         _log.debug("telegram getMe failed (%s)", e.__class__.__name__)
         return None
@@ -975,6 +977,15 @@ _NTFY_NOT_SENT = {
 _NTFY_REJECTED = "ntfy rejected it — the topic may be reserved, or the access token is wrong or missing."
 
 
+# ntfy takes a message of 4,096 BYTES (its message-size-limit) and turns a longer one into an attachment.
+_NTFY_BYTES_MAX = 3800
+
+
+def _ntfy_body(text):
+    """`text` in UTF-8, cut to _NTFY_BYTES_MAX without splitting a character."""
+    return text.encode("utf-8")[:_NTFY_BYTES_MAX].decode("utf-8", "ignore").encode("utf-8")
+
+
 def send_ntfy(server, topic, token, text, private_network=None):
     """Publish a message to an ntfy topic. Returns (ok, detail).
 
@@ -1005,7 +1016,7 @@ def send_ntfy(server, topic, token, text, private_network=None):
         headers["Authorization"] = "Bearer %s" % token
     if private_network is None:
         private_network = ntfy_private_network(_cfg().get("ntfy"))
-    ok, reason = _post(url, text[:3800].encode("utf-8"), headers,
+    ok, reason = _post(url, _ntfy_body(text), headers,
                        allow_configured_host=True, provider="ntfy", private_ok=bool(private_network))
     if ok:
         return True, ""
@@ -1314,11 +1325,16 @@ def _alert_text(items):
     return "\n".join(lines)
 
 
+def _alert_fits(text):
+    """Whether every channel takes `text` whole: as Discord gets it (escaped), and in ntfy's bytes."""
+    return len(discord_plain(text)) <= _ALERT_TEXT_MAX and len(text.encode("utf-8")) <= _NTFY_BYTES_MAX
+
+
 def _alert_messages(items):
-    """Split `items` into messages that each fit _ALERT_TEXT_MAX: [(event keys, text)]."""
+    """Split `items` into messages every channel takes whole (_alert_fits): [(event keys, text)]."""
     out, chunk = [], []
     for item in items:
-        if chunk and len(_alert_text(chunk + [item])) > _ALERT_TEXT_MAX:
+        if chunk and not _alert_fits(_alert_text(chunk + [item])):
             out.append(chunk)
             chunk = []
         chunk.append(item)

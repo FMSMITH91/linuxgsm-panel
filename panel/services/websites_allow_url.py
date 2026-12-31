@@ -38,6 +38,7 @@ import urllib.parse
 import urllib.request
 
 from panel.core import outside_services as _outside
+from panel.core.http_read import read_capped
 from panel.core.validation import website_cidr
 from panel.services import public_https as _https
 
@@ -47,6 +48,7 @@ MAX_URL = 500
 MAX_BYTES = 256 * 1024
 MAX_NETS = 200
 TIMEOUT = 20
+DEADLINE = 30                  # one whole list, however slowly it is sent
 # The daily refresh: a list is read again once its last good read is this old; after a failure the
 # address is not asked again for RETRY_S, so a host that is down is not asked every half hour.
 EVERY_S = 23 * 3600
@@ -126,7 +128,7 @@ def _get(url):
         with opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310 - https only, public addresses only, checked above
             if getattr(resp, "status", 200) != 200:
                 return None, "HTTP %s" % resp.status
-            body = resp.read(MAX_BYTES + 1)
+            body = read_capped(resp, MAX_BYTES, DEADLINE)
     except Exception as e:  # noqa: BLE001 - every failure is "could not be read"
         return None, e.__class__.__name__
     if len(body) > MAX_BYTES:
