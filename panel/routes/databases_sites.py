@@ -181,7 +181,7 @@ def _reach(site):
     _w.forget_status(site.id)
     if not ok:
         return True, i18n.Sentence(S_ADDED_NOT_REACHED, why=i18n.tr(said))
-    return True, S_ADDED_RESTARTED if running else S_ADDED_NEXT_START
+    return True, S_ADDED_RESTARTED if running and said != _w._sw.OK_KEPT_STOPPED else S_ADDED_NEXT_START
 
 
 def _reveal(site, r):

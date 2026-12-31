@@ -832,8 +832,10 @@ def _run_routes(app):
         site = _wa.site_for(current_user, site_id, manage_perm(site_id))
         if site.state == "removing":
             return say(409, S_REMOVING)
-        ok, said = host_call(_sw.stop, site.remote, site)
-        return _ran(site, "website_stop", ok, said, "stopped")
+        # Said to the action that holds the site (website_claims.stopping): it must not start it again.
+        with _claims.stopping(site.id):
+            ok, said = host_call(_sw.stop, site.remote, site)
+            return _ran(site, "website_stop", ok, said, "stopped")
 
     @app.route("/websites/<int:site_id>/restart", methods=["POST"])
     @login_required

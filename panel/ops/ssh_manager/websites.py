@@ -53,6 +53,8 @@ REFUSED = "The panel refused the request."
 OK_STARTED = "The website was started."
 OK_STOPPED = "The website was stopped."
 OK_REMOVED = "The website and its account were removed."
+REMOVED_HOME_LEFT = ("The website and its account were removed, but its folder {folder} could not be deleted from the host. "
+                     "Its files are still there: delete that folder on the host yourself.")
 ACCOUNT_TAKEN = ("The host already has a website account of the name this website would get, with another website's files "
                  "in it, so nothing was installed and nothing there was changed. Delete this website here, then add it again.")
 ACCOUNTS_UNREAD = "The host's website accounts could not be read, so nothing was made. Check the host, then try again."
@@ -398,7 +400,7 @@ def _install_made(remote, site, db, start_it=True, restart=True, progress=_no_pr
     if not start_it:
         return True, OK_INSTALLED
     progress("container")
-    return start(remote, site, restart=restart)
+    return start_unless_stopped(remote, site, restart=restart)
 
 
 def cpu_limit(remote, site, probe=None):
@@ -421,8 +423,37 @@ def start(remote, site, restart=False):
     return (True, OK_STARTED) if ok else (False, _mark(out))
 
 
+def stopped_meanwhile(site):
+    """Whether someone stopped `site` since its row was read: its state as the database has it now, or a Stop running.
+
+    A long step (an image build, a restore) keeps the row it began with, and Stop never waits for it.
+    """
+    from sqlalchemy.orm import object_session
+    from panel.db.models import Website
+    from panel.services import website_claims
+    session = object_session(site) if isinstance(site, Website) else None
+    if session is None:
+        return False
+    now = session.query(Website.state).filter(Website.id == site.id).scalar()
+    return now == "stopped" or website_claims.stop_pressed(site.id)
+
+
+def start_unless_stopped(remote, site, restart=False):
+    """Start `site` after a long step, unless it was stopped meanwhile: then it stays stopped (OK_KEPT_STOPPED).
+
+    Asked right before the start and once after it: a Stop that landed while the start ran is carried out again.
+    """
+    if stopped_meanwhile(site):
+        return True, OK_KEPT_STOPPED
+    ok, said = start(remote, site, restart=restart)
+    if ok and stopped_meanwhile(site):
+        stop(remote, site)
+        return True, OK_KEPT_STOPPED
+    return ok, said
+
+
 def stop(remote, site):
-    """Stop the site's container."""
+    """Stop the site's container, and keep it stopped when its host starts again (websites.stop_sh)."""
     ok, out = _as_site(remote, site.account, _ws().stop_sh(site.account, site), timeout=120)
     return (True, OK_STOPPED) if ok else (False, _mark(out))
 
