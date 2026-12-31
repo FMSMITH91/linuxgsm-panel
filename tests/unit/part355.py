@@ -47,7 +47,14 @@ from panel.services import website_files as _wf355, websites_access as _wa355
 _TREE355 = _tmp355.mkdtemp(prefix="lgsm-unit-p355-")
 _ROWS355 = []                 # (model, id) this part made
 _SU355 = []                   # its superadmin's id
-_HOW355 = {"edit": None, "warn": ""}      # what the host stand-in does to an answer, and prints on stderr
+
+
+def _as_is355(_sh, answer):
+    """Hand on the host's answer unchanged."""
+    return answer
+
+
+_HOW355 = {"edit": _as_is355, "warn": ""}      # what the host stand-in does to an answer, and prints on stderr
 _CUT355 = 20000               # bytes of an answer the stand-in keeps (_core keeps 8 MiB)
 
 
@@ -74,8 +81,7 @@ def _bash355(server, user, sh, timeout=30, selfname=None, scope=False, stdin_tex
                    input=feed, capture_output=True, timeout=timeout, check=False, env=env)
     out = p.stdout[:_CUT355].decode("utf-8", "surrogateescape")
     answer = (out, _HOW355["warn"] + p.stderr.decode("utf-8", "replace"), p.returncode)
-    edit = _HOW355["edit"]
-    return edit(sh, answer) if callable(edit) else answer
+    return _HOW355["edit"](sh, answer)
 
 
 def _host355():
@@ -130,7 +136,7 @@ def _get355(path):
 def _seams355():
     _shutil355.rmtree(_TREE355 + "/bin", ignore_errors=True)
     _os355.makedirs(_TREE355 + "/bin")
-    _HOW355.update(edit=None, warn="")
+    _HOW355.update(edit=_as_is355, warn="")
     _p9_patch(_core355, "shell_as_game_user", _bash355)
     for mod in (_shared355, _wbk355, _wfr355, _df355):
         _p9_patch(mod, "game_account_write_refusal", lambda *a, **k: None)
@@ -238,7 +244,7 @@ def _s2_large(host):
        ((200, "Backup made."), [made[2]], (200, "Backup restored."), b"kept", None))
     _HOW355["edit"] = lambda sh, answer: (answer[0][:-30], "", 0) if "__SIZE__" in sh else answer
     refused = _restore355(site, made[2])
-    _HOW355["edit"] = None
+    _HOW355["edit"] = _as_is355
     eq("website backup: a list that arrived cut is never taken for the whole: the restore is refused",
        refused, (422, _wb355.S_UNCHECKED))
     eq("website backup: a name that is not there is said as that (control)",
@@ -310,7 +316,7 @@ def _s2_lost(host):
         said.append(_restore355(site, name)[1])
     _HOW355["edit"] = lambda sh, answer: ("", "", 4) if "s=site/restore-" in sh else answer
     known = _restore355(site, name)[1]
-    _HOW355["edit"] = None
+    _HOW355["edit"] = _as_is355
     safety = [n for n in _os355.listdir(_home355(site) + "/site/backups") if n != name]
     eq("website restore: an answer that never came is said as that, with the safety backup's name; never that the files "
        "were put back", [("doesn't know" in text, "put back as they were" in text, any(n in text for n in safety))
