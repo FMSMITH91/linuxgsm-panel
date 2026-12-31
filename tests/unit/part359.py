@@ -57,9 +57,10 @@ def _add359(row):
     return row.id
 
 
-def _user359(name, **kw):
+def _user359(name, groups=(), **kw):
     kw.setdefault("password_hash", "x")
     with _p9.app_context():
+        kw["groups"] = [_db359.session.get(_G359, g) for g in groups]
         return _add359(_U359(username=name, display_name=name, is_active=True, **kw))
 
 
@@ -620,9 +621,7 @@ def _tags359():
         _add359(_T359(name="p359-operators-own"))
     seen = {}
     for kind, gid in groups.items():
-        with _p9.app_context():
-            uid = _add359(_U359(username="p359-tags-" + kind, display_name=kind, password_hash="x", is_active=True,
-                                totp_enabled=True, groups=[_db359.session.get(_G359, gid)]))
+        uid = _user359("p359-tags-" + kind, groups=(gid,), totp_enabled=True)
         r = _p9_client(uid).get("/api/tags")
         seen[kind] = (r.status_code, "p359-operators-own" in [t["name"] for t in _p9_json(r).get("tags") or []])
     eq("tags: a website customer's list has no tag of a server they cannot open; a staff account's is unchanged",
