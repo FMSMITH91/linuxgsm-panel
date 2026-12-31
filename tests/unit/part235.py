@@ -210,7 +210,7 @@ def _overlay235():
     """The full-backup players dialog: classes for the overlay and its card, no cssText."""
     bk = _read235("panel", "static", "js", "remote_manage_backups.js")
     prog = (_DOM235 + _cut47(bk, "function _discT(") + "\n" + _cut47(bk, "function fbPlayersDialog(") + "\n"
-            "global.tfNodes = () => []; global.confirmDialog = () => {};\n"
+            "global.tfNodes = () => []; global.confirmDialog = () => {}; global.dialogShell = ov => () => ov.remove();\n"
             "fbPlayersDialog([{name: 'A', players: 2}]);\n"
             "var ov = document.body.children[0];\n"
             "console.log(JSON.stringify({ov: ov && ov.className, card: ov && ov.children[0] && ov.children[0].className,"

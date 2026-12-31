@@ -259,8 +259,9 @@ check("config groups: a closed group is hidden through the CSSOM after it is ins
 _AO_PROG234 = (
     "const made = [];\n"
     "function mk(tag){ const e = {tag, className: '', style: {}, innerHTML: '', attrs: {},\n"
-    "  setAttribute(n, v){ this.attrs[n] = v; }, addEventListener(){}, remove(){}};\n"
+    "  setAttribute(n, v){ this.attrs[n] = v; }, addEventListener(){}, remove(){}, querySelector(){ return null; }};\n"
     "  made.push(e); return e; }\n"
+    "global.window = global; global.dialogShell = () => () => {};\n"
     "global.document = {createElement: mk, addEventListener(){}, removeEventListener(){},\n"
     "  body: {appendChild(e){ this.last = e; }}};\n"
     "global.escapeHtml = s => String(s);\n"

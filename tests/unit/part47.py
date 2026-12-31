@@ -92,7 +92,7 @@ _SETTLE47 = "const settle = async () => { for (let i = 0; i < 6; i++) await new 
 def _files47():
     src = _read47(_JS47, "server_files.js")
     prog = (_SETTLE47 + "let curFile, curDir = '', closed = 0, answer;\n"
-            "function closeEditor(){ closed++; curFile = null; }\n"
+            "function _closeEditor(){ closed++; curFile = null; }\n"
             "function browse(){}\nfunction _pathBody(){ return null; }\n"
             "global.MOUNT = ''; global.serverId = 1; global.window = global;\n"
             "global.confirmDialog = o => o.onConfirm();\n"
