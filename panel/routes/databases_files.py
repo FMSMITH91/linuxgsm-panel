@@ -151,6 +151,8 @@ def _download_answer(gs, r):
     info = _sm.stat_path(gs.remote, gs.short_name, rel)
     if not info or info.get("type") != "f":
         return _say(404, "There is no dump of this database in the server's files yet. Make one first.")
+    log_action(current_user, "db_dump_download", target=gs.name, server=gs,
+               detail="downloaded the dump of database %s (%d bytes)" % (r.name, info["size"]))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     resp = Response(_sm.stream_path(gs.remote, gs.short_name, rel, limit=info["size"]), mimetype="application/gzip")
     resp.headers["Content-Length"] = str(info["size"])
