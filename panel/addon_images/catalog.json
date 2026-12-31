@@ -2,8 +2,8 @@
   "addons": {
     "b3": {
       "base": "docker.io/library/python@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
-      "commit": "7c3bbe8c2fc3e9e75673ceb58c98e54cfc48170f",
-      "tag": "v2.0.2"
+      "commit": "f15a15b525d58a5124a53810368779406dee2482",
+      "tag": "v2.0.3"
     },
     "bluemap": {
       "image": "ghcr.io/bluemap-minecraft/bluemap@sha256:5826e8e0239d65fc02d3bc1312598cbf329452152b4f334b1296cb4e1637fae3"
