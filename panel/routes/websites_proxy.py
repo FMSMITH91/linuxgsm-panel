@@ -476,6 +476,7 @@ def register(app):
             _note_tunnel(row, status)
         online = Website.query.filter_by(remote_id=remote.id, enabled=True).count()
         return jsonify(dict(proxy_json(row), online_sites=online, status_ok=bool(ok), status=status,
+                            left_accounts=_w.left_accounts(remote) or [],
                             message="" if ok else i18n.tr(said)))
 
     @app.route("/websites/proxy/install", methods=["POST"])

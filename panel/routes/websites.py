@@ -507,8 +507,8 @@ def forget_status(site_id):
 
 
 # ── adding a site ───────────────────────────────────────────────────────────────────────────────
-def _free_port(remote_id):
-    taken = {p for (p,) in db.session.query(Website.port).filter(Website.remote_id == remote_id)}
+def _free_port(remote_id, busy=()):
+    taken = {p for (p,) in db.session.query(Website.port).filter(Website.remote_id == remote_id)} | set(busy)
     return next((p for p in range(WEBSITE_PORT_MIN, WEBSITE_PORT_MAX + 1) if p not in taken), None)
 
 
@@ -613,19 +613,57 @@ def runtime_fields(data, kind):
     return _runtime_fields(data) if kind == "app" else ({}, None)
 
 
-def new_site(remote, name, kind, group=None, extra=None):
+def _next_id(there):
+    """The id of a new site when the host's website accounts reach past the database's own numbers, else None.
+
+    A site's account is ws<its id>. After a restored panel backup, or a panel installed again, the host can hold the
+    accounts of sites this database never heard of, so the next number is above every ws<n> there (`there`:
+    ssh_manager.websites.host_accounts). None leaves the database its own next number, as does a name on the host
+    so high that no account number would be left (the first install still refuses an account that is there).
+    """
+    highest = max(there["accounts"] | there["homes"], default=0)
+    handed_out = db.session.execute(db.text("SELECT seq FROM sqlite_sequence WHERE name = 'website'")).scalar() or 0
+    used = max(int(handed_out), db.session.query(db.func.max(Website.id)).scalar() or 0)
+    return highest + 1 if used <= highest < _TOP_ID else None
+
+
+_TOP_ID = 900000000               # ws<n> has at most nine digits (validation.WEBSITE_ACCOUNT_RE)
+
+
+def host_accounts(remote):
+    """ssh_manager.websites.host_accounts for a new site: the host's website accounts, or None when they were not read."""
+    got = host_call(_sw.host_accounts, remote)
+    return got if isinstance(got, dict) else None
+
+
+def left_accounts(remote):
+    """The website accounts (or home folders) on `remote` that no website of this panel has, or None when unread.
+
+    ["ws7", ...]: what a restored backup, or a panel installed again, left without a row. Only ever listed: the panel
+    deletes none of them by itself.
+    """
+    there = host_accounts(remote)
+    if there is None:
+        return None
+    mine = {account for (account,) in db.session.query(Website.account).filter(Website.remote_id == remote.id)}
+    return [ws for ws in ("ws%d" % n for n in sorted(there["accounts"] | there["homes"])) if ws not in mine]
+
+
+def new_site(remote, name, kind, group=None, extra=None, there=None):
     """The new site's row (state creating, account and port chosen, a fresh proxy token), committed.
 
     None, with nothing kept, when a customer's group is full by now: it was counted before the host was asked
     whether it is ready, and another of the group's requests may have added a site since. This row is written by
     then, so the database gives no other request its turn between this count and the commit (OWASP Multi Tenant
-    Security Cheat Sheet, "API Security & Rate Limiting").
+    Security Cheat Sheet, "API Security & Rate Limiting"). `there` is what the host has (host_accounts): the site's
+    number, so its account, is above every website account there, and its port is one nothing listens on.
     """
-    site = Website(remote_id=remote.id, name=name, kind=kind, state="creating",
+    there = there or {"accounts": set(), "homes": set(), "ports": set()}
+    site = Website(id=_next_id(there), remote_id=remote.id, name=name, kind=kind, state="creating", account_held=False,
                    created_by=(current_user.username or "")[:80], **dict(_defaults(), **(extra or {})))
     db.session.add(site)
     db.session.flush()
-    site.account, site.port = "ws%d" % site.id, _free_port(remote.id)
+    site.account, site.port = "ws%d" % site.id, _free_port(remote.id, there["ports"])
     site.proxy_secret = encrypt_secret(secrets.token_urlsafe(32))
     if group is not None:
         group.websites.append(site)
@@ -767,7 +805,10 @@ def _add(data):
     extra, bad = runtime_fields(data, kind) if not refusal else ({}, None)
     if refusal or bad:
         return say(*(refusal or bad))
-    site = new_site(remote, name, kind, group, extra)
+    there = host_accounts(remote)
+    if there is None:
+        return say(502, _sw.ACCOUNTS_UNREAD)
+    site = new_site(remote, name, kind, group, extra, there)
     if site is None:
         return say(403, S_QUOTA)
     dom_said = _first_domain(site, data)

@@ -51,6 +51,12 @@ stops while a site is still being set up (a restart in the first seconds of an a
 site cannot finish: the next time the Websites page is read it shows as failed, saying to delete it and add
 it again. The delete removes whatever part of it reached the host.
 
+Each site has an account of its own on the host, `ws` and a number. After a panel backup is restored, or the panel is
+installed again on a machine that kept its websites, the host can hold accounts of websites this panel no longer lists.
+A new site gets a number above all of them, is refused when an account of its name is there all the same, and never
+installs into, stops or removes one it did not make. On the Websites page, **Check the web proxy** names the accounts
+that belong to no website here; the panel never deletes them by itself.
+
 ## Installing an app
 
 Choose **Install an app**, pick the app, and enter its domain and the app's admin username and email.

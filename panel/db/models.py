@@ -2025,6 +2025,8 @@ _LIGHT_MIGRATIONS = {
     ("website", "domain_proof"): "ALTER TABLE website ADD COLUMN domain_proof VARCHAR(64) DEFAULT ''",
     # Empty on upgrade: no site's disk use was measured before (services/website_disk measures each within minutes).
     ("website", "disk_state"): "ALTER TABLE website ADD COLUMN disk_state VARCHAR(8) DEFAULT ''",
+    # NULL on upgrade: every site there has its account already (Website.account_held).
+    ("website", "account_held"): "ALTER TABLE website ADD COLUMN account_held BOOLEAN",
 }
 
 
