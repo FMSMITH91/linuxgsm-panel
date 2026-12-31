@@ -758,6 +758,10 @@ def _site_authz(user, folder, write, taken):
     site = site_folders(user, taken).get(folder)
     if site is None:
         return None
+    from panel.services import website_claims
+    busy = website_claims.write_refusal(site.id) if write else None
+    if busy:
+        return {"ok": False, "reason": str(busy)}
     if not _host_claim(site.remote_id):
         return {"ok": False, "busy": True, "reason": HOST_BUSY}
     try:
