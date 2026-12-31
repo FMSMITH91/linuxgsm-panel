@@ -4,5 +4,7 @@
   "Website accounts on this host that no website here has: {names}. Each may hold the files of a website this panel no longer knows. The panel never deletes them by itself.": "Comptes de sites web sur cet hôte qu'aucun site web d'ici ne possède : {names}. Chacun peut contenir les fichiers d'un site web que ce panneau ne connaît plus. Le panneau ne les supprime jamais de lui-même.",
   "This website is being stopped right now. Try again when that has finished.": "Ce site web est en cours d'arrêt. Réessayez lorsque ce sera terminé.",
   "The website is still online: the web proxy did not take the change.": "Le site web est toujours en ligne : le proxy web n'a pas pris la modification en compte.",
-  "The domain was not removed: the web proxy did not take the change.": "Le domaine n'a pas été supprimé : le proxy web n'a pas pris la modification en compte."
+  "The domain was not removed: the web proxy did not take the change.": "Le domaine n'a pas été supprimé : le proxy web n'a pas pris la modification en compte.",
+  "The website could not be stopped, so nothing was restored. {why}": "Le site web n'a pas pu être arrêté : rien n'a été restauré. {why}",
+  "The website did not start again: {why}": "Le site web n'a pas redémarré : {why}"
 }

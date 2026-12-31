@@ -27,6 +27,10 @@ from panel.services import website_files as _wf
 from panel.services import websites_access as _wa
 
 
+S_NOT_STOPPED = "The website could not be stopped, so nothing was restored. {why}"
+S_NOT_STARTED = "The website did not start again: {why}"
+
+
 def _refused(site, reading=False):
     why = game_account_write_refusal(site.remote, site.account, reading=reading)
     return _w.say(409, why) if why else None
@@ -58,7 +62,9 @@ def _back_up(site):
 def _restore(site, name):
     """Restore backup `name`: the site stopped, a safety backup, the files and databases put back.
 
-    The site is started again only when it was running: a stopped site stays stopped, as its page says.
+    The site is started again only when it was running, and nobody stopped it meanwhile: a stopped site stays
+    stopped, as its page says. One that could not be stopped is left as it is: its files and databases are never
+    replaced under a running site. One that does not come back is failed on its page, and the answer says why.
     """
     why = _wb.check_archive(site.remote, site.account, name)
     if why:
@@ -66,21 +72,32 @@ def _restore(site, name):
         _w.audit(site, "website_restore", "refused %s: %s" % (name, i18n.tr(sentence)), False)
         return _w.say(422, sentence)
     was_running = site.state == "running"
-    _w.host_call(_sw.stop, site.remote, site)
+    ok, said = _w.host_call(_sw.stop, site.remote, site)
+    if not ok:
+        return _w.acted(site, "website_restore", False, i18n.Sentence(S_NOT_STOPPED, why=i18n.tr(said)),
+                        "the website could not be stopped, nothing restored")
     # The backup asked for is the oldest one as often as not: the safety backup must never push it out.
     ok, said, safety = make_backup(site, spare=name)
     if not ok:
-        if was_running:
-            _w.host_call(_sw.start, site.remote, site)
+        said = i18n.Sentences(said, _start_again(site) if was_running else "")
         return _w.acted(site, "website_restore", False, said, "no safety backup, nothing restored")
     ok, said = _wb.restore(site.remote, site.account, name)
     if ok:
         from panel.routes import databases_sites
         ok, said = databases_sites.restore_after_backup(site)
-    if was_running:
-        _w.host_call(_sw.start, site.remote, site)
+    down = _start_again(site) if was_running else ""
     _w.forget_status(site.id)
-    return _w.acted(site, "website_restore", ok, said, "restored %s (safety backup %s)" % (name, safety))
+    detail = "restored %s (safety backup %s)%s" % (name, safety, "; the website did not start" if down else "") if ok else ""
+    return _w.acted(site, "website_restore", ok and not down, i18n.Sentences(said, down) if down else said, detail)
+
+
+def _start_again(site):
+    """Start `site` after a restore stopped it, unless someone stopped it meanwhile: "" or why it is down (stored)."""
+    ok, said = _w.host_call(_sw.start_unless_stopped, site.remote, site)
+    if ok:
+        return ""
+    _w.note_run_state(site, False, said)
+    return i18n.Sentence(S_NOT_STARTED, why=i18n.tr(said))
 
 
 def register(app):
