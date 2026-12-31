@@ -197,23 +197,33 @@ def _tick_rows():
     now, now_s = utcnow(), time.time()
     rows = [r for r in WebsiteProxy.query.filter(WebsiteProxy.allow_url != "").all() if _due(r, now, now_s)]
     for row in rows:
+        before = row.allow_url_at
         changed, why = refresh(row, utcnow())
+        # A list the host did not take the last time is applied again, though it reads the same now.
+        changed = changed or (not why and bool(row.last_error) and _in_use(row))
         db.session.commit()
-        if changed or why:
-            _after_refresh(row, changed, why)
+        if (changed or why) and not _after_refresh(row, changed, why):
+            row.allow_url_at = before       # not in force on the host: due again after RETRY_S, not in a day
+            db.session.commit()
+
+
+def _in_use(row):
+    """Whether the host's firewall and proxy use the row's allow list now: restricted, with a website online."""
+    from panel.db.models import Website
+    return row.exposure_mode == "restricted" and bool(Website.query.filter_by(remote_id=row.remote_id, enabled=True).count())
 
 
 def _after_refresh(row, changed, why):
-    """Apply a changed list to its host when it is in use, and write the audit row."""
+    """Apply a changed list to its host when it is in use, and write the audit row: whether the host took it."""
     from panel.core import i18n
-    from panel.db.models import RemoteServer, Website, db
+    from panel.db.models import RemoteServer, db
     from panel.routes import websites as _w
     from panel.security.auth import log_action
     remote = db.session.get(RemoteServer, row.remote_id)
     if remote is None:
-        return
+        return True
     ok, said = True, ""
-    if changed and row.exposure_mode == "restricted" and Website.query.filter_by(remote_id=remote.id, enabled=True).count():
+    if changed and _in_use(row):
         ok, said = _w.reconcile_proxy(remote)
         row.last_error = "" if ok else i18n.tr(said)[:200]
         db.session.commit()
@@ -225,3 +235,4 @@ def _after_refresh(row, changed, why):
             where(row.allow_url), len(row.url_nets()), "" if ok else "; not applied: %s" % i18n.tr(said))
     log_action(None, "remote_website_proxy_allow_url", target=remote.name, remote=remote,
                success=not why and bool(ok), detail=detail, actor="panel")
+    return bool(ok)
