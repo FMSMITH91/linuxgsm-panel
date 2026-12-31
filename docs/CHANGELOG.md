@@ -129,10 +129,6 @@ dated section below lists what that day's releases changed, newest first; the nu
 
 ### Security
 
-- **Check your B3 admin list and update B3 to 2.0.3.** Up to version 2.0.2, B3 let a player give themselves
-  admin rights, up to superadmin, on several games: most easily on Quake 3-type games and Urban Terror, in
-  rarer cases on Call of Duty. The update is offered on the add-on's card. It does not take back rights
-  somebody already gave themselves, so remove any name you do not know from B3's superadmin and admin groups.
 - **A new website always gets an account of its own.** After a restored backup or a reinstall, a new website
   no longer gets the number of one still on the host. The web proxy check lists accounts that belong to no
   website here.
