@@ -24,6 +24,7 @@ import tarfile as _tar359
 import tempfile as _tf359
 import time as _time359
 import urllib.error
+import urllib.parse
 import urllib.request as _ur359
 from types import SimpleNamespace as _NS359
 
@@ -477,18 +478,23 @@ _FETCHES359 = {
 }
 
 
+def _through359(opener):
+    """Each fetching module's own urllib, opening everything through `opener`."""
+    request = _NS359(Request=_ur359.Request, build_opener=lambda *a: opener, urlopen=opener.open)
+    for module in (_au359, _bm359, _gi359, _sw359, _ld359, _lr359, _bp359, _so359):
+        _p9_patch(module, "urllib", _NS359(request=request, parse=urllib.parse, error=urllib.error))
+    _p9_patch(_nt359, "_OPENER", opener)
+
+
 def _deadlines359():
     got = {}
     _p9_patch(_out359, "enabled", lambda *_a: True)
-    _p9_patch(_so359, "urllib", urllib)
     _p9_patch(_so359, "_ci_note_rate", lambda *_a: None)
     for name, fetch in _FETCHES359.items():
         slow = _Slow359()
         opener = _NS359(open=lambda req, timeout=None, r=slow: r)
         _p9_patch(_hr359, "time", slow)
-        _p9_patch(_ur359, "build_opener", lambda *a, o=opener: o)
-        _p9_patch(_ur359, "urlopen", lambda req, timeout=None, r=slow: r)
-        _p9_patch(_nt359, "_OPENER", opener)
+        _through359(opener)
         try:
             fetch()
         except (OSError, ValueError):
@@ -501,8 +507,7 @@ def _not_http359():
     def _open(req, timeout=None):
         raise _hc359.BadStatusLine("garbage")
     opener = _NS359(open=_open)
-    _p9_patch(_nt359, "_OPENER", opener)
-    _p9_patch(_ur359, "build_opener", lambda *a: opener)
+    _through359(opener)
     got = []
     for call in (lambda: _nt359.send_telegram(_BOT359, "7001", "x")[0], lambda: _nt359.telegram_get_updates(_BOT359, timeout=0),
                  lambda: _nt359.telegram_get_me(_BOT359), lambda: _RANGE359("ABCDE")):
