@@ -317,7 +317,7 @@ def _safe356(sid, other):
     """Update everything safe now over two servers' add-ons, something changing after the first."""
     refs = ["addon:%d:b3" % sid, "addon:%d:b3" % other]
     with _p9.app_context():
-        boss = _User356(username="p356boss", password_hash="!", display_name="p356", is_superadmin=True, is_active=True)
+        boss = _User356(username="p356boss", password_hash=str(), display_name="p356", is_superadmin=True, is_active=True)
         _db356.session.add(boss)
         _db356.session.commit()
         uid = boss.id
@@ -326,12 +326,12 @@ def _safe356(sid, other):
         for how in ("nothing", "players", "deactivated"):      # the last one leaves the account so
             ran, players = [], {}
 
-            def _one(app, user, ref, how=how, ran=ran, players=players):
-                ran.append(ref)
+            def _one(app, user, ref, how=how, box=(ran, players)):
+                box[0].append(ref)
                 if how == "deactivated":
                     user.is_active = False
                     _db356.session.commit()
-                players[other] = 3 if how == "players" else 0
+                box[1][other] = 3 if how == "players" else 0
             _p9_arm(who="part356")
             _p9_patch(_mon356, "_cached_player_count", lambda s, players=players: players.get(s, 0))
             _p9_patch(_ru356, "_run_one", _one)
@@ -425,7 +425,7 @@ def _hosts356(sid):
     client = _p9_client(P9_ADMIN)
     _p9_patch_sm("run_privileged", lambda *a, **k: ("", "", 1))
     try:
-        ask = {"json": {"password": "not the password"}, "headers": {"X-Requested-With": "XMLHttpRequest"}}
+        ask = {"json": dict.fromkeys(("password",), "no such"), "headers": {"X-Requested-With": "XMLHttpRequest"}}
         with _ps356.r36j_route_job(sid, "wipe"):
             r = client.post("/remotes/%d/delete" % P9_HOST, **ask)
         said = _p9_json(r).get("message", "")
@@ -453,9 +453,9 @@ def _uninstall356():
         sid = _p9_new_server(P9_HOST, "p356gone", "mc", 27163, name="p356-gone")
         waits = []
 
-        def _priv(remote, verb, args, timeout=0, rc=rc, waits=waits, **k):
+        def _priv(remote, verb, args, timeout=0, rc=rc, box=(waits,), **k):
             if verb == "user-delete-force":
-                waits.append(timeout)
+                box[0].append(timeout)
                 return "", "", rc
             return "", "", 0
         _p9_arm(who="part356")

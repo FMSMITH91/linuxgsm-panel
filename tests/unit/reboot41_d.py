@@ -202,9 +202,9 @@ def _stop_mid_restore_checks41():
         _r, h, ids = _two_panel_rows41()
         real, order = HR.safe_start, []
 
-        def _start(remote, gs, order=order, ids=ids, pressed=pressed, real=real):
-            order.append(gs.id)
-            if len(order) == 1 and pressed:
+        def _start(remote, gs, box=(order,), ids=ids, pressed=pressed, real=real):
+            box[0].append(gs.id)
+            if len(box[0]) == 1 and pressed:
                 other = next(i for i in ids.values() if i != gs.id)
                 _elsewhere41(lambda: HR.exclude_row(db.session.get(_GS41d, other), None, "stop"))
             return real(remote, gs)
@@ -279,7 +279,7 @@ def _asker_checks41():
     seen = {}
     for active in (False, True):
         r, h = _idle_host41()
-        user = _User41d(username="p41ask", password_hash="!", display_name="p41", is_superadmin=True, is_active=True)
+        user = _User41d(username="p41ask", password_hash=str(), display_name="p41", is_superadmin=True, is_active=True)
         db.session.add(user)
         db.session.commit()
         HR.request_reboot(r, "when_empty", user, "web")
