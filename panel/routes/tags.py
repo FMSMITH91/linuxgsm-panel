@@ -180,6 +180,15 @@ def _remember_this_device(u):
     return bool(_cur.remember) if _cur is not None else _has_remember_cookie()
 
 
+def _tags_shown(tags):
+    """`tags` (each with the server ids the caller can access) as someone who cannot edit them reads them.
+
+    A website customer gets the tags of what they can open: the others' names describe the operator's
+    own servers, and nothing a customer sees carries them.
+    """
+    return [t for t in tags if t["server_ids"]] if is_customer(current_user) else tags
+
+
 def _register_tag_catalog(app):
     """Tags: list them, and create one."""
     @app.route("/api/tags")
@@ -213,10 +222,8 @@ def _register_tag_catalog(app):
             if visible is not None:
                 t["server_ids"] = [i for i in t["server_ids"] if i in visible]
             t["server_count"] = total if may_delete else len(t["server_ids"])
-        # A website customer gets the tags of what they can open: the others' names describe the
-        # operator's own servers, and a customer neither edits tags nor sees anything they are on.
-        if is_customer(current_user) and not may_delete:
-            out = [t for t in out if t["server_ids"]]
+        if not may_delete:
+            out = _tags_shown(out)
         return jsonify({"success": True, "tags": out})
 
     @app.route("/api/tags", methods=["POST"])

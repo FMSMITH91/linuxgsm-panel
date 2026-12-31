@@ -1660,12 +1660,17 @@ undo() {
 }"""
 
 
+def _staged_pairs(stage):
+    """The members the backup had, as (staged file, live file) pairs."""
+    return [(os.path.join(stage, member), str(target))
+            for member, target in (("panel.db", DB_PATH), ("config.json", CONFIG_FILE),
+                                   ("secret_key", SECRET_FILE), ("cred_key", CRED_KEY_FILE))
+            if os.path.exists(os.path.join(stage, member))]
+
+
 def _swap_script_lines(stage):
     """The restore script's lines that put the staged members in place, all of them or none."""
-    pairs = [(os.path.join(stage, member), str(target))
-             for member, target in (("panel.db", DB_PATH), ("config.json", CONFIG_FILE),
-                                    ("secret_key", SECRET_FILE), ("cred_key", CRED_KEY_FILE))
-             if os.path.exists(os.path.join(stage, member))]
+    pairs = _staged_pairs(stage)
     if not pairs:
         return []
     args = ["%s %s" % (_sh(srcf), _sh(target)) for srcf, target in pairs]
@@ -1674,7 +1679,7 @@ def _swap_script_lines(stage):
     steps = [drop_kept, *("chmod 600 " + _sh(srcf) for srcf, _target in pairs),
              *("keep " + a for a in args), *("mv -f " + a for a in args)]
     lines = [_SWAP_FUNCTIONS, "if " + " && ".join(steps) + "; then", "  true"]
-    if str(DB_PATH) in [target for _srcf, target in pairs]:
+    if os.path.exists(os.path.join(stage, "panel.db")):
         # Only with the database replaced: until then they hold the live one's latest commits.
         lines.append("  rm -f %s %s" % (_sh(str(DB_PATH) + "-wal"), _sh(str(DB_PATH) + "-shm")))
     return [*lines, "else", *("  undo " + a for a in args), "fi", drop_kept]

@@ -44,7 +44,7 @@ from panel.services import reboot_words as _rw, stopped_servers as _stopped
 from panel.core.config import _r15a_cfg_int, load_config
 from panel.core.panel_state import (_expected_offline, _full_backup_lock,
                                     _host_reboots, _hr_lock, _install_jobs, _install_lock,
-                                    _monitor_state, _reboot_awaiting, _reboot_when_empty, _rwe_lock,
+                                    _answered_since, _monitor_state, _reboot_awaiting, _reboot_when_empty, _rwe_lock,
                                     live_actions as _q_live_actions, r36j_route_jobs,
                                     register_remote_state)
 from panel.db.models import AuditLog, GameServer, RemoteServer, db, row_label
@@ -1954,17 +1954,6 @@ def _same_boot(remote, recs, meta, ident, now):
     _reboot_awaiting.pop(remote.id, None)
     _act(remote, recs, now, rollback_=True)
     return True
-
-
-def _answered_since(remote_id, sent, now):
-    """Record that a host the panel rebooted answers again, for its alerts as well as its mute.
-
-    The monitor passes less often than this. Left recorded as down, a host that died again before the
-    monitor's next pass had no outage counted, and none was reported once the mute ended.
-    """
-    _reboot_awaiting[remote_id] = {"sent": sent, "back": now}
-    _monitor_state["remotes"][remote_id] = True
-    _monitor_state["remote_misses"].pop(remote_id, None)
 
 
 def _new_boot(remote, recs, meta, ident, now):

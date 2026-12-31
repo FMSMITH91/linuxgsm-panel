@@ -24,6 +24,7 @@ __all__ = [
     "_rwe_lock",
     "_host_reboots",
     "_hr_lock",
+    "_answered_since",
     "_reboot_awaiting",
     "_max_players_cache",
     "_os_update_seen",
@@ -373,3 +374,14 @@ def live_actions(gid):
             live.append(e)
         e = e.get("prev")
     return live
+
+
+def _answered_since(remote_id, sent, now):
+    """Record that a host the panel rebooted answers again, for its alerts as well as its mute.
+
+    The monitor passes less often than this. Left recorded as down, a host that died again before the
+    monitor's next pass had no outage counted, and none was reported once the mute ended.
+    """
+    _reboot_awaiting[remote_id] = {"sent": sent, "back": now}
+    _monitor_state["remotes"][remote_id] = True
+    _monitor_state["remote_misses"].pop(remote_id, None)

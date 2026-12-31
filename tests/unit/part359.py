@@ -587,7 +587,11 @@ def _folded359():
        ([_nt359.discord_content(t) == _nt359.discord_plain(t) for t in sent], posted == sent,
         [n for n in names if not any(n + " on" in t for t in sent)]), ([True] * len(sent), True, []))
     check("alerts: ...and they are still folded, not one message each (control)", 2 < len(sent) < 12, str(len(sent)))
-    del posted[:]
+
+
+def _ntfy_bytes359():
+    posted = []
+    _p9_patch(_nt359, "_post", lambda url, data, headers, **k: (posted.append(data.decode("utf-8")), (True, "sent"))[1])
     _nt359.send_ntfy("https://ntfy.example.org", "p359topic", "", "\u6e38" * 3000, private_network=False)
     eq("alerts: ntfy's own limit is 4,096 bytes, so a longer message is cut by bytes, between two characters",
        (len(posted[0].encode()) <= 4096, set(posted[0])), (True, {"\u6e38"}))
@@ -633,7 +637,7 @@ def _cleanup359():
 
 try:
     for _section359 in (_restore_signins359, _restore_whole359, _packing359, _upload359, _lost_config359, _transfer359,
-                        _telegram359, _drip359, _deadlines359, _not_http359, _empty359, _reboot359, _folded359,
+                        _telegram359, _drip359, _deadlines359, _not_http359, _empty359, _reboot359, _folded359, _ntfy_bytes359,
                         _privacy359, _tags359):
         _p9_arm(who="part359")
         try:
