@@ -22,7 +22,7 @@ from panel.core.config import decrypt_secret
 
 CODE_TTL = 600                 # seconds a link code stays good
 CODES_MAX = 5                  # codes one account may ask for per CODE_TTL
-_PENDING = {}                  # sha256(code) -> (user id, expiry)
+_PENDING = {}                  # sha256(code) -> (user id, auth_epoch, expiry)
 _ASKED = {}                    # user id -> [times codes were made]
 _LOCK = threading.Lock()
 
@@ -38,11 +38,15 @@ def bot_token():
     return decrypt_secret(tg.get("token") or "") if tg.get("enabled") else ""
 
 
-def new_code(user_id, now=None):
-    """A fresh one-time code for `user_id`, or None when it asked for CODES_MAX within CODE_TTL."""
+def new_code(user_id, epoch, now=None):
+    """A fresh one-time code for `user_id`, or None when it asked for CODES_MAX within CODE_TTL.
+
+    `epoch` is the account's auth_epoch: a password change, a reset or "sign out everywhere" moves it,
+    and the code is then refused (link), as the session that asked for it is.
+    """
     now = time.time() if now is None else now
     with _LOCK:
-        for d in [d for d, (_u, exp) in _PENDING.items() if exp <= now]:
+        for d in [d for d, (_u, _e, exp) in _PENDING.items() if exp <= now]:
             del _PENDING[d]
         asked = [t for t in _ASKED.get(user_id, []) if t > now - CODE_TTL]
         if len(asked) >= CODES_MAX:
@@ -50,12 +54,12 @@ def new_code(user_id, now=None):
             return None
         _ASKED[user_id] = asked + [now]
         code = secrets.token_urlsafe(16)          # 22 characters of [A-Za-z0-9_-]: a valid start payload
-        _PENDING[_digest(code)] = (user_id, now + CODE_TTL)
+        _PENDING[_digest(code)] = (user_id, epoch, now + CODE_TTL)
         return code
 
 
 def claim(code, chat_id, chat_type, now=None):
-    """The user id a valid, unexpired, unused `code` was made for, now spent; None otherwise.
+    """The (user id, auth_epoch) a valid, unexpired, unused `code` was made for, now spent; None otherwise.
 
     Only from a private chat with a numeric id: a group or channel claims nothing.
     """
@@ -65,9 +69,9 @@ def claim(code, chat_id, chat_type, now=None):
         return None
     with _LOCK:
         hit = _PENDING.pop(_digest(code), None)
-    if hit is None or hit[1] <= now:
+    if hit is None or hit[2] <= now:
         return None
-    return hit[0]
+    return hit[:2]
 
 
 def start_payload(text):
@@ -78,13 +82,16 @@ def start_payload(text):
     return parts[1]
 
 
-def link(app, user_id, chat_id):
-    """Store `chat_id` as `user_id`'s Telegram chat, audited and told to the account. True on success."""
+def link(app, user_id, epoch, chat_id):
+    """Store `chat_id` as `user_id`'s Telegram chat, audited and told to the account. True on success.
+
+    Refused when the account's auth_epoch is no longer `epoch`: its sessions were ended since the code was made.
+    """
     from panel.db.models import User, db
     from panel.security.auth import log_action
     with app.app_context():
         user = db.session.get(User, user_id)
-        if user is None or not user.is_active:
+        if user is None or not user.is_active or (user.auth_epoch or 0) != epoch:
             return False
         user.telegram_chat = str(chat_id)
         db.session.commit()
@@ -99,8 +106,8 @@ def handle_update(app, token, msg):
     if not code:
         return False
     chat = msg.get("chat") or {}
-    uid = claim(code, chat.get("id"), chat.get("type"))
-    if uid is None or not link(app, uid, chat.get("id")):
+    made_for = claim(code, chat.get("id"), chat.get("type"))
+    if made_for is None or not link(app, *made_for, chat.get("id")):
         return False
     notifications.send_telegram(token, str(chat.get("id")),
                                 "Linked. This chat now gets your panel alerts. Unlink it from your Account page.")
