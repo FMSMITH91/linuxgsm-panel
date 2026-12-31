@@ -75,6 +75,7 @@ _TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:11
 LOCAL_FRESH = 60                  # seconds the panel host's interface addresses are reused
 _LOCAL = {"at": None, "addrs": set()}
 _REMOTE = {}                      # (id, host, port) of a managed host -> (monotonic time read, its addresses)
+_SILENT = set()                   # the ones whose last read did not answer (_host_unread)
 
 
 def _iface_addresses(text):
@@ -146,16 +147,15 @@ def remote_addresses(remote, now=None):
     addrs = _iface_addresses(text)
     if text:
         _REMOTE[key] = (now, addrs)
+        _SILENT.discard(key)
     else:
-        _REMOTE.pop(key, None)
+        _SILENT.add(key)
     return set(addrs)
 
 
 def _host_unread(remote):
     """Whether a managed host's addresses are unknown: its last read (remote_addresses, just now) did not answer."""
-    if remote is None or getattr(remote, "is_local", False) or getattr(remote, "auth_method", "") == "local":
-        return False
-    return (getattr(remote, "id", None), getattr(remote, "host", None), getattr(remote, "port", None)) not in _REMOTE
+    return (getattr(remote, "id", None), getattr(remote, "host", None), getattr(remote, "port", None)) in _SILENT
 
 
 # A host's public address (RemoteServer.public_ip) was found once by the Servers page and kept for good. A DNS check

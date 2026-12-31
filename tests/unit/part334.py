@@ -1447,7 +1447,7 @@ def _backup_stubs334(calls, room_why="", listing=True, stat=None):
     _p9_patch(_wb334, "restore", lambda remote, account, name: (calls.setdefault("log", []).append("restore"), (True, ""))[1])
     _p9_patch(_wb334, "delete", lambda remote, account, name: (calls.setdefault("log", []).append("delete " + name), (True, ""))[1])
     _p9_patch(_sw334, "stop", lambda remote, site: (calls.setdefault("log", []).append("stop"), (True, ""))[1])
-    _p9_patch(_sw334, "start", lambda remote, site: (calls.setdefault("log", []).append("start"), (True, ""))[1])
+    _p9_patch(_sw334, "start", lambda remote, site, restart=False: (calls.setdefault("log", []).append("start"), (True, ""))[1])
     _p9_patch(_wbk334._files, "stat_path", lambda remote, account, rel: stat)
     _p9_patch(_wbk334._files, "stream_path", lambda remote, account, rel, limit=None: iter([b"gz"]))
 

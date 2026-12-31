@@ -577,7 +577,7 @@ def _s3_boot(host, su):
     _running354(after, True)
     del _SHELLS354[:]
     _pass354()
-    rows = [a.detail for a in _Audit354.query.filter_by(action="website_stop").all()
+    rows = [a.detail for a in _Audit354.query.filter_by(action="website_stop", website_id=after.id).all()
             if "although it is stopped" in (a.detail or "")]
     got = (len(_kept354(before)), _boot354(before), len(_kept354(after)), _running354(after), len(rows))
     stops = [a for a, k in _SHELLS354 if k == "stop"]

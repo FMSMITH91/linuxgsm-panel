@@ -50,6 +50,7 @@ from panel.services import sftp_files as _sf348, sftp_server as _ss348
 from panel.services import updates_auto as _ua348
 from panel.services import website_claims as _claims348
 from panel.services import website_disk as _wd348
+from panel.services import websites as _ws348
 
 _TREE348 = _tmp348.mkdtemp(prefix="lgsm-unit-p348-")
 _BLANK348 = ""
@@ -102,6 +103,10 @@ def _host348(name, running=None, said="done"):
         ok, text = waiting.pop(0) if waiting else (True, said)
         if ok and running is not None:
             _active348(site, running)
+            if not running:            # as websites.stop_sh does: a site without it is stopped again by the next pass
+                kept = "%s/%s" % (_home348(site.account), _ws348._kept_files()[0])
+                os.makedirs(os.path.dirname(kept), exist_ok=True)
+                open(kept, "w", encoding="ascii").close()
         return ok, text
     return fn
 

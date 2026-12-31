@@ -206,8 +206,9 @@ def _one(site):
     took = time.monotonic() - begun
     if not _still_there(site):
         return True
+    was_stopped = site.state == "stopped"     # before _act: what it stops now, it stopped after this reading
     state = _act(site, got)
-    if site.state == "stopped":
+    if was_stopped:
         _keep_stopped(site, got)
     # One near its limit is measured at every pass, whatever that costs.
     wait = EVERY if state in ("warn", "full") else min(SLOWEST, max(EVERY, took * COST))
