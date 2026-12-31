@@ -250,6 +250,11 @@ def register(app):
         ids, busy = _claim_unchecked(ids)
         if not ids:
             return jsonify({"success": True, "started": 0, "message": i18n.tr(S_CHECKING, n=busy)})
-        log_action(current_user, "game_update_check", target="game servers", detail="%d server(s)" % len(ids))
-        threading.Thread(target=_check_all, args=(app, ids), daemon=True).start()
+        try:
+            log_action(current_user, "game_update_check", target="game servers", detail="%d server(s)" % len(ids))
+            threading.Thread(target=_check_all, args=(app, ids), daemon=True).start()
+        except BaseException:       # no thread to end them: they would read as being checked until a restart
+            with _CHECK_LOCK:
+                _CHECKING.difference_update(ids)
+            raise
         return jsonify({"success": True, "started": len(ids), "message": i18n.tr(S_CHECKING, n=len(ids))}), 202
