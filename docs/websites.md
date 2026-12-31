@@ -598,7 +598,8 @@ delete records. Cloudflare is the first; another DNS provider can be added besid
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
 **Upload archive and extract** (zip or tar.gz). An archive is checked before anything is unpacked:
 nothing may land outside the site's folder, links and device files are refused, and the unpacked size
-is capped, as is how far it may expand (200 times its size, which no real site's files reach). One archive is
+is capped, as is how far it may expand (200 times its size, which no real site's files reach). A zip must be the
+ordinary kind: stored or Deflate, without a password, at most 20,000 entries. One archive is
 unpacked at a time; a second waits half a minute, then is asked to try again. The host's kernel holds every change to that folder too (Landlock, on in Ubuntu's own kernels; a host
 without it is refused). The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through

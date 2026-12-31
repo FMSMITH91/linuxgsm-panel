@@ -11,7 +11,9 @@ Validate": limits before parsing). The panel reads the zip or tar.gz itself and 
 archive when one entry is absolute, climbs with "..", is a symbolic or hard link, a device, a fifo or
 anything but a plain file or folder, when it holds more than MAX_ENTRIES entries or folders deeper than
 MAX_DEPTH, when one zip entry or the whole archive expands more than MAX_RATIO to one (a bomb), or when
-what it unpacks to is more than the site's free disk or ABS_MAX_UNPACKED. Sizes are counted from the
+what it unpacks to is more than the site's free disk or ABS_MAX_UNPACKED. A zip's table of contents is
+bounded before it is parsed (_ZipHead), and only entries stored or deflated without a password are opened:
+other methods have no bound on what one read gives back in every Python the panel runs on. Sizes are counted from the
 bytes actually read, never from the archive's own header. What passes is written again as a new tar of
 plain files and folders only (modes 0644 and 0755, no owners), and that is what the host unpacks, as
 the site's account (never root), into the folder chosen: nothing the uploader shaped reaches tar.
@@ -51,6 +53,7 @@ _READ = 1024 * 1024
 _SPOOL = 16 * MIB
 _ONE_HEADER = 4 * MIB              # an entry's headers are kept in memory: longer ones are no real archive's
 _ALL_HEADERS = MAX_ENTRIES * 3072  # 3 KiB an entry: a long name and its times take that much
+_ZIP_CONTENTS = MAX_ENTRIES * 512  # a zip's whole table of contents: 46 bytes and the name for each entry
 _B64_STEP = 48 * 1024              # a multiple of 3, so each slice's base64 joins the next with no padding
 UNPACK_WAIT = 30                   # seconds a request waits for another's archive before it is told to try again
 
@@ -59,6 +62,9 @@ S_TOO_MANY = "The archive holds more than {n} entries. Nothing was unpacked."
 S_TOO_DEEP = "The archive has folders more than {n} levels deep. Nothing was unpacked."
 S_BOMB = "The archive's entry {name} expands far more than real files do. Nothing was unpacked."
 S_EXPANDS = "The archive expands far more than real files do. Nothing was unpacked."
+S_LOCKED = "The archive is protected by a password. Make it again without one. Nothing was unpacked."
+S_METHOD = ("The archive's entry {name} is compressed in a way the panel does not open. Make the zip again with the "
+            "usual method (Deflate). Nothing was unpacked.")
 S_UNPACKING = "Another archive is being unpacked right now. Try again in a moment."
 S_TOO_BIG = "The archive unpacks to more than the {mb} MB this website has free. Nothing was unpacked."
 S_NOT_ARCHIVE = "This is not a zip or .tar.gz archive the panel can read. Nothing was unpacked."
@@ -263,8 +269,49 @@ def _stage(src, budget, limit=None, name=""):
     return tmp, size
 
 
+class _ZipHead:
+    """An upload as zipfile opens it: its table of contents is refused before it is parsed when it is too long.
+
+    zipfile reads that table in one piece and makes an object of every entry without a pause, so a limit asked entry
+    by entry comes too late. The count is taken from the entries' own marks in what zipfile is given, not from the
+    number the archive states. `opening` is turned off once the table was read.
+    """
+
+    _MARK = b"PK\x01\x02"
+
+    def __init__(self, fh):
+        self._fh, self.opening = fh, True
+
+    def read(self, n=-1):
+        if not self.opening:
+            return self._fh.read(n)
+        got = self._fh.read(_ZIP_CONTENTS + 1 if n is None or n < 0 else min(n, _ZIP_CONTENTS + 1))
+        if len(got) > _ZIP_CONTENTS or got.count(self._MARK) > MAX_ENTRIES:
+            raise ArchiveRefused(i18n.tr(S_TOO_MANY, n=MAX_ENTRIES))
+        return got
+
+    def seek(self, pos, whence=0):
+        return self._fh.seek(pos, whence)
+
+    def tell(self):
+        return self._fh.tell()
+
+    def seekable(self):
+        return True
+
+
+def _check_packing(info, clean):
+    """Refuse a zip entry with a password, or one packed any other way than stored or deflated."""
+    if info.flag_bits & 0x1:
+        raise ArchiveRefused(i18n.tr(S_LOCKED))
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) or info.flag_bits & 0x20:   # 0x20: a patch
+        raise ArchiveRefused(i18n.tr(S_METHOD, name=repr(clean[:120])))
+
+
 def _from_zip(fh, budget, pack):
-    with zipfile.ZipFile(fh) as zf:
+    head = _ZipHead(fh)
+    with zipfile.ZipFile(head) as zf:
+        head.opening = False
         for info in zf.infolist():
             clean = _entry_name(info.filename)
             mode = (info.external_attr >> 16) & 0o170000
@@ -274,6 +321,7 @@ def _from_zip(fh, budget, pack):
             if info.is_dir():
                 pack.folder(clean)
                 continue
+            _check_packing(info, clean)
             limit = max(info.compress_size, 1) * MAX_RATIO
             with zf.open(info) as src:
                 tmp, size = _stage(src, budget, limit, clean)
