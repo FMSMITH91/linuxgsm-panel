@@ -1083,8 +1083,8 @@ def _bk7_restore_backup_refusal_happens_2():
 
 def _bk7_restore_backup_refusal_happens_3():
     check("backup/restore (pre-helper): the script copies only the members the archive had",
-          ("cp -f '%s/panel.db' '%s' || true" % (_stage, _bk7.DB_PATH)) in _lg_text
-          and ("cp -f '%s/config.json' '%s' || true" % (_stage, _bk7.CONFIG_FILE)) in _lg_text
+          ("mv -f '%s/panel.db' '%s'" % (_stage, _bk7.DB_PATH)) in _lg_text
+          and ("mv -f '%s/config.json' '%s'" % (_stage, _bk7.CONFIG_FILE)) in _lg_text
           and "secret_key" not in _lg_text and "cred_key" not in _lg_text
           and ("rm -rf '%s'" % _stage) in _lg_text, _lg_text)
     check("backup/restore (pre-helper): the script is owner-only",

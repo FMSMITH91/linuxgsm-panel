@@ -25,7 +25,7 @@ Back to the [README](README.md). Who may do what: [permissions.md](permissions.m
 
 ## Backups
 
-- One-click and scheduled backups of the panel (database, settings, keys) and of each game server, with retention, download and restore. Busy servers queue, and a backup that cannot fit on disk does not start.
+- One-click and scheduled backups of the panel (database, settings, keys) and of each game server, with retention, download and restore. Busy servers queue, and a backup that cannot fit on disk does not start. Restoring a panel backup signs everyone out; accounts, passwords and 2FA go back to the backup's date.
 
 ## Access, security & hosts
 

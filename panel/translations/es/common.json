@@ -1,4 +1,5 @@
 {
+  "{started} Everyone has to sign in again. Accounts, passwords and two-factor sign-in go back to the backup's date, and API tokens and SFTP keys can too: change or remove any you had replaced since then.": "{started} Todos tendrán que iniciar sesión de nuevo. Las cuentas, las contraseñas y la verificación en dos pasos vuelven a la fecha de la copia, y los tokens de API y las claves SFTP también pueden volver: cambia o elimina los que hubieras reemplazado desde entonces.",
   "\"Remember me\" (days)": "\"Recordarme\" (días)",
   "% overall": "% total",
   "% used": "% usado",
