@@ -832,6 +832,7 @@ try:
     _p9_patch(_fw135, "remote_ufw_block_port", lambda r, *a: (True, "blocked"))
     from panel.routes import remote_vps as _rv135
     _p9_patch(_rv135, "remote_ufw_open_port", lambda r, *a, **k: (True, "opened"))
+    _p9_patch(_rv135, "_r1231_quiet", lambda *a: None)     # the rate limits before and after (part358)
     _p9_patch(_fw135, "fwb_open_shadow_note", lambda *a: None)
     _C135 = _p9_client(_D135)
     for _hk135, _hid135 in (("panel host", P9_LOCAL), ("remote", P9_HOST)):

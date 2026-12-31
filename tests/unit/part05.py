@@ -4846,7 +4846,7 @@ _REMOTE_EXPECTED = {
     ("service-restart", ("ssh",)): "systemctl restart ssh 2>&1",
     ("service-enable-now", ("fail2ban",)): "systemctl enable --now fail2ban 2>&1",
     ("service-disable-now", ("cups",)): "systemctl disable --now cups 2>&1",
-    ("apt-update", ()): "apt-get update -qq 2>&1",
+    ("apt-update", ()): "apt-get update -qq -o APT::Update::Error-Mode=any 2>&1",
     ("apt-autoremove", ()): "apt-get autoremove -y 2>&1",
     ("apt-install", ("curl",)):
         "DEBIAN_FRONTEND=noninteractive apt-get install -y curl 2>&1",
