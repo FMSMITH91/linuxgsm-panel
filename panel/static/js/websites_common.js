@@ -305,3 +305,38 @@
   };
   WS.onlineNote = function (mode) { return WS.T(WS.pick(ONLINE_NOTE, mode, ONLINE_NOTE.public)); };
 })();
+
+// A form drawn again while it is being filled in: a control the viewer changed and has not saved keeps what they set.
+// `own`: {name: {get, set}} for a value that is no single control. fill(id, v) draws one; keep(ids) is what they hold
+// as a save is sent, and saved(kept), once it worked, has those still holding it follow the panel again.
+window.WS.edits = function (own) {
+  'use strict';
+  var WS = window.WS, shown = {};      // what each control held when it was last filled
+  function held(id) {
+    if (own[id]) return own[id].get();
+    var e = WS.el(id);
+    if (!e) return null;
+    return e.type === 'checkbox' ? e.checked : e.value;
+  }
+  function put(id, v) {
+    if (own[id]) { own[id].set(v); return; }
+    var e = WS.el(id);
+    if (!e || v == null) return;
+    if (e.type === 'checkbox') e.checked = !!v; else e.value = String(v);
+  }
+  return {
+    fill: function (id, v) {
+      var was = held(id), edited = id in shown && was !== shown[id];
+      put(id, v);
+      shown[id] = held(id);
+      if (edited) put(id, was);
+    },
+    keep: function (ids) { var kept = {}; ids.forEach(function (id) { kept[id] = held(id); }); return kept; },
+    saved: function (kept) { Object.keys(kept).forEach(function (id) { if (held(id) === kept[id]) shown[id] = kept[id]; }); },
+    forget: function (which) { Object.keys(shown).filter(which).forEach(function (id) { delete shown[id]; }); }
+  };
+};
+// Every button on the page that runs `action`, off while one of them is at work.
+window.WS.pressable = function (action, on) {
+  document.querySelectorAll('[data-action="' + action + '"]').forEach(function (b) { b.disabled = !on; });
+};

@@ -276,7 +276,8 @@ console.log(JSON.stringify({load: onLoad, refresh: chips.map(function(x){ return
 def _s236_confirm_error_line():
     panel = _read236(_os236.path.join(_JS236, "panel.js"))
     fns = "\n".join(_between236(panel, "function %s(" % f, "\n}") for f in ("_cdInputHtml", "_cdFillBody",
-                                                                            "_cdGateConfirm", "_cdHost"))
+                                                                            "_cdGateConfirm", "_cdHost", "_cdFirst", "_dlgTab"))
+    fns += "\n" + _between236(panel, "window.dialogShell = function(ov, leave, first){", "\n};")
     dialog = _between236(panel, "window.confirmDialog = function(opts){", "\n};")
     prog = r"""
 function El(id){ this.id = id; this.style = {}; this.classList = {list: [], add: function(c){ this.list.push(c); },

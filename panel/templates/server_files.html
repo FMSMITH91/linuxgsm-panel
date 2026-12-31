@@ -849,6 +849,7 @@ var SF_CAN = {{ fpm|tojson }};
 </script>
 <script nonce="{{ csp_nonce }}" src="{{ asset_url('js/server_actions.js') }}"></script>
 {% if sch_verb %}<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/server_schedule_chains.js') }}"></script>{% endif %}
+<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/server_game_config.js') }}"></script>
 <script nonce="{{ csp_nonce }}" src="{{ asset_url('js/server_files.js') }}"></script>
 <script nonce="{{ csp_nonce }}" src="{{ asset_url('js/server_backup_restore.js') }}"></script>
 {% if mods_kind(server.game_type) == "cod" and not install_failed %}<script nonce="{{ csp_nonce }}" src="{{ asset_url('js/server_cod_mods.js') }}"></script>{% endif %}

@@ -300,11 +300,23 @@ def _drupal_file(block, v):
                    float(date) if re.fullmatch(r"[0-9]{9,11}", date) else None)
 
 
+def _blocks(text, tag):
+    """What each <tag>...</tag> in `text` holds, up to the first one with no end: one pass, however many never end."""
+    out, at = [], 0
+    while True:
+        start = text.find("<%s>" % tag, at)
+        end = text.find("</%s>" % tag, start) if start >= 0 else -1
+        if end < 0:
+            return out
+        out.append(text[start + len(tag) + 2:end])
+        at = end + len(tag) + 3
+
+
 def drupal(get):
     """Drupal 11: the newest release on a supported 11.x branch that Drupal's security advisories cover."""
     text = _text(get, DRUPAL_HISTORY)
     branches = [b.strip() for b in _tag(text, "supported_branches").split(",")]
-    found = [r for r in (_drupal_release(b, branches) for b in re.findall(r"<release>(.*?)</release>", text, re.S))
+    found = [r for r in (_drupal_release(b, branches) for b in _blocks(text, "release"))
              if r is not None]
     if not found:
         raise Refused("no covered Drupal 11 release in the release history")

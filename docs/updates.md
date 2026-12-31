@@ -8,7 +8,7 @@
 | Host system | Each host's OS packages, security ones counted apart | Services may restart; a kernel update needs a reboot | Security packages, where the host has automatic security updates on (the host's page says) |
 | Game servers | A newer build of the game itself (a Steam build, a Minecraft release...), as LinuxGSM's `check-update` last read it: the installed and the available build, the Steam branch and the game's SteamDB history | Players are kicked: the server restarts (about as long as its last update took); nothing while the server is stopped | The nightly window, when automatic updates are on for it (the default depends on the game, below) and no players are on; a scheduled task of the server's that runs `update` instead, when its crontab has one |
 | LinuxGSM | A server whose LinuxGSM is behind its latest release, with that release's notes | None: players stay on | A scheduled task of the server's that runs `update-lgsm`, when its crontab has one (the row says when, as the server's Scheduled tasks card last read it); otherwise press **Update now**, or add the task on that card. |
-| Add-ons | An add-on whose image differs from the signed catalog's | The add-on restarts (about a minute); players stay on | The nightly window |
+| Add-ons | An add-on whose image differs from the newest pinned one (the signed catalog's, or its publisher's) | The add-on restarts (about a minute); players stay on | The nightly window |
 | Websites | A site with a newer image or new server settings from the panel (the row says what they change) | A few seconds offline; a few minutes first when its new image is built on the host | The nightly window |
 
 Each row opens with what kind of update it is and what it updates, in bold ("Game update: PaperMC", "LinuxGSM

@@ -401,11 +401,20 @@ def _reads_artifacts29(step):
     return _CFL_BUILD29 in step and "github-token:" in step
 
 
+def _soft_guard_bad29(steps, i):
+    """Whether guard `i` may fail and something after it still runs (but the warning)."""
+    if "continue-on-error" not in steps[i]:
+        return False
+    gate = "\n        if: steps.stored.outcome == 'success'\n"
+    return ("\n        id: stored\n" not in steps[i]
+            or not all(gate in s for s in steps[i + 1:] if "::warning" not in s))
+
+
 def _guards_in_job(steps):
     """(index of the first reader or None, guard indexes, guard bodies, trouble) for one job."""
     readers = [i for i, s in enumerate(steps) if _reads_artifacts29(s)]
     guards = [i for i, s in enumerate(steps) if _name29(s).startswith(_GUARD29)]
-    trouble = [i for i in guards if "continue-on-error" in steps[i]]
+    trouble = [i for i in guards if _soft_guard_bad29(steps, i)]
     return (readers[0] if readers else None), guards, {_runbody29(steps[i]) for i in guards}, trouble
 
 
@@ -431,10 +440,10 @@ def _cf2_guard_placement(cfl):
             if not guards or guards[0] > first:
                 bad.append("%s/%s: no guard before step %d" % (name, job, first))
             if trouble:
-                bad.append("%s/%s: the guard may fail without failing the job" % (name, job))
+                bad.append("%s/%s: the guard may fail and a later step still runs" % (name, job))
     bad += _pr_guard_after29(cfl)
     check("cflite: every job that reads a stored fuzz artifact checks first where all of them came "
-          "from (and the PR job again after fuzzing), with one copy of the check",
+          "from (and the PR job again after fuzzing), with one copy of the check, and nothing runs after it fails",
           all([jobs >= 4, len(bodies) == 1, not bad]), repr((jobs, len(bodies), bad)))
 
 

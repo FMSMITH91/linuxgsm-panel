@@ -22,6 +22,10 @@
   // For an answer to a request about the host on screen: which host that was, and `done`, WS.done for it. Another
   // host picked meanwhile: its card is left alone, and the answer is said beside the page with the host's name.
   function asked() { var p = cur(); return Object.assign({proxy: p}, WS.asked(function () { return String(st.host); }, p.host_name || String(p.host_id))); }
+  // ── the card's forms are drawn again whenever the list is read: what was changed and not saved stays (WS.edits) ──
+  // The mode and the pressed presets are no single control, so they read and write here.
+  var PICKED = {get: function () { return st.presets.slice().sort(function (a, b) { return a < b ? -1 : 1; }).join(' '); }, set: function (v) { st.presets = v ? v.split(' ') : []; }};
+  var edits = WS.edits({mode: {get: mode, set: setMode}, presets: PICKED}), fill = edits.fill, EXPOSURE = ['mode', 'presets', 'wp-cidrs', 'wp-url', 'wp-custom-trusted'];
   function setMode(mode) {
     ['public', 'restricted', 'tunnel'].forEach(function (m) {
       var r = WS.el('wp-mode-' + m);
@@ -70,8 +74,8 @@
     return parts.join(' ');
   }
   function renderUrl(p) {
-    var u = WS.el('wp-url'), nets = p.allow_url_nets || [];
-    if (u) u.value = p.allow_url || '';
+    var nets = p.allow_url_nets || [];
+    fill('wp-url', p.allow_url || '');
     var sum = WS.el('wp-url-sum');
     if (sum) sum.textContent = p.allow_url ? WS.TF('A list from an address: {n} networks', {n: nets.length}) : WS.T('A list from an address');
     var s = WS.el('wp-url-state');
@@ -96,17 +100,13 @@
     var p = cur();
     stateLine(p);
     modeSummary(p);
-    st.presets = (p.allow_presets || []).slice();
-    setMode(p.exposure_mode || 'public');
+    fill('presets', (p.allow_presets || []).join(' '));
+    fill('mode', p.exposure_mode || 'public');
     renderPresets();
-    var c = WS.el('wp-cidrs');
-    if (c) c.value = (p.allow_cidrs || []).join('\n');
+    fill('wp-cidrs', (p.allow_cidrs || []).join('\n'));
     renderUrl(p);
-    var tr = WS.el('wp-custom-trusted');
-    if (tr) tr.checked = !!p.custom_trusted;
+    fill('wp-custom-trusted', !!p.custom_trusted);
     window.wsTrustCheck();
-    var tok = WS.el('wp-token');
-    if (tok) tok.value = '';
     WS.show('wp-token-state', !!p.tunnel_token_set);
     renderTools(p);
     renderGuard(p.guard || {});
@@ -116,15 +116,14 @@
     bantime: 'wp-guard-bantime', maxtime: 'wp-guard-maxtime'};
   function renderGuard(g) {
     if (!WS.el('wp-guard')) return;
-    setVal('wp-guard-on', g.enabled !== false);
-    setVal('wp-guard-increment', g.increment !== false);
-    Object.keys(GUARD_FIELDS).forEach(function (k) { setVal(GUARD_FIELDS[k], g[k]); });
+    fill('wp-guard-on', g.enabled !== false);
+    fill('wp-guard-increment', g.increment !== false);
+    Object.keys(GUARD_FIELDS).forEach(function (k) { fill(GUARD_FIELDS[k], g[k]); });
     Object.keys(g.owasp || {}).forEach(function (k) {
       var e = WS.el('wp-guard-' + k + '-owasp');
       if (e) e.textContent = String(g.owasp[k]);
     });
-    var allow = WS.el('wp-guard-allow');
-    if (allow) allow.value = (g.allow || []).join('\n');
+    fill('wp-guard-allow', (g.allow || []).join('\n'));
     WS.show('wp-guard-f2b', g.fail2ban === 'absent');
     // Its label says what is inside when a viewer has closed it: on or off, and how many settings.
     var sum = WS.el('wp-guard-sum');
@@ -141,8 +140,8 @@
   };
   // A save that applies the configuration again replaces what the status line said of the last apply: a refusal shows
   // there too, so the line never still reads "checked and applied" above a refusal.
-  function appliedLine(d) {
-    if (d && d.success) WS.say('wp-status', '');
+  function appliedLine(d, kept) {
+    if (d && d.success) { WS.say('wp-status', ''); edits.saved(kept); }
     else WS.done(d, 'wp-status');
   }
   window.wsSaveGuard = function (e) {
@@ -150,11 +149,13 @@
     var body = {enabled: switchOn('wp-guard-on') === true, increment: switchOn('wp-guard-increment') === true,
       allow: (WS.el('wp-guard-allow').value || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean)};
     Object.keys(GUARD_FIELDS).forEach(function (k) { body[k] = String(WS.el(GUARD_FIELDS[k]).value || '').trim(); });
+    // The host is the one the form was read for, whatever is chosen during the password check.
+    var host = st.host, a = asked(), kept = edits.keep(Object.keys(GUARD_FIELDS).map(function (k) { return GUARD_FIELDS[k]; })
+      .concat(['wp-guard-on', 'wp-guard-increment', 'wp-guard-allow']));
     WS.stepUp(function () {
-      var a = asked();
-      WS.say('wp-guard-msg', WS.T('Saving…'));
-      WS.post('/websites/proxy/settings', {host_id: st.host, guard: body}).then(function (d) {
-        if (a.still()) appliedLine(d);
+      if (a.still()) WS.say('wp-guard-msg', WS.T('Saving…'));
+      WS.post('/websites/proxy/settings', {host_id: host, guard: body}).then(function (d) {
+        if (a.still()) appliedLine(d, kept);
         if (a.done(d, 'wp-guard-msg') && WS.loadList) WS.loadList();
       });
     });
@@ -200,11 +201,6 @@
     WS.say('wp-status', WS.T('Applying…'));
     WS.post('/websites/proxy/apply', {host_id: st.host}).then(function (d) { if (a.done(d, 'wp-status') && WS.loadList) WS.loadList(); });
   };
-  function setVal(id, v) {
-    var e = WS.el(id);
-    if (!e || v == null) return;
-    if (e.type === 'checkbox') e.checked = !!v; else e.value = String(v);
-  }
   var OPT_FIELDS = {hsts_max_age: 'wp-hsts', tls_min: 'wp-tls', acme_contact: 'wp-acme-email', acme_staging: 'wp-staging',
     hsts_subdomains: 'wp-hsts-sub', hsts_preload: 'wp-hsts-preload', local_certs: 'wp-local-certs', cache_build: 'wp-cache-build',
     access_log_default: 'wp-log-default', access_log_days: 'wp-log-days', max_sites: 'wp-max-sites', require_2fa: 'wp-2fa',
@@ -223,7 +219,7 @@
     if (st.host == null && st.proxies.length) st.host = st.proxies[0].host_id;
     renderHost();
     var o = d.options || {};
-    Object.keys(OPT_FIELDS).forEach(function (k) { setVal(OPT_FIELDS[k], o[k]); });
+    Object.keys(OPT_FIELDS).forEach(function (k) { fill(OPT_FIELDS[k], o[k]); });
     window.wsOptCheck();
     foldedSections();
   };
@@ -237,6 +233,9 @@
   window.wsProxyHost = function () {
     var s = WS.el('wp-host');
     st.host = s ? s.value : null;
+    // The last host's edits go with it (the security settings are every host's, and stay).
+    edits.forget(function (id) { return EXPOSURE.indexOf(id) >= 0 || id.indexOf('wp-guard-') === 0; });
+    if (WS.el('wp-token')) WS.el('wp-token').value = '';
     ['wp-status', 'wp-msg', 'wp-guard-msg'].forEach(function (id) { WS.say(id, ''); });    // the last host's
     renderHost();
   };
@@ -282,10 +281,10 @@
     var body = WS.exposureBody();
     var problem = exposureProblem(body);
     if (problem) { WS.say('wp-msg', problem, 'err'); return; }
+    var host = st.host, a = asked(), kept = edits.keep(EXPOSURE);      // the host the form was read for, as above
     WS.stepUp(function () {
-      var a = asked();
-      WS.say('wp-msg', WS.T('Saving…'));
-      WS.post('/websites/proxy/settings', {host_id: st.host, exposure: body}).then(function (d) {
+      if (a.still()) WS.say('wp-msg', WS.T('Saving…'));
+      WS.post('/websites/proxy/settings', {host_id: host, exposure: body}).then(function (d) {
         var tok = WS.el('wp-token');
         if (tok && a.still()) tok.value = '';
         // The fold's summary says the mode now in force: a save the host refused to apply (a tunnel token
@@ -294,7 +293,7 @@
           Object.keys(d.proxy).forEach(function (k) { a.proxy[k] = d.proxy[k]; });
           modeSummary(cur());
         }
-        if (a.still()) appliedLine(d);
+        if (a.still()) appliedLine(d, kept);
         if (a.done(d, 'wp-msg') && WS.loadList) WS.loadList();
       });
     });
@@ -326,9 +325,10 @@
       else if (el.type === 'number') out[k] = el.value === '' ? null : Number(el.value);
       else out[k] = el.value.trim();
     });
+    var kept = edits.keep(Object.keys(OPT_FIELDS).map(function (k) { return OPT_FIELDS[k]; }));
     WS.stepUp(function () {
       WS.say('wp-opts-msg', WS.T('Saving…'));
-      WS.post('/websites/proxy/options', {options: out}).then(function (d) { WS.done(d, 'wp-opts-msg'); });
+      WS.post('/websites/proxy/options', {options: out}).then(function (d) { if (WS.done(d, 'wp-opts-msg')) edits.saved(kept); });
     });
   };
 })();

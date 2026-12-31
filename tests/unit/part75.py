@@ -503,7 +503,7 @@ if _out75 is not None:
 # written (#426's _tr). The walker then stored the translation as the node's English, so a live
 # language switch left them in the old language. Written in English, the walker translates them on
 # arrival and again on every switch (its ✓/✗ handling looks up the rest of the line).
-_SF75 = _js75("server_files.js")
+_SF75 = _js75("server_files.js") + _js75("server_game_config.js")
 _said75 = {"✓ Saved — restart the server to apply.": "Saved — restart the server to apply.",
            "✗ Save failed": "Save failed", "✓ Saved — restart to apply.": "Saved — restart to apply.",
            "Protected — required by LinuxGSM/the game": "Protected — required by LinuxGSM/the game"}

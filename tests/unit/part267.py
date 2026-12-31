@@ -37,7 +37,7 @@ from unit.part06 import _inst_shfn as _shfn267
 from unit.part12 import (P9_ADMIN, P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9_client, _p9_delete_server,
                          _p9_new_server, _p9_patch, _p9_patch_sm, _p9_restore_all)
 from unit.part221 import _node221
-from unit.part249 import _DOM249, _SETTLE249, _cut249, _js249, _run249
+from unit.part249 import _DOM249, _SETTLE249, _STILL249, _cut249, _js249, _run249
 from unit.part255 import _stand_ins255
 from unit.part261 import _UPCASES261
 from unit.part47 import _cut47
@@ -625,7 +625,7 @@ window.fetch = function(url, init){
   if (/\/upload$/.test(url)) return reply(200, {success: true, id: 'ab', chunk: 4});
   return reply(200, {success: true});
 };
-""" + _js249("databases_manager.js") + r"""
+""" + _STILL249 + _js249("databases_manager.js") + r"""
 (async () => {
   const out = {};
   for (const k of ['busyLong', 'busyForever']) {

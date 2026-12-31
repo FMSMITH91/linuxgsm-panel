@@ -355,7 +355,7 @@ try:
                       cwd=os.path.join(_sb42, "tree"), timeout=60,
                       env=dict(os.environ, PATH=os.path.join(_sb42, "bin") + os.pathsep + os.environ["PATH"],
                                GITHUB_STEP_SUMMARY=paths["summary"], ZZ_ARGV=paths["argv"],
-                               ZZ_LOG=log, ZZ_SARIF=sarif, ZZ_RC=str(rc)))
+                               ZZ_LOG=log, ZZ_SARIF=sarif, ZZ_RC=str(rc), EVENT="push"))
         return (p.returncode, p.stdout + p.stderr, open(paths["summary"]).read(),
                 open(paths["argv"]).read().split())
 

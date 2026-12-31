@@ -456,7 +456,7 @@ def _s314_gate():
         "      WARN_ONLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && "
         "github.ref == 'refs/heads/main') }}\n" in scan,
         "if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'\n"
-        "        id: apply\n        continue-on-error: ${{ env.WARN_ONLY == 'true' }}\n"
+        "        id: apply\n        timeout-minutes: 6\n        continue-on-error: ${{ env.WARN_ONLY == 'true' }}\n"
         "        env:\n          GITHUB_TOKEN: ${{ github.token }}   # api.github.com only: its unsigned limit is per "
         "shared address\n"
         "        run: python3 -I .github/scripts/site_app_versions.py apply panel/addon_images/catalog.json" in scan),

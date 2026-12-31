@@ -94,8 +94,7 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
   var MOUNT_ = window.MOUNT || '';
   // st.rows is the rows on screen and st.rowsOf the table they are rows OF: Edit, Delete and Show all
   // act on that pair, never on rows drawn for one table with another table's name.
-  var st = {db: null, tab: 'conn', tables: null, table: null, page: 0, rows: null, rowsOf: null, editing: null,
-            pw: null, hide: null, busy: false, loaded: {}};
+  var st = {db: null, tab: 'conn', tables: null, table: null, page: 0, rows: null, rowsOf: null, editing: null, pw: null, hide: null, busy: false, loaded: {}};
   // The latest tables and rows request: a reply to an earlier one (another database, table or page
   // picked before it came back, over a slow host) is dropped, not drawn over the current one.
   var asked = {tables: 0, rows: 0};
@@ -116,6 +115,14 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
     var h = {'Content-Type': 'application/json'};
     if (mine) h['X-Panel-Background'] = '0';
     return fetch(url, {method: 'POST', headers: h, body: JSON.stringify(body || {})}).then(readJson);
+  }
+  // For a request about the open database: its address and name as they are now, and still(), say() and failed() for
+  // the answer. Another database opened meanwhile: the answer is said beside the page with this one's name.
+  function about() {
+    var name = st.db.name, still = window.stillOn(function () { return st.db; });
+    function told(text, cls) { if (still()) say(text, cls); else window.toast(name + ': ' + text, cls === 'text-danger' ? 'danger' : 'success'); }
+    return {base: api(''), name: name, still: still, say: told,
+            failed: function () { st.busy = false; told('✗ ' + T('Could not reach the panel. Try again.'), 'text-danger'); }};
   }
   function forgetRows() { asked.rows++; st.rows = null; st.rowsOf = null; }
   function failed() { st.busy = false; say('✗ ' + T('Could not reach the panel. Try again.'), 'text-danger'); }
@@ -438,13 +445,15 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
     var body = isNew ? {op: 'insert', table: t.name, values: values} : {op: 'update', table: t.name, key: ed.key, values: values};
     st.busy = true;
     say(T('Saving…'));
-    postJson(api('/row'), body).then(function (res) {
+    var db = about();
+    postJson(db.base + '/row', body).then(function (res) {
       st.busy = false;
-      if (!res.ok || res.d.success === false) { say(failText(res), 'text-danger'); return; }
-      say('✓ ' + res.d.message, 'text-success');
+      if (!res.ok || res.d.success === false) { db.say(failText(res), 'text-danger'); return; }
+      db.say('✓ ' + res.d.message, 'text-success');
+      if (!db.still()) return;
       window.dbmCancelEdit();
       void loadRows();
-    }).catch(failed);
+    }).catch(db.failed);
   };
 
   window.dbmDeleteRow = function (ri) {
@@ -453,13 +462,14 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
     var keyText = Object.keys(r.key).map(function (k) { return k + ' = ' + r.key[k]; }).join(', ');
     var body = raw(node('pre', 'small mb-0', t.name + ': ' + keyText));
     body.style.whiteSpace = 'pre-wrap';
+    var db = about();
     window.confirmDialog({title: T('Delete row'), icon: 'trash', confirmClass: 'btn-danger', confirmLabel: T('Delete'), bodyNode: body,
       onConfirm: function () {
-        postJson(api('/row'), {op: 'delete', table: t.name, key: r.key}).then(function (res) {
-          if (!res.ok || res.d.success === false) { say(failText(res), 'text-danger'); return; }
-          say('✓ ' + res.d.message, 'text-success');
-          void loadRows();
-        }).catch(failed);
+        postJson(db.base + '/row', {op: 'delete', table: t.name, key: r.key}).then(function (res) {
+          if (!res.ok || res.d.success === false) { db.say(failText(res), 'text-danger'); return; }
+          db.say('✓ ' + res.d.message, 'text-success');
+          if (db.still()) void loadRows();
+        }).catch(db.failed);
       }});
   };
 
@@ -505,15 +515,15 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
   function sendSql(sql, token) {
     st.busy = true;
     say(T('Running…'));
-    var still = window.stillOn(function () { return st.db; });
-    return postJson(api('/sql'), token ? {sql: sql, confirm: token} : {sql: sql}).then(function (res) {
+    var db = about();
+    return postJson(db.base + '/sql', token ? {sql: sql, confirm: token} : {sql: sql}).then(function (res) {
       st.busy = false;
-      if (!still()) return;
+      if (!db.still()) return;
       if (res.status === 409 && res.d.needs_confirm) { say(''); confirmSql(res.d); return; }
       if (!res.ok) { say(failText(res), 'text-danger'); return; }
       say('');
       drawSql(res.d);
-    }).catch(failed);
+    }).catch(db.failed);
   }
   function confirmSql(d) {
     var wrap = node('div');
@@ -530,14 +540,14 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
   };
 
   // What the dump, upload, password and delete handlers (below, in their own scope) use of this one's.
-  window.dbmCtx = {st: st, api: api, say: say, postJson: postJson, failed: failed, drawConn: drawConn, unshow: unshow};
+  window.dbmCtx = {st: st, say: say, postJson: postJson, about: about, drawConn: drawConn, unshow: unshow};
 })();
 
 (function () {
   'use strict';
   var c = window.dbmCtx;
   if (!c) return;
-  var st = c.st, api = c.api, say = c.say, postJson = c.postJson, failed = c.failed;
+  var st = c.st, say = c.say, postJson = c.postJson, about = c.about;
   var T = dbmT, node = dbmNode, readJson = dbmReadJson, failText = dbmFailText;
   function TF(s, v) { return window.tf ? window.tf(s, v) : s; }
   function el(id) { return document.getElementById(id); }
@@ -547,23 +557,25 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
     if (st.busy) return;
     st.busy = true;
     say(T('Making a dump of the database…'));
-    postJson(api('/dump'), {}).then(function (res) {
+    var db = about();
+    postJson(db.base + '/dump', {}).then(function (res) {
       st.busy = false;
-      if (!res.ok) { say(failText(res), 'text-danger'); return; }
-      say('✓ ' + res.d.message, 'text-success');
+      if (!res.ok) { db.say(failText(res), 'text-danger'); return; }
+      db.say('✓ ' + res.d.message, 'text-success');
       var a = node('a');
-      a.href = api('/dump/download');
+      a.href = db.base + '/dump/download';
       a.setAttribute('download', '');
       document.body.appendChild(a);
       a.click();
       a.remove();
-    }).catch(failed);
+    }).catch(db.failed);
   };
 
-  function progress(text, cls) {
+  // `up`: the upload it is about, named once the dialog shows another database.
+  function progress(text, cls, up) {
     var p = el('dbm-upload-progress');
     p.className = 'small mt-1 ' + (cls || 'text-secondary');
-    p.textContent = text;
+    p.textContent = up && !up.still() ? up.name + ': ' + text : text;
   }
   // An upload keeps the database it was started for (`up`: its URL and name), whatever the dialog is
   // opened on meanwhile; each request is marked as the person's own (postJson's `mine`).
@@ -602,7 +614,7 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
           if (pieceRetryable(res)) return again(new Error(failText(res)));
           throw new Error(failText(res));
         }
-        progress(TF('Uploaded {p}%', {p: Math.floor(100 * res.d.received / file.size)}));
+        progress(TF('Uploaded {p}%', {p: Math.floor(100 * res.d.received / file.size)}), '', up);
         return sendPieces(up, uid, file, chunk, res.d.received);
       });
   }
@@ -616,58 +628,60 @@ function dbmStepUp(go, cancelled) { if (window.stepUpThen) window.stepUpThen(go,
       return new Promise(function (done) { setTimeout(done, FINISH_PAUSE_MS); }).then(function () { return finish(up, uid, tries - 1); });
     });
   }
-  function upload(file) {
+  function upload(up, file) {
+    if (st.busy) return;
     st.busy = true;
-    progress(T('Starting the upload…'));
-    var uid = null, up = {base: api(''), name: st.db.name};
+    progress(T('Starting the upload…'), '', up);
+    var uid = null;
     postJson(up.base + '/upload', {size: file.size}, true).then(function (res) {
       if (!res.ok) throw new Error(failText(res));
       uid = res.d.id;
       return sendPieces(up, uid, file, res.d.chunk, 0);
     }).then(function () {
-      progress(T('Checking the dump and restoring the database…'));
+      progress(T('Checking the dump and restoring the database…'), '', up);
       return finish(up, uid, FINISH_TRIES);
     }).then(function (res) {
       st.busy = false;
       st.loaded.tables = false;
       if (res.ok && res.d.retry) void postJson(up.base + '/upload/' + uid + '/cancel', {}, true);
-      if (!res.ok || res.d.success === false) { progress(failText(res), 'text-danger'); return; }
-      progress('✓ ' + res.d.message, 'text-success');
+      if (!res.ok || res.d.success === false) { progress(failText(res), 'text-danger', up); return; }
+      progress('✓ ' + res.d.message, 'text-success', up);
     }).catch(function (e) {
       st.busy = false;
-      progress((e && e.message) || ('✗ ' + T('Failed')), 'text-danger');
+      progress((e && e.message) || ('✗ ' + T('Failed')), 'text-danger', up);
       if (uid) void postJson(up.base + '/upload/' + uid + '/cancel', {}, true);
     });
   }
   window.dbmUpload = function () {
     var f = el('dbm-upload-file').files[0];
     if (!f || st.busy) { if (!f) progress(T('Choose a dump file first.'), 'text-danger'); return; }
+    var up = about();        // the database confirmed by name here, whatever is opened during the password check
     window.confirmDialog({title: T('Restore from a dump file'), icon: 'upload', confirmClass: 'btn-warning', confirmLabel: T('Upload and restore'),
-      bodyText: TF('Replace the contents of {name} with {file}?', {name: st.db.name, file: f.name}),
-      requireText: st.db.name, requireLabel: TF('Type the database name ({name}) to confirm:', {name: st.db.name}),
-      onConfirm: function () { dbmStepUp(function () { upload(f); }); }});
+      bodyText: TF('Replace the contents of {name} with {file}?', {name: up.name, file: f.name}),
+      requireText: up.name, requireLabel: TF('Type the database name ({name}) to confirm:', {name: up.name}),
+      onConfirm: function () { dbmStepUp(function () { upload(up, f); }); }});
   };
 
   // ── password and delete (the Databases tab's own routes) ────────────────────────────────────────
   function act(tail, body, busyText, after) {
     if (st.busy) return;
-    var url = api('/' + tail);           // the database the dialog was confirmed for, whatever is opened meanwhile
+    var db = about();                    // the database the dialog was confirmed for, whatever is opened meanwhile
     dbmStepUp(function () {
       if (st.busy) return;
       st.busy = true;
-      say(busyText);
-      postJson(url, body).then(function (res) {
+      if (db.still()) say(busyText);
+      postJson(db.base + '/' + tail, body).then(function (res) {
         st.busy = false;
-        if (!res.ok || res.d.success === false) { say(failText(res), 'text-danger'); return; }
-        say('✓ ' + res.d.message, 'text-success');
-        if (after) after();
-      }).catch(failed);
+        if (!res.ok || res.d.success === false) { db.say(failText(res), 'text-danger'); return; }
+        db.say('✓ ' + res.d.message, 'text-success');
+        if (after) after(db.still());
+      }).catch(db.failed);
     });
   }
   window.dbmReset = function () {
     window.confirmDialog({title: T('Reset password'), icon: 'key', confirmClass: 'btn-warning', confirmLabel: T('Reset password'),
       bodyText: T('Anything using the old password stops connecting until you update its config.'),
-      onConfirm: function () { act('reset-password', {}, T('Setting a new password…'), function () { c.unshow(); c.drawConn(); }); }});
+      onConfirm: function () { act('reset-password', {}, T('Setting a new password…'), function (open) { if (open) { c.unshow(); c.drawConn(); } }); }});
   };
   window.dbmRestoreFiles = function () {
     var name = st.db.name;

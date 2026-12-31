@@ -306,9 +306,13 @@ check("docs-only wiring: zizmor's upload job takes the scan job's answer, and sk
       "Harden Runner on it (it never looks for a SARIF that was not made)",
       "docs_only: ${{ steps.scope.outputs.docs_only }}" in _code29(_job29(_wf29("zizmor.yml"), "zizmor"))
       and len(_zz_steps50) == 4 and not _if50(_zz_steps50[0])
-      and all(_if50(s) == "needs.zizmor.outputs.docs_only != 'true'" for s in _zz_steps50[1:3])
+      and _if50(_zz_steps50[1]) == "needs.zizmor.outputs.docs_only != 'true'"
+      # ...and a daily run that audited nothing hands on no SARIF
+      and _if50(_zz_steps50[2]) == ("needs.zizmor.outputs.docs_only != 'true' && "
+                                    "needs.zizmor.outputs.audited != 'false'")
       # the upload also skips a scheduled run whose commit is no longer main's head (part26)
       and _if50(_zz_steps50[3]) == ("needs.zizmor.outputs.docs_only != 'true' && "
+                                    "needs.zizmor.outputs.audited != 'false' && "
                                     "needs.zizmor.outputs.current != 'false'"),
       repr([_if50(s) for s in _zz_steps50]))
 # Any trigger a pull request can start, in either YAML spelling: the block key (`  pull_request:`),

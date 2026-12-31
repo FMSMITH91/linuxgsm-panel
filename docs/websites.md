@@ -69,7 +69,7 @@ so). The panel then:
 1. creates the site's account and container, and the app's database (a scoped user with a generated
    password, stored encrypted, the same way as the [Databases](permissions.md#the-databases-manager)
    page makes one);
-2. downloads the app's pinned release from the signed catalog and checks its SHA-256 before unpacking;
+2. downloads the app's pinned release (the signed catalog's, or a newer one from its publisher) and checks its SHA-256 before unpacking;
 3. writes the app's settings (WordPress gets fresh secret keys) and runs its installer inside the
    container, before the site is public. SMF and MyBB have no command-line installer, so the panel walks
    their install pages over the site's own local address, then removes their `install` folder: a
@@ -105,8 +105,8 @@ installed site, account, database or container is left behind. The dialog then s
 and that nothing was left on the host, with **Try again**, which brings the form back as you filled it in
 (the password field empty). If a step cannot be undone (a database
 server that does not answer, say), the dialog marks that step **Not undone** and says what is left; the
-site stays in the list, and deleting it tries again. New app versions arrive through the
-signed catalog, like add-on updates: see [New app versions](#new-app-versions).
+site stays in the list, and deleting it tries again. New app versions come from their
+publishers or the signed catalog, like add-on updates: see [New app versions](#new-app-versions).
 
 ### Forgot the admin password
 
@@ -682,7 +682,7 @@ same way.
 ## Node.js apps
 
 A Node.js app gets an **App** tab: the Node.js version (only versions Node.js still supports), the
-install and build command (`npm ci --omit=dev` by default), the start command (`npm start`), the port the
+install and build command (`npm ci --omit=dev && npm run build --if-present` by default: the packages, then the app's own `build` script when it has one), the start command (`npm start`), the port the
 app listens on, and environment variables. Variables are stored encrypted and never shown again; leave a
 saved one empty to keep it.
 
@@ -793,7 +793,7 @@ it the panel says how many seconds to wait, and records the refusal once.
 
 ## Updates and settings
 
-When the signed catalog has a newer image for a site (a security rebuild), or the panel changed the files it
+When there is a newer image for a site (from its publisher, or in the signed catalog), or the panel changed the files it
 writes for a site (its web server's settings, for example), the site's Overview offers **Update**, which installs
 it again from that image and restarts it (a few seconds offline; building a PHP image can take a few minutes
 first). Its files, databases, settings and secrets stay. A site installed before the panel recorded these is

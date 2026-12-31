@@ -131,6 +131,8 @@ jobs:
       - name: Lay the releases panels resolve from their publishers over the catalog (daily run)
         if: steps.scope.outputs.run == 'true' && github.event_name == 'schedule'
         id: apply
+        # Its publishers may accept a connection and stall: every working step has a limit, all within the job's.
+        timeout-minutes: 6
         continue-on-error: ${{ env.WARN_ONLY == 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}   # api.github.com only: its unsigned limit is per shared address
@@ -138,6 +140,7 @@ jobs:
       - name: What will be scanned
         if: steps.scope.outputs.run == 'true'
         id: plan
+        timeout-minutes: 1
         continue-on-error: ${{ env.WARN_ONLY == 'true' }}
         run: python3 .github/scripts/addon_images.py plan
       - name: Pull, build, scan and lint

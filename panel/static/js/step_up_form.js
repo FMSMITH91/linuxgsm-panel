@@ -55,14 +55,14 @@
         fd.append('password', password);
         if (code) fd.append('totp_code', code.value.trim());
         fetch(mp() + '/account/reauth', {method: 'POST', body: fd, cache: 'no-store'})
-          .then(function(r){ return r.json().then(function(d){ return {ok: r.ok, d: d || {}}; })
-                              .catch(function(){ return {ok: false, d: {}}; }); })
+          .then(function(r){ return r.json().then(function(d){ return {ok: r.ok, d: d || {}}; }); })
           .then(function(res){
             if (gone) return;
             if (res.ok && res.d.success) { api.close(); go(); return; }
             api.error(res.d.message || t('Incorrect.'));
           })
-          .catch(function(){ if (!gone) api.error(t('Incorrect.')); });
+          // No answer, or one that is not the panel's (a restart, a proxy's error page): the password was not judged.
+          .catch(function(){ if (!gone) api.error(t('The panel did not answer. Try again.'), true); });
       }});
   }
   // window.stepUpThen(go, totp, cancelled, form): run go() once this sign-in may do a high-risk action,
