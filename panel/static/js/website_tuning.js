@@ -13,8 +13,7 @@
   'use strict';
   var WS = window.WS;
   if (!WS || !WS.siteId) return;
-  var ID = WS.siteId;
-  var st = {envNames: [], rules: []};
+  var ID = WS.siteId, st = {envNames: [], rules: []};
 
   // A control only an administrator of the site may change: shown to everyone who runs it, read-only with the
   // reason for the others (the server refuses their change anyway).
@@ -286,6 +285,13 @@
   };
 
   // ── App (Node.js) ──
+  // A row whose value the panel holds: its name is fixed, and an empty value box means "keep it".
+  function envSaved(row) {
+    var n = row.querySelector('[data-env="name"]');
+    n.readOnly = true;
+    n.setAttribute('data-saved', '1');
+    row.querySelector('[data-env="value"]').placeholder = WS.T('Saved: leave empty to keep');
+  }
   function envRow(name, saved) {
     var row = WS.node('div', 'd-flex flex-wrap gap-2 mb-1 ws-env');
     var n = WS.node('input', 'form-control form-control-sm font-monospace fx-12');
@@ -295,18 +301,17 @@
     n.setAttribute('aria-label', WS.T('Variable name'));
     n.setAttribute('data-env', 'name');
     n.setAttribute('autocomplete', 'off');
-    if (saved) { n.readOnly = true; n.setAttribute('data-saved', '1'); }
     var v = WS.node('input', 'form-control form-control-sm font-monospace fx-14');
     v.type = 'password';
     v.setAttribute('aria-label', WS.T('Value'));
     v.setAttribute('data-env', 'value');
     v.setAttribute('autocomplete', 'off');
-    v.placeholder = saved ? WS.T('Saved: leave empty to keep') : '';
     var rm = WS.button('', 'x-lg', 'wsEnvRemove', ['@self'], 'btn-outline-danger');
     rm.setAttribute('aria-label', WS.T('Remove this variable'));
     row.appendChild(n);
     row.appendChild(v);
     row.appendChild(rm);
+    if (saved) envSaved(row);
     return row;
   }
   function renderApp(app) {
@@ -318,6 +323,9 @@
     WS.el('wapp-port').value = app.port == null ? '' : String(app.port);
     WS.el('wapp-build').value = app.build || '';
     WS.el('wapp-start').value = app.start || '';
+    // What a new app starts with (the catalog's commands), shown where the field is emptied.
+    WS.el('wapp-build').placeholder = app.build_default;
+    WS.el('wapp-start').placeholder = app.start_default;
     ['wapp-version', 'wapp-port', 'wapp-build', 'wapp-start'].forEach(function (id) { adminOnly(WS.el(id), 'wapp-who'); });
     st.envNames = (app.env_names || []).slice();
     var box = WS.clear(WS.el('wapp-env'));
@@ -325,10 +333,21 @@
   }
   window.wsEnvAdd = function () { WS.el('wapp-env').appendChild(envRow('', false)); };
   window.wsEnvRemove = function (btn) { var row = btn && btn.closest ? btn.closest('.ws-env') : null; if (row) row.remove(); };
+  function envRows() { var box = WS.el('wapp-env'); return Array.prototype.slice.call(box ? box.children : []); }
+  // What was sent is saved now: its rows keep their value from here on, and a box still holding what was sent is
+  // emptied. A row changed or added while the save ran is left as typed, for the next save.
+  function envWasSaved(env) {
+    st.envNames = Object.keys(env);
+    envRows().forEach(function (row) {
+      var name = row.querySelector('[data-env="name"]').value.trim(), v = row.querySelector('[data-env="value"]');
+      if (st.envNames.indexOf(name) < 0) return;
+      if (v.value === env[name]) v.value = '';
+      envSaved(row);
+    });
+  }
   WS.envBody = function () {
     var env = {}, seen = {};
-    var box = WS.el('wapp-env');
-    Array.prototype.slice.call(box ? box.children : []).forEach(function (row) {
+    envRows().forEach(function (row) {
       var name = row.querySelector('[data-env="name"]').value.trim();
       var value = row.querySelector('[data-env="value"]').value;
       if (!name) return;
@@ -345,8 +364,9 @@
       start_command: WS.el('wapp-start').value.trim(), env: envs.env, env_remove: envs.env_remove};
     WS.say('wapp-msg', WS.T('Saving and rebuilding…'));
     WS.post(WS.R.act(ID, 'app'), body).then(function (d) {
-      Array.prototype.slice.call(document.querySelectorAll('[data-env="value"]')).forEach(function (v) { v.value = ''; });
-      if (WS.done(d, 'wapp-msg')) WS.reload();
+      if (!WS.done(d, 'wapp-msg')) return;     // refused: what was typed stays, for the next try
+      envWasSaved(envs.env);
+      WS.reload();
     });
   };
 
