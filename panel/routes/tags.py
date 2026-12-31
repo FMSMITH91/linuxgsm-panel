@@ -14,6 +14,7 @@ from panel.core.http import (_json_body, _json_str, _log_and_generic, _r12c_json
 from panel.core.validation import (MIN_PASSWORD_LEN, _valid_hex_color, password_problem)
 from app import (_has_remember_cookie, _log, _register_session, _tag_json)
 from panel.security import account_guard, account_notices
+from panel.services.websites_access import is_customer
 from panel.routes._shared import (REAUTH_BLOCKED_MSG, SESSION_ENDED, _json_int, reauth_password, reauth_release,
     reauth_reserve, spend_totp_step)
 
@@ -186,7 +187,8 @@ def _register_tag_catalog(app):
     def api_tags_list():
         """Every tag, with the servers carrying it that the CALLER can access.
 
-        Readable by any signed-in user — tags are how the UI groups and filters.
+        Readable by any signed-in user — tags are how the UI groups and filters. A website customer
+        gets only the tags on servers they can access.
 
         The server ids were every server's. The UI only uses them to decorate rows the caller can
         already see, but the response is the caller's to read, and it listed the ids of servers
@@ -211,6 +213,10 @@ def _register_tag_catalog(app):
             if visible is not None:
                 t["server_ids"] = [i for i in t["server_ids"] if i in visible]
             t["server_count"] = total if may_delete else len(t["server_ids"])
+        # A website customer gets the tags of what they can open: the others' names describe the
+        # operator's own servers, and a customer neither edits tags nor sees anything they are on.
+        if is_customer(current_user) and not may_delete:
+            out = [t for t in out if t["server_ids"]]
         return jsonify({"success": True, "tags": out})
 
     @app.route("/api/tags", methods=["POST"])
