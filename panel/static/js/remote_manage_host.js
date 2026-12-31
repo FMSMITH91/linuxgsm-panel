@@ -235,13 +235,13 @@ function changeSshPort(){
 }
 function switchToTailscale(){
   confirmDialog({title:'Migrate to Tailscale SSH', icon:'arrow-repeat', confirmClass:'btn-primary', confirmLabel:'Migrate',
-    bodyText:'Switch the panel to Tailscale SSH for this server?\n\nThe connection address becomes the Tailscale IP/DNS and auth switches to Tailscale SSH. Requires Tailscale to be running on the remote.',
+    bodyText:'Switch the panel to Tailscale SSH for this server?\n\nThe connection address becomes the Tailscale IP/DNS and auth switches to Tailscale SSH. Requires Tailscale to be running on the remote.\n\nPublic SSH is then closed in the server\'s firewall: only devices on your tailnet, and addresses a firewall rule names, can sign in over SSH.',
     onConfirm:function(){ _rmhStepUp(_switchToTailscale); }});
 }
 function _switchToTailscale(){
   var el=document.getElementById('migrate-msg'); el.textContent='Migrating…'; el.className='small mt-1 text-secondary';
   fetch(MOUNT+'/api/remote/'+REMOTE_ID+'/tailscale-migrate',{method:'POST'}).then(r=>r.json())
-    .then(d=>{ if(d.success){ el.textContent='✓ '+(d.message||'Migrated'); el.className='small mt-1 text-success'; setTimeout(function(){window.refreshSection('#conn-ssh-card', 'loadSshStatus');},1200); } else { el.textContent='✗ '+(d.message||'Failed'); el.className='small mt-1 text-danger'; } })
+    .then(d=>{ if(d.success){ el.textContent='✓ '+(d.message||'Migrated'); el.className='small mt-1 text-success'; if(window.toast) toast(d.message||'Migrated', d.public_ssh_closed===false?'warning':'success'); setTimeout(function(){window.refreshSection('#conn-ssh-card', 'loadSshStatus');},1200); } else { el.textContent='✗ '+(d.message||'Failed'); el.className='small mt-1 text-danger'; } })
     .catch(()=>{ el.textContent='✗ Migration failed'; el.className='small mt-1 text-danger'; });
 }
 // ── System specs (static — fetched once) ──
@@ -506,11 +506,13 @@ function _doPanelUpdate(){
 // an update, the target branch for a switch. (The log is a second witness only: a rollback also
 // restores data/, which replaces the file the log is read from with its pre-update snapshot.)
 function panelRestartOutcome(before, after, targetBranch, lines){
-  var rolled = (lines||[]).some(function(ln){ return /rolled back|rolling back/i.test(ln); });
+  var rolled = (lines||[]).some(function(ln){ return /rolled back|rolling back|update aborted|panel has been restarted on/i.test(ln); });
   if (rolled) return 'rolledback';
   if (!after || !before) return 'unknown';
   if (targetBranch) {
     if (!after.branch) return 'unknown';
+    // The branch the panel follows is saved before the installer runs; this says whether the code is there.
+    if (after.switch_applied === false) return 'unchanged';
     return after.branch === targetBranch ? 'moved' : 'unchanged';
   }
   if (!after.current_sha || !before.current_sha) return 'unknown';

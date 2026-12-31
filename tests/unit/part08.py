@@ -49,7 +49,7 @@ class _GhPopen:
         self.stdout = _gh_io.BytesIO(b"")
         self.stdin = _gh_io.BytesIO()
 
-    def wait(self):
+    def wait(self, timeout=None):
         return 0
 
 
@@ -976,7 +976,7 @@ class _RvProc:
     def close(self):
         pass
 
-    def wait(self):
+    def wait(self, timeout=None):
         return self._rc
 
 

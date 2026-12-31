@@ -131,7 +131,7 @@ def parse_help(default_text):
     help of its first line.
     """
     st, out = {"h2": None, "h1": None, "pending": []}, {}
-    for line in (default_text or "").splitlines():
+    for line in (default_text or "").split("\n"):    # only a newline ends a line, as for bash
         key = _cmpc_step(st, line)
         if key is None:
             continue
@@ -186,5 +186,5 @@ def form_view(d, actor=None):
     for s in _cmpc_settings(d):
         if is_secret(s.get("key")):
             s.update(value=MASK, default=MASK if s.get("default") else "", masked=True)
-    d.update(raw="", raw_hidden=True)
+    d.update(raw="", raw_hidden=True, cut_secrets=[])
     return d

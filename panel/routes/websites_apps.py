@@ -439,7 +439,10 @@ def _start(data):
     if refused is not None:
         return refused
     recipe_name, recipe, (user, email, password, generated, _p), remote, group, name = got
-    site = _w.new_site(remote, name, str(recipe.get("kind") or "php"), group, {"php_version": recipe["_php_version"]})
+    there = _w.host_accounts(remote)
+    if there is None:
+        return _w.say(502, _sw.ACCOUNTS_UNREAD)
+    site = _w.new_site(remote, name, str(recipe.get("kind") or "php"), group, {"php_version": recipe["_php_version"]}, there)
     if site is None:
         return _w.say(403, _w.S_QUOTA)
     site.app_recipe, site.app_version = recipe_name, str(recipe.get("version") or "")

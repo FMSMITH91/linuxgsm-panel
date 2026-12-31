@@ -20,10 +20,13 @@ The one network call is _fetch_range(). The environment variable OFFLINE_ENV, wh
 whatever the setting says (for a host with no outside access; every test suite sets it).
 """
 import hashlib
+import http.client
 import logging
 import os
 import urllib.error
 import urllib.request
+
+from panel.core.http_read import read_capped
 
 _log = logging.getLogger("panel.breached_passwords")
 
@@ -104,8 +107,8 @@ def _fetch_range(prefix):
         with opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310 - fixed https host
             if getattr(resp, "status", 200) != 200:
                 return None
-            return resp.read(_MAX_RANGE_BYTES).decode("ascii", errors="replace")
-    except (OSError, ValueError, urllib.error.URLError) as e:
+            return read_capped(resp, _MAX_RANGE_BYTES, 2 * TIMEOUT).decode("ascii", errors="replace")
+    except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException) as e:
         _log.info("Pwned Passwords did not answer (%s); the local checks stand", e.__class__.__name__)
         return None
 

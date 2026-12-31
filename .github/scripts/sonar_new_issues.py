@@ -244,6 +244,12 @@ def _wait_for_branch(branch, sha, timeout, sleep=None):
         sleep(20)
 
 
+class NoAnswer(str):
+    """A problem that says SonarCloud did not answer, and so nothing about the commit."""
+
+    level = "warning"
+
+
 def run_branch(branch, sha, timeout, known=None, accepted=None):
     """Wait for SonarCloud's analysis of `sha` on `branch`, then return (problems, judged sha).
 
@@ -252,12 +258,12 @@ def run_branch(branch, sha, timeout, known=None, accepted=None):
     start = time.time()
     entry, why = _wait_for_branch(branch, sha, timeout)
     if why:
-        return [why], ""
+        return [NoAnswer(why)], ""
     judged = (entry.get("commit") or {}).get("sha") or "?"
     read = _open_issues(branch, start + timeout)
     acc = None if read is None else _accepted_issues(branch, start + timeout)
     if acc is None:
-        return ["SonarCloud did not answer the issue read on %s within %ds" % (branch, timeout)], judged
+        return [NoAnswer("SonarCloud did not answer the issue read on %s within %ds" % (branch, timeout))], judged
     issues, total = read
     lines = branch_verdict(entry, issues, total, KNOWN_OPEN if known is None else known)
     return lines + _missing_accepted(acc[0], KNOWN_ACCEPTED if accepted is None else accepted), judged
@@ -367,7 +373,11 @@ def self_test():
 
 
 def main_branch(branch, sha, timeout):
-    """--branch mode: judge the branch's open issues at SonarCloud's analysis of `sha`."""
+    """--branch mode: judge the branch's open issues at SonarCloud's analysis of `sha`.
+
+    SonarCloud not answering is a warning, never a failure: this check lands on main's newest commit, where a
+    failure holds back every panel's update, and the daily run asks again.
+    """
     if not (re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", branch or "")
             and (sha is None or re.fullmatch(r"[0-9a-f]{40}", sha))):
         print("::error::need --branch <name> and, if given, --sha <40-hex commit>")
@@ -375,7 +385,7 @@ def main_branch(branch, sha, timeout):
     start = time.time()
     problems, judged = run_branch(branch, sha, timeout)
     for p in problems:
-        print("::error::%s" % p)
+        print("::%s::%s" % (getattr(p, "level", "error"), p))
     if not judged:
         read = "no analysis read"
     elif sha in (None, judged):
@@ -385,7 +395,7 @@ def main_branch(branch, sha, timeout):
     print("SonarCloud: %d problem(s) with the issues on %s, %s (%d known open and %d Accepted "
           "issue(s) expected; waited %ds)" % (len(problems), branch, read, len(KNOWN_OPEN),
                                              len(KNOWN_ACCEPTED), int(time.time() - start)))
-    return 1 if problems else 0
+    return int(any(not isinstance(p, NoAnswer) for p in problems))
 
 
 def main(argv):

@@ -45,5 +45,6 @@
   "Each Workshop id can be in the list once.": "Cada id del Workshop puede estar una sola vez en la lista.",
   "Zomboid/Server/{name}.ini is not there yet. Project Zomboid writes it the first time the server starts; start it once, then add Workshop items here.": "Zomboid/Server/{name}.ini aún no existe. Project Zomboid lo escribe la primera vez que se inicia el servidor; inícialo una vez y luego añade aquí elementos del Workshop.",
   "Saved.": "Guardado.",
-  "Saving writes workshopmods in this server's LinuxGSM config. LinuxGSM's workshop-update downloads the list and expands each collection into its items.": "Guardar escribe workshopmods en la configuración de LinuxGSM de este servidor. El workshop-update de LinuxGSM descarga la lista y expande cada colección en sus elementos."
+  "Saving writes workshopmods in this server's LinuxGSM config. LinuxGSM's workshop-update downloads the list and expands each collection into its items.": "Guardar escribe workshopmods en la configuración de LinuxGSM de este servidor. El workshop-update de LinuxGSM descarga la lista y expande cada colección en sus elementos.",
+  "The lists on the server changed after this page loaded them, so nothing was saved. Reload the page and make your change again.": "Las listas del servidor cambiaron después de que esta página las cargara, así que no se ha guardado nada. Recarga la página y vuelve a hacer el cambio."
 }

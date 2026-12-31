@@ -141,7 +141,8 @@ in with a password at all. Backup codes are not accepted over SFTP.
 ## Websites
 
 A user who holds `edit_website_files` on a [website](websites.md) also sees one folder per such site,
-named after the site. Inside it is the site's own folder (what visitors are served) and its backups,
+named after the site; when two of your sites, or a site and a game server, have one name, the site's number is
+added (`shop (website 3)`), so a saved sync job never reaches another site. Inside it is the site's own folder (what visitors are served) and its backups,
 read-only. Files are read and written **as the site's own account**, never as root, the panel's account
 or a game account, and nothing outside the site's folder can be reached: the host's kernel holds the
 session to it (Landlock, on in Ubuntu's own kernels since 22.04), so a link the site's code puts in a

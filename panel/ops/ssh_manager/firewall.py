@@ -2848,12 +2848,52 @@ def fwb_open_shadow_note(server, port, protocol, family):
                          rules=", ".join("%s/%s (%s)" % (port, q, _FWB_FAMILY[v]) for q, v in hit))
 
 
-def _fwb_blocked_first(view, port, proto):
-    """Whether, from anywhere, the first inbound rule on no interface naming `port`/`proto` is a DENY/REJECT."""
+def _fwb_first_action(view, port, proto):
+    """The action of the first inbound rule from anywhere, on no interface, naming `port`/`proto`; None for none."""
     for g in _fwa_ordered(view):
         if _fwb_from_anywhere_in(g) and _fwb_names_port_proto(g, port, proto):
-            return g.get("action") in ("DENY", "REJECT")
-    return False
+            return g.get("action")
+    return None
+
+
+def _fwb_blocked_first(view, port, proto):
+    """Whether, from anywhere, the first inbound rule on no interface naming `port`/`proto` is a DENY/REJECT."""
+    return _fwb_first_action(view, port, proto) in ("DENY", "REJECT")
+
+
+def _r1231_source_action(view, source, port, proto):
+    """The action of the first inbound rule of `view`, on no interface, whose From covers `source` for `port`/`proto`."""
+    return next((g.get("action") for g in view
+                 if (g.get("direction") or "IN") == "IN" and not g.get("iface") and not _r14a_dest_addr(g)
+                 and _r14a_src_covers(g.get("src"), source) and _fwb_names_port_proto(g, port, proto)), None)
+
+
+def r1231_source_shadow_note(server, source, spec, proto):
+    """After opening `spec` (a port or lo:hi) from `source` only: a note when a block above still drops it, else None.
+
+    fwb_open_shadow_note's reading, for one source: a rule decides when its From covers `source`. Nothing to
+    say when the rules cannot be read, or UFW is off.
+    """
+    groups = _fwb_listed_groups(server)
+    if not groups:
+        return None
+    view = _fwa_ordered(_fwb_family_view(groups, ipaddress.ip_network(source, strict=False).version))
+    dropped = [p for p in dict.fromkeys(str(spec).split(":"))
+               if _r1231_source_action(view, source, p, proto) in ("DENY", "REJECT")]
+    if not dropped:
+        return None
+    return i18n.Sentence("A block above it still drops {rules}: UFW takes the first rule that matches, so "
+                         "delete that block for the port to be open.",
+                         rules=", ".join("%s/%s (%s)" % (p, proto, source) for p in dropped))
+
+
+def r1231_rate_limits(server, port, protocol, family):
+    """The (protocol, IP version) pairs whose first public rule for `port` is a rate limit; empty when unread or off."""
+    groups = _fwb_listed_groups(server) or []
+    protos = ["tcp", "udp"] if protocol in ("both", "any", "", None) else [protocol]
+    versions = (4, 6) if family == "both" else ((6,) if family == "v6" else (4,))
+    return {(q, v) for q in protos for v in versions
+            if _fwb_first_action(_fwb_family_view(groups, v), port, q) == "LIMIT"}
 
 
 def _fwb_names_port_proto(g, port, proto):

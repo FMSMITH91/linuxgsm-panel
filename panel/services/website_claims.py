@@ -27,8 +27,10 @@ SAID = {
     "change": "This website is being changed right now. Try again when that has finished.",
     "backup": "This website is being backed up right now. Try again when that has finished.",
     "disk": "This website is being stopped right now because it is over its disk limit. Try again when that has finished.",
+    "stop": "This website is being stopped right now. Try again when that has finished.",
 }
 _BUSY = {}                        # site id -> (what, the holding thread's ident, how many holds it took)
+_STOPS = {}                       # site id -> how many Stops of it run now (stopping)
 _LOCK = threading.Lock()
 
 
@@ -81,9 +83,44 @@ def running(site_id):
     return held[0] if held else None
 
 
+def write_refusal(site_id):
+    """Why a file of the site may not be changed now (a sentence), or None.
+
+    A restore (a WordPress move that failed runs one too) puts another folder in place of the site's files, and an
+    install, update or removal writes or deletes them: a file saved meanwhile would be answered as saved and then be
+    gone. A backup only reads, and the stop over the disk limit writes nothing.
+    """
+    what = running(site_id)
+    return None if what in (None, "backup", "disk") else busy_sentence(what)
+
+
 def busy_sentence(what):
     """The sentence refusing a second action while `what` runs."""
     return i18n.Sentence(SAID.get(what, SAID["update"]))
+
+
+@contextlib.contextmanager
+def stopping(site_id):
+    """Mark `site_id` as being stopped by a person while the block runs (stop_pressed).
+
+    Stop is never held up by another action, so it can land while an Update or a restore is about to start the site:
+    until its state is stored, this is what tells them.
+    """
+    with _LOCK:
+        _STOPS[site_id] = _STOPS.get(site_id, 0) + 1
+    try:
+        yield
+    finally:
+        with _LOCK:
+            left = _STOPS.pop(site_id, 1) - 1
+            if left:
+                _STOPS[site_id] = left
+
+
+def stop_pressed(site_id):
+    """Whether a person's Stop of `site_id` is running now."""
+    with _LOCK:
+        return site_id in _STOPS
 
 
 @contextlib.contextmanager

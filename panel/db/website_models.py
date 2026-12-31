@@ -73,6 +73,10 @@ class Website(db.Model):
     name = db.Column(db.String(32), nullable=False)
     kind = db.Column(db.String(16), nullable=False, default="static")
     account = db.Column(db.String(16), nullable=True)          # ws<id>, set once the id is known
+    # Whether that account is this site's: False from the row's making until its first install found no account of the
+    # name on the host, True since; None on a site from before this column (it has its account). While False the host
+    # layer neither installs into the account nor removes it (ssh_manager.websites.install, remove).
+    account_held = db.Column(db.Boolean, nullable=True)
     port = db.Column(db.Integer, nullable=True)                # 127.0.0.1:<port> on the host
     state = db.Column(db.String(12), nullable=False, default="creating")
     state_reason = db.Column(db.String(200), default="")       # why it is `failed`, in plain words

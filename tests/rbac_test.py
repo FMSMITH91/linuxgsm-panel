@@ -1431,6 +1431,7 @@ def _check_host_routes_refuse_delegated_panel_host():
     # Not host calls these probes count: the open's read-back of the rules, and a block's read of the
     # panel's own source (fw-more review). Stubbed silent, restored with the rest.
     for _m, _n, _v in ((_rvps_mod._fw_rules, "fwb_open_shadow_note", lambda *a, **k: None),
+                       (_rvps_mod, "_r1231_quiet", lambda *a, **k: None),
                        (_rsec_mod, "_fwa_source_refusal", lambda *a, **k: None)):
         _saved.append((_m, _n, getattr(_m, _n)))
         setattr(_m, _n, _v)
@@ -1514,7 +1515,8 @@ def _check_tailscale_migrate_refuses_panel_host():
     # bare "400" would then pass on today's code as easily as on the fixed one.
     _calls = []
     _saved = (_rts_mod.remote_migrate_to_tailscale, _rts_mod.remote_tailscale_finalize,
-              _rts_mod.close_connection)
+              _rts_mod.close_connection, _rts_mod.r1231_migrated_public_ssh)
+    _rts_mod.r1231_migrated_public_ssh = lambda r: (True, "closed")
     _rts_mod.remote_migrate_to_tailscale = lambda r, **k: (
         _calls.append(("migrate", r.id)) or ("100.64.0.9", {"tailscale_ip": "100.64.0.9"}))
     _rts_mod.remote_tailscale_finalize = lambda r: (
@@ -1560,7 +1562,7 @@ def _check_tailscale_migrate_refuses_panel_host():
               "%d/%d %r" % (_rr.status_code, _rf.status_code, _calls))
     finally:
         (_rts_mod.remote_migrate_to_tailscale, _rts_mod.remote_tailscale_finalize,
-         _rts_mod.close_connection) = _saved
+         _rts_mod.close_connection, _rts_mod.r1231_migrated_public_ssh) = _saved
         with app.app_context():
             for _rid in ([_probe_id] + ([_loc_id] if _made_local else [])):
                 _row = db.session.get(RemoteServer, _rid)
@@ -3261,9 +3263,10 @@ def _check_bulk_actions_per_id():
             rb = client_as(uidb).post("/api/servers/bulk-action",
                                       json={"action": "start", "server_ids": [other_id]})
             jb = rb.get_json() or {}
-            check("bulk-action: a server on a non-granted host is refused, not queued",
-                  not jb.get("queued")
-                  and any(sk.get("reason") == "no access" for sk in jb.get("skipped") or []),
+            check("bulk-action: a server on a non-granted host is refused, not queued, and answered as an id that is no "
+                  "server: neither its name nor that it exists is said",
+                  not jb.get("queued") and jb.get("skipped") == [
+                      {"server_id": other_id, "name": "#%d" % other_id, "reason": "not found"}],
                   "queued=%s skipped=%s" % (jb.get("queued"), jb.get("skipped")))
             import time as _t
             _t.sleep(0.3)   # the action runs in a background thread; give it time to have fired

@@ -453,6 +453,6 @@ try:
     _hsts232()
 finally:
     _p9_restore_all()
-    _own232._RENEW["at"] = 0.0
+    _own232._RENEW.update(at=0.0, waiting=False)      # the renewal above asked for a restart that never came
     _sh232.rmtree(_TMP232, ignore_errors=True)
 check("own cert: nothing in this part reached a real transport (part12's tripwire)", len(_P9_TRIPPED) == _trips232)

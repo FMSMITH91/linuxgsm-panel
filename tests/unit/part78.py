@@ -183,7 +183,7 @@ check("pages: the socket status, the console's gap notice, Customise/Done, the d
 # up, so a script must not write it translated into the page. Every literal t('…') in a page script
 # is read; the ones left are transient (a palette label built with a name, a busy label for the
 # length of one request, a confirm dialog's button) and named here, so a new one has to be decided.
-_TRANSIENT78 = {"Reboot", "Removing…", "Turn it off"}
+_TRANSIENT78 = {"Discard", "Reboot", "Removing…", "Turn it off"}
 _amb78 = {}
 for _lang_cat78 in (_ES78, _FR78):
     _seen78 = {}

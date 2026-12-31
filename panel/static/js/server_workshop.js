@@ -199,6 +199,7 @@
     state.kind = d.kind;
     state.items = (d.kind === 'pz' ? d.items : d.ids) || [];
     state.mods = d.mods || [];
+    state.was = {items: state.items.slice(), mods: state.mods.slice()};
     state.ready = true;
     var coll = el('wsc-coll');
     if (coll) coll.value = state.items[0] || '';
@@ -295,8 +296,12 @@
 
   window.wscSave = function () {
     if (!state.ready || state.kind === 'collection') return;
-    var body = state.kind === 'pz' ? {items: state.items.slice(), mods: state.mods.slice()} : {ids: state.items.slice()};
-    void post(body).then(function (ok) { if (ok) void loadFound(); });
+    var body = state.kind === 'pz' ? {items: state.items.slice(), mods: state.mods.slice(), was: state.was} : {ids: state.items.slice()};
+    void post(body).then(function (ok) {
+      if (!ok) return;
+      state.was = {items: body.items || body.ids, mods: body.mods || []};
+      void loadFound();
+    });
   };
 
   window.wscSaveCollection = function (ev) {

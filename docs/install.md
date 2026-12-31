@@ -77,6 +77,9 @@ To remove them, stop the units (`sudo systemctl disable --now lgsm-web-proxy-reb
 
 **Your game servers are left completely alone** — their users, files, LinuxGSM installs, autostart crontabs and game-port firewall rules are never touched.
 
+The uninstaller also removes `/etc/needrestart/conf.d/linuxgsm-panel.conf`. A root install puts it there on hosts that have
+needrestart (Ubuntu 24.04 and later), so that an apt run never restarts the panel's own update, restore or repair job half-way.
+
 ### Removing a host
 
 Deleting a host on **Remote Servers** makes the panel forget it and its game servers. The panel does not connect to the host to do that, so nothing on it changes and its game servers keep running. What the panel put there stays:
@@ -92,7 +95,9 @@ Deleting a host on **Remote Servers** makes the panel forget it and its game ser
   Its UFW step rate limits SSH only on a port already open to everyone, unless you tick **Also let SSH in from
   anywhere**; otherwise SSH keeps the way it is reached now (the tailnet, one address) and the panel adds a rule
   for its own address only. It switches UFW on only when the Firewall page's own check says that would not lock
-  the panel or SSH out, and says so in the job log when it did not.
+  the panel or SSH out, and says so in the job log when it did not. On a host whose firewall was off, SSH was open to
+  everyone and is not afterwards: the job says which addresses can still reach it. Your own `/etc/fail2ban/jail.local`
+  and a default deny of outgoing connections are kept. The panel's whitelist is sent to the host's fail2ban.
 
 To remove the panel's gamedig and its cron, run this on the host over SSH — **not on a host where a panel is installed** (there `uninstall.sh` removes them), and not if that host's servers use "restart when empty", which counts players with gamedig:
 

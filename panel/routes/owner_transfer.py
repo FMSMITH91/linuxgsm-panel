@@ -17,9 +17,9 @@ from flask_login import current_user, login_required
 
 from panel.core import i18n
 from panel.db.models import db
-from panel.routes._shared import (REAUTH_BLOCKED_MSG, reauth_password, reauth_release, reauth_reserve,
+from panel.routes._shared import (REAUTH_BLOCKED_MSG, SESSION_ENDED, reauth_password, reauth_release, reauth_reserve,
                                   spend_totp_step)
-from panel.security import owner as _owner
+from panel.security import account_guard, owner as _owner
 from panel.security.auth import _r17c_row_id, log_action, verify_totp_step
 from panel.services import notifications
 
@@ -52,6 +52,11 @@ def register(app):
         if why is not None:
             _audit_refused(u, target, why)
             flash(why, "danger")
+            return redirect(url_for("account"))
+        # The password's hash yields: a reset or "sign out everywhere" may have ended this session meanwhile.
+        if not account_guard.hold_session(u):
+            _audit_refused(u, target, SESSION_ENDED)
+            flash(SESSION_ENDED, "danger")
             return redirect(url_for("account"))
         if not _owner.transfer(u, target):
             _audit_refused(u, target, CHANGED_MEANWHILE)

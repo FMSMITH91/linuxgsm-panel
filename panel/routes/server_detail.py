@@ -364,8 +364,9 @@ def _after_power_action(app, gs, remote, short_name, action, rc):
     # This changed what's listening on the host — drop the cached port scan so the dashboard
     # reflects the new state on its next poll instead of up to a TTL of stale "offline/online".
     _sm._invalidate_port_scan(remote.id)
-    # A manual start/stop/restart makes any queued 'when empty' restart/stop moot — clear both.
-    if gs.restart_pending or gs.stop_pending:
+    # A manual start/stop/restart makes any queued 'when empty' restart/stop moot — clear both. Not the stop and
+    # start of a job of the panel's (the nightly update's backup): what a person queued meanwhile still counts.
+    if (gs.restart_pending or gs.stop_pending) and not _stopped.held(gs.id):
         gs.restart_pending = False
         gs.stop_pending = False
         db.session.commit()
@@ -576,7 +577,7 @@ def _r40_action_blocked(gs, remote, action):
     from panel.services import host_reboot as _hr
     if _hr.reboot_busy(remote.id):
         return _hr.busy_message(remote.display_name)
-    return _r39a_wipe_refusal(gs.id, gs.name, action)
+    return _r39a_wipe_refusal(gs.id, gs.name, action) or (_stopped.stop_refusal(gs) if action == "stop" else None)
 
 
 def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_gate=None):
@@ -708,11 +709,13 @@ def _bulk_server_ids(raw_ids):
 
 
 def _bulk_skip(gs, sid, action):
-    """The skipped-list entry for a server the bulk action leaves out, or None to queue it."""
-    if gs is None:
+    """The skipped-list entry for a server the bulk action leaves out, or None to queue it.
+
+    A server the caller may not access is answered as one that does not exist: its name, or that its id is in use,
+    is not theirs to learn.
+    """
+    if gs is None or not can_access_server(current_user, sid):
         return {"server_id": sid, "name": "#%d" % sid, "reason": "not found"}
-    if not can_access_server(current_user, sid):
-        return {"server_id": sid, "name": gs.name, "reason": "no access"}
     busy = _install_busy_reason(gs)
     if busy:
         return {"server_id": sid, "name": gs.name, "reason": busy}
@@ -1758,6 +1761,7 @@ def _register_when_empty(app):
             return jsonify({"success": False, "message": "Permission denied"}), 403
         gs.restart_pending = True
         gs.stop_pending = False   # restart supersedes a queued stop
+        gs.pending_by = current_user.id     # asked again when it runs (services/queued_work)
         db.session.commit()
         log_action(current_user, "restart_when_empty", target=gs.name, success=True, server=gs)
         return jsonify({"success": True,
@@ -1777,6 +1781,7 @@ def _register_when_empty(app):
             return jsonify({"success": False, "message": "Permission denied"}), 403
         gs.stop_pending = True
         gs.restart_pending = False   # stop supersedes a queued restart
+        gs.pending_by = current_user.id     # asked again when it runs (services/queued_work)
         db.session.commit()
         log_action(current_user, "stop_when_empty", target=gs.name, success=True, server=gs)
         return jsonify({"success": True,

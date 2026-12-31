@@ -347,13 +347,13 @@ def _folders336():
        sorted(mine.values()), sorted(ids))
     eq("sftp folders: ...a server whose name is its own keeps it as its folder (control)",
        (mine.get("p336 solo"), mine.get("p336 dup [%d]" % ids[0])), (ids[3], ids[2]))
-    _p9_patch(_wa336, "visible_sites", lambda user, perm: _NS336(all=lambda: [_NS336(name="p336site")]))
+    _p9_patch(_wa336, "visible_sites", lambda user, perm: _NS336(all=lambda: [_NS336(name="p336site", id=7)]))
     try:
-        sites = _br336.site_folders(None, {"p336site": 1, "p336site (website)": 2})
+        sites = _br336.site_folders(None, {"p336site": 1, "p336site (website 7)": 2})
     finally:
         _p9_restore_all()
-    eq("sftp folders: a website's folder never takes a name a game server's folder has, its ' (website)' form "
-       "included", sorted(sites), ["p336site (website) (website)"])
+    eq("sftp folders: a website's folder never takes a name a game server's folder has, its ' (website 7)' form "
+       "included", sorted(sites), ["p336site (website 7) (website 7)"])
 
 
 # ════════════════════════════════════════════════════════════════════════════════════════════════

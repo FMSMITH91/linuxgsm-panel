@@ -511,7 +511,11 @@ function _dbUnshow(st, id) {
       if (!r.ok || !r.d.password) { say('✗ ' + (r.d.message || T('Failed')), 'text-danger'); return false; }
       var c = node('code', 'ms-1', r.d.user + ' / ' + r.d.password);
       c.setAttribute('data-no-i18n', '');
-      if (btn && btn.parentNode) btn.parentNode.replaceChild(c, btn);
+      if (btn && btn.parentNode) {
+        btn.parentNode.replaceChild(c, btn);
+        // Shown like every other password: off the screen again by itself, and the button is back.
+        if (window.secretHideLater) window.secretHideLater(function () { if (c.parentNode) c.parentNode.replaceChild(btn, c); });
+      }
       return true;
     }).catch(failed)); }); });
   };

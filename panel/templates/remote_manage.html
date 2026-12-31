@@ -995,7 +995,7 @@
         {# Superadmin-only: the migrate route refuses anyone else (it moves the row onto the
            panel's own tailnet identity — remote_tailscale.api_remote_tailscale_migrate). #}
         {% if current_user.is_superadmin %}
-        <p class="small text-secondary mb-1">Switch the panel to reach this server over the tailnet (Tailscale SSH) and use its Tailscale address — then you can safely lock down public SSH.</p>
+        <p class="small text-secondary mb-1">Switch the panel to reach this server over the tailnet (Tailscale SSH) and use its Tailscale address. Public SSH is then closed in the server's firewall.</p>
         <button class="btn btn-sm btn-success" data-action="switchToTailscale"><i class="bi bi-arrow-repeat"></i> Migrate to Tailscale SSH</button>
         <div id="migrate-msg" class="small mt-1"></div>
         {% else %}

@@ -435,6 +435,11 @@ const clicks = [];
 function El(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.className = '';
   this._text = ''; this.style = {}; this.disabled = false; this.id = ''; }
 El.prototype.appendChild = function (c) { this.children.push(c); return c; };
+El.prototype.insertBefore = function (c, at) { const i = at ? this.children.indexOf(at) : this.children.length;
+  this.children.splice(i, 0, c); c.parent = this; return c; };
+El.prototype.replaceChild = function (c, old) { this.children[this.children.indexOf(old)] = c; c.parent = this; return old; };
+El.prototype.removeChild = function (c) { this.children.splice(this.children.indexOf(c), 1); return c; };
+Object.defineProperty(El.prototype, 'lastChild', {get() { return this.children[this.children.length - 1] || null; }});
 Object.defineProperty(El.prototype, 'textContent', {
   get() { return this._text + this.children.map(function (c) { return c.textContent; }).join(''); },
   set(v) { this._text = String(v); this.children = []; }});

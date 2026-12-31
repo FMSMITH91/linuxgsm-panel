@@ -1070,9 +1070,14 @@ def install_tailscale_local():
     on the far side and the caller supplies nothing.
     """
     try:
-        out, err, rc = _so._run_verb("tailscale-install", [], timeout=180, merge_stderr=False)
+        # Longer than the helper's own limits for it (120 s for the download, 600 s for the installer): the
+        # helper runs on after the panel stops waiting, and at 180 s a slow install read as a failed one.
+        out, err, rc = _so._run_verb("tailscale-install", [], timeout=780, merge_stderr=False)
         with _cache_lock:
             _cache["info"] = None
+        if rc < 0:
+            return False, i18n.tr("The install did not finish in time and may still be running. Wait a few minutes and "
+                                  "reload this page before pressing Install again.")
         return rc == 0, ((out or "") + (err or ""))[-1500:]
     except Exception:
         # This message is echoed back to /api/tailscale/install — keep the raw
@@ -1611,6 +1616,28 @@ def suggest_best_bind(port=5000, scheme="http", mount=None):
         return _direct_suggestion(port, scheme, SUGGEST_NOT_LINKED)
     else:
         return _direct_suggestion(port, scheme, SUGGEST_NO_TAILSCALE)
+
+
+def boot_bind(port, config_lost=False):
+    """The address a panel with no bind_host set listens on.
+
+    Loopback behind Tailscale Serve, the tailnet address, or every address, so that the first-run wizard
+    is reachable. With `config_lost` (config.json is there but does not read) never every address: the
+    file may say 127.0.0.1, and nothing says the panel was meant to be public (OWASP Authorization
+    Cheat Sheet, "Deny by Default").
+    """
+    try:
+        host = suggest_best_bind(port).get("bind_host") or ""
+    except Exception:
+        _log.debug("bind resolution failed", exc_info=True)
+        host = ""
+    if not config_lost:
+        return host or "0.0.0.0"  # nosec B104 - no configured bind and no Serve: the wizard must be reachable
+    if not host or ipaddress.ip_address(host).is_unspecified:
+        host = "127.0.0.1"
+    _log.error("config.json could not be read, so the panel listens on %s only. Correct the file (or restore a "
+               "backup of it) and restart the panel.", host)
+    return host
 
 
 # What the Tailscale page says about each suggestion: `note`, a catalog key the page's translator

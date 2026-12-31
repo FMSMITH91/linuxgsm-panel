@@ -114,6 +114,7 @@ S_CERT_TUNNEL = ("This host's websites are reached through a tunnel, so the tunn
 S_SERVED_NOW = "The domain points here: the website now answers on it."
 S_WP_ADDRESS_SET = "WordPress now uses https://{domain} as its address."
 S_WP_ADDRESS_FAILED = "WordPress's address could not be changed to https://{domain}, so the primary domain stays {old}. {why}"
+S_DOMAIN_KEPT = "The domain was not removed: the web proxy did not take the change."
 S_CERT_MISSING = ("No certificate yet. Usually ports 80 and 443 of this host do not reach it from the internet: check "
                   "the host's firewall and your cloud provider's.")
 S_CERT_PROXY_SAID = "No certificate yet. The web proxy said: {why}"
@@ -353,6 +354,9 @@ def _check(site, row):
     # DNS check changed first, holding the database's one write lock until that lookup answers.
     with db.session.no_autoflush:
         state, addrs, hosts = _dns.check(row.domain, site.remote)
+        if state in _dns.UNREAD:
+            # Nothing was measured: the domain keeps its state and its proof, and a site online stays served.
+            return _checked(row, row.dns_state, addrs, hosts, _dns.state_sentence(state))
         was, before = _own.proven(row), row.owner_proof
         proof = _own.prove(site, row, state, current_user)
     row.dns_state, row.last_check_at = state, utcnow()
@@ -369,8 +373,71 @@ def _check(site, row):
     if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
+    return _checked(row, state, addrs, hosts, said)
+
+
+def _checked(row, state, addrs, hosts, said):
+    """_check's answer for the page."""
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
             "owner_proof": row.owner_proof, "message": i18n.tr(said)}
+
+
+def _next_primary(site, address):
+    """The domain that becomes primary once `address` goes: the first one served, else the first, or None."""
+    rest = [d for d in site.domains if d.address != address]
+    return next((d for d in rest if d.verified_at is not None), rest[0] if rest else None)
+
+
+def _snapshot(site, row):
+    """What _remove_row changes, for _row_back: the row's columns, the site's switch, the folders relying on it."""
+    heirs = [(h.id, h.verified_at) for h in WebsiteDomain.query.filter_by(domain=row.domain, owner_proof="inherited")
+             if h.id != row.id]
+    return {c.name: getattr(row, c.name) for c in WebsiteDomain.__table__.columns}, bool(site.enabled), heirs
+
+
+def _row_back(site, before, primary):
+    """Put a domain _remove_row deleted back as it was (committed): the host still serves it.
+
+    `primary` False leaves the one that took over primary: WordPress already uses it as its address.
+    """
+    columns, enabled, heirs = before
+    was_primary = columns["is_primary"] and primary
+    if was_primary:
+        for d in site.domains:
+            d.is_primary = False
+    db.session.add(WebsiteDomain(**dict(columns, is_primary=was_primary)))
+    site.enabled = enabled
+    for heir_id, verified_at in heirs:
+        heir = db.session.get(WebsiteDomain, heir_id)
+        if heir is not None:
+            heir.verified_at = verified_at
+    db.session.commit()
+
+
+def _remove_domain(site, row):
+    """POST .../domains/remove's work: the row, its place as primary, and the host's proxy without it.
+
+    On a WordPress site that has other domains its own address moves to the next one first: left on the removed one,
+    WordPress would send every visitor and its sign-in page there. A removal the proxy did not take is put back, so
+    the page never says a domain is gone that the host still serves.
+    """
+    name, dom = row.address, row.domain
+    heir = _next_primary(site, name) if row is site.primary_domain else None
+    moved = _wp_address(site, heir) if heir is not None else None
+    if moved is not None and not moved[0]:
+        return _w.acted(site, "website_domain_remove", False, moved[1],
+                        "domain %s kept: WordPress's address not changed" % name)
+    was_online, before = site.enabled, _snapshot(site, row)
+    heirs_online = _remove_row(site, row)
+    ok, said = _w.reconcile_proxy(site.remote) if was_online or heirs_online else (True, "")
+    if not ok:
+        _row_back(site, before, primary=moved is None)
+        return _w.acted(site, "website_domain_remove", False, i18n.Sentences(S_DOMAIN_KEPT, said),
+                        "domain %s not removed: %s" % (name, i18n.tr(said)))
+    from panel.routes import websites_dns
+    said = i18n.Sentences(said or "Domain removed.", moved[1] if moved is not None else "",
+                          websites_dns.after_removal(site.id, [dom], site))
+    return _w.acted(site, "website_domain_remove", True, said, "removed domain %s" % name)
 
 
 def _remove_row(site, row):
@@ -378,12 +445,12 @@ def _remove_row(site, row):
 
     A folder of the same owner that relied on this row's proof is not served any longer (website_ownership).
     """
-    name, was_primary = row.address, row.is_primary
+    name, was_primary = row.address, row is site.primary_domain
     db.session.delete(row)
     db.session.flush()
     rest = [d for d in site.domains if d.address != name]
     if was_primary and rest:
-        rest[0].is_primary = True
+        _next_primary(site, name).is_primary = True
     if not rest:
         site.enabled = False          # a site with no domain is served by nothing
     heirs_online = any(h.website.enabled for h in _own.orphans(row.domain))
@@ -825,7 +892,8 @@ def register(app):
     @login_required
     def website_domain_add(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
-        return _add(site, _w.body())
+        # Held: adding an address may rewrite WordPress's or install the site again, never beside a restore or an update.
+        return _w.run_held(site, "change", lambda held: _add(held, _w.body()))
 
     @app.route("/websites/<int:site_id>/domains/remove", methods=["POST"])
     @login_required
@@ -834,12 +902,7 @@ def register(app):
         row = _row(site, _w.body())
         if row is None:
             return _w.say(404, S_NO_SUCH)
-        name, was_online, dom = row.address, site.enabled, row.domain
-        heirs_online = _remove_row(site, row)
-        ok, said = _w.reconcile_proxy(site.remote) if was_online or heirs_online else (True, "")
-        from panel.routes import websites_dns
-        said = i18n.Sentences(said or "Domain removed.", websites_dns.after_removal(site.id, [dom], site))
-        return _w.acted(site, "website_domain_remove", ok, said, "removed domain %s" % name)
+        return _remove_domain(site, row)
 
     @app.route("/websites/<int:site_id>/domains/check", methods=["POST"])
     @login_required

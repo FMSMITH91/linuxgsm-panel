@@ -720,6 +720,11 @@ const forms = [];
 function El(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.className = '';
   this._text = ''; this.style = {}; this.disabled = false; this.id = ''; this.checked = false; this.value = ''; }
 El.prototype.appendChild = function (c) { this.children.push(c); c.parent = this; return c; };
+El.prototype.insertBefore = function (c, at) { const i = at ? this.children.indexOf(at) : this.children.length;
+  this.children.splice(i, 0, c); c.parent = this; return c; };
+El.prototype.replaceChild = function (c, old) { this.children[this.children.indexOf(old)] = c; c.parent = this; return old; };
+El.prototype.removeChild = function (c) { this.children.splice(this.children.indexOf(c), 1); return c; };
+Object.defineProperty(El.prototype, 'lastChild', {get() { return this.children[this.children.length - 1] || null; }});
 El.prototype.remove = function () { this.removed = true; };
 El.prototype.submit = function () { forms.push({method: this.method, action: this.action, target: this.target,
   rel: this.rel, fields: this.children.map(function (c) { return [c.type, c.name, c.value]; }),

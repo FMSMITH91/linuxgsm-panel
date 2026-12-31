@@ -53,6 +53,7 @@ import urllib.request
 from collections import namedtuple
 
 from panel.core import i18n
+from panel.core.http_read import read_capped
 from panel.services import geoip as _geoip, public_https as _https, world_reset as _wr
 
 # Mojang's EULA, which accept-download stands for (BlueMap's core.conf names account.mojang.com's old
@@ -72,6 +73,7 @@ DETAIL_CAP = 1024 * 1024
 # A client jar is about 30 MB (26.x); curl stops past this.
 CLIENT_CAP = 512 * 1024 * 1024
 TIMEOUT = 60
+DEADLINE = 180                 # one whole answer, however slowly it is sent
 _UA = "linuxgsm-panel (BlueMap add-on)"
 # A Minecraft version id as the server logs it (1.21.4, 26.1, 25w14a, 1.20-pre1): plain, so it can go on
 # BlueMap's command line in the unit and into a file name.
@@ -281,8 +283,13 @@ def client_tidy_sh(addon_dir, version, fresh_webapp=False):
     """
     d = shlex.quote(addon_dir + "/data")
     f = shlex.quote("%s/data/%s" % (addon_dir, client_file(version)))
-    page = "rm -f %s; " % shlex.quote(addon_dir + "/web/index.html") if fresh_webapp else ""
+    page = fresh_page_sh(addon_dir) if fresh_webapp else ""
     return "for j in %s/minecraft-client-*.jar; do [ \"$j\" = %s ] || rm -f -- \"$j\"; done; %s" % (d, f, page)
+
+
+def fresh_page_sh(addon_dir):
+    """Shell, as the account: web/index.html removed, so the BlueMap that starts next writes the page of its own version."""
+    return "rm -f %s; " % shlex.quote(addon_dir + "/web/index.html")
 
 
 # ── Mojang's version list (read by the panel's host) ─────────────────────────────────────────────
@@ -305,7 +312,7 @@ def _get(url, cap):
     try:
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310 - https on piston-meta only, checked above, no redirect
-            body = resp.read(cap + 1) if getattr(resp, "status", 200) == 200 else None
+            body = read_capped(resp, cap, DEADLINE) if getattr(resp, "status", 200) == 200 else None
     except Exception:  # noqa: BLE001 - every failure is "could not be read"
         return None
     return body if body is not None and len(body) <= cap else None

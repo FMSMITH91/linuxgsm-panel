@@ -308,7 +308,7 @@ def _update288(sid):
     sh, stdin = _shell288(calls, "restart lgsm-addon-iw4madmin")
     puts = _puts288(sh)
     rec = _record288(puts)
-    wiped = _re288.search(r"\brm -[a-z]*r[a-z]* [^;|&]*panel-addons/iw4madmin", sh) is not None
+    wiped = _re288.search(r"\brm -[a-z]*r[a-z]* [^;|&]*panel-addons/iw4madmin(?!/units\.prev)", sh) is not None
     eq("update (route): it builds the new image from the build folder, records it, removes the old image, and leaves "
        "the settings file and the database alone, audited",
        (r.status_code, "podman build" in sh and "-t %s " % _ad288.CATALOG["iw4madmin"]["image"] in sh,

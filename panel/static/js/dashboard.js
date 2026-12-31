@@ -266,9 +266,11 @@ function _dashConnectCell(s) {
     // Build via textContent + a listener (NOT innerHTML with the raw address) so a
     // hostile connect address can't inject HTML/script into the dashboard.
     conn.textContent = '';
-    var code = document.createElement('code');
-    code.className = 'text-info dash-connect-code';
-    code.title = t('Click to copy');   // through t(): the translator skips a <code>, its title too
+    var code = document.createElement('button');
+    code.type = 'button';
+    code.className = 'btn-plain font-monospace text-info dash-connect-code';
+    code.setAttribute('data-no-i18n', '');
+    code.title = t('Click to copy');   // through t(): the translator leaves an address, and its title, alone
     code.setAttribute('data-i18n-title', 'Click to copy');   // ...and setLang renders it again
     code.textContent = s.connect;
     code.addEventListener('click', function(){ copyAddr(s.connect); });

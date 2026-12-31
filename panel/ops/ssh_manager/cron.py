@@ -1155,6 +1155,11 @@ def _run_now_in_scope(server, user, core, jid):
     return _run_now_result(out, err, rc)
 
 
+# What the rewrite prints when the line to add is there already (a machine code), and what the viewer reads.
+_CRON_TWICE = "cron_line_exists"
+_ALREADY_SCHEDULED = "That task is already scheduled at the same time."
+
+
 def add_cron_job(server, user, schedule, command, selfname=None):
     """Append a new cron entry to the game user's crontab (keeps all existing lines).
 
@@ -1170,7 +1175,14 @@ def add_cron_job(server, user, schedule, command, selfname=None):
     # reported "Added" with a success audit row. Refuse instead — nothing has been written yet.
     if wrapped is None:
         return False, _RUNNER_FAILED
-    return _core._rewrite_crontab(server, user, "", [f"{schedule} {wrapped}"])
+    line = f"{schedule} {wrapped}"
+    # Asked inside the rewrite, under the account's crontab lock: a request sent twice writes the task once.
+    twice = (f"if crontab -l 2>/dev/null | LC_ALL=C grep -axF -e {_core._quote(line)} >/dev/null; "
+             f"then echo {_CRON_TWICE} >&2; exit 4; fi; ")
+    ok, msg = _core._rewrite_crontab(server, user, "", [line], extra_pre=twice)
+    if not ok and (msg or "").strip() == _CRON_TWICE:
+        return False, _ALREADY_SCHEDULED
+    return ok, msg
 
 
 # An update or delete names no line. The rewrite drops the line matching `raw`, and a blank one
@@ -1471,7 +1483,7 @@ def _backup_read_argv(server, user, name, path):
     # held the download request, and its green thread, for the kernel's TCP timeout.
     try:
         return ["ssh", "-T", "-n", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(),
+                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(), *_core.STREAM_ALIVE_OPTS,
                 "-p", _core._ssh_port_arg(server), _core.SSH_DEST_SEP,
                 _core.ssh_destination(server.username, _core._resolve_ts_host(server)),
                 _core.game_user_exec_cmd(user, ["cat", path])]
@@ -1499,11 +1511,7 @@ def _stream_backup_argv(argv, chunk):
                 break
             yield b
     finally:
-        try:
-            p.stdout.close()
-        except Exception:  # nosec B110 - the pipe is already closed when the child exited
-            pass           # first; closing it twice is the normal path, not a failure.
-        rc = p.wait()
+        rc = _core.reap_reader(p)
     # Reached only after the read loop hit EOF: a client abort (GeneratorExit at the yield) or a
     # failed read leaves through the finally above with its own exception, and is not judged here.
     if rc != 0:
@@ -1639,15 +1647,21 @@ def _last_line(out):
 
 
 def _json_int(v):
-    """`v` when it is already an int (a decoded JSON number), else None.
+    """`v` when it is already an int (a decoded JSON number) a server could really have, else None.
+
+    The number is the game server's to choose, so it is held to 0..COUNT_MAX (OWASP Input Validation Cheat
+    Sheet, "Implementing Input Validation": a minimum and maximum for a number). One past 2**63 cannot be
+    stored: it failed the usage history of every server and host saved in the same pass.
 
     Not named _int_or_none: game.py has one that PARSES, and the package resolves a name to the
     first submodule defining it — cron before game — so a second one here would silently replace
     it for every `ssh_manager._int_or_none` reader.
     """
-    return v if isinstance(v, int) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= COUNT_MAX else None
 
 
+# The most players, or player slots, a game server is believed to have.
+COUNT_MAX = 999999
 _DECIMAL_TEXT = re.compile(r"[0-9]{1,9}\Z")
 
 
@@ -1660,10 +1674,8 @@ def _json_capacity(v):
     is `.players|length`, a number by construction, and one that is not stays unknown. A bool is
     not a capacity, although Python calls it an int.
     """
-    if isinstance(v, bool):
-        return None
     if isinstance(v, str) and _DECIMAL_TEXT.match(v.strip()):
-        return int(v.strip())
+        v = int(v.strip())
     return _json_int(v)
 
 

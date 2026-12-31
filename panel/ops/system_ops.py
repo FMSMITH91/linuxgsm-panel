@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 from panel.core import i18n, outside_services as _outside, terminal, whats_new
+from panel.core.http_read import read_capped
 from panel.core.validation import canonical_ip, canonical_ip_or_network, ip_address_or_none
 import threading
 import time
@@ -1129,6 +1130,23 @@ def r27p_updates_result(list_out, list_rc, probe):
             "deferred": held, "deferred_known": known}
 
 
+R1231_LISTS_UNKNOWN = i18n.Sentence("The package lists could not be refreshed on this host, so whether updates are waiting "
+                                    "is unknown. Check its package sources and network, then try again.")
+R1231_LISTS_OLD = i18n.Sentence("The package lists could not be refreshed on this host, so there may be more updates than "
+                                "these.")
+
+
+def r1231_unrefreshed(result):
+    """An update check whose `apt-get update` failed: `apt list` then answers from the old lists, needing no network.
+
+    With nothing listed that is no answer ("up to date" was shown, and recorded by the daily check); with
+    packages listed they are waiting all the same, so they are kept, with a note.
+    """
+    if result["packages"]:
+        return dict(result, refreshed=False, note=R1231_LISTS_OLD)
+    return dict(result, ok=False, refreshed=False, message=R1231_LISTS_UNKNOWN)
+
+
 def os_update_available(refresh=True):
     """Check if OS updates are available (apt list --upgradable).
     refresh=False skips the network `apt update` (uses the cached package lists),
@@ -1139,8 +1157,7 @@ def os_update_available(refresh=True):
     indistinguishable from a clean host unless the caller can see that the check
     itself did not run — and a caller that reads a failure as "nothing waiting"
     will re-announce the same packages later."""
-    if refresh:
-        _run_verb("apt-update", [], timeout=60, merge_stderr=False)
+    stale = refresh and _run_verb("apt-update", [], timeout=60, merge_stderr=False)[2] != 0
 
     # No filtering greps in the pipeline: their exit status would mask apt's own, and a clean host
     # (grep matches nothing → exit 1) would be indistinguishable from a failed check. parse_upgradable
@@ -1152,7 +1169,8 @@ def os_update_available(refresh=True):
     # the two equal.
     out, _, rc = _run("export LC_ALL=C.UTF-8 LANG=C.UTF-8; unset LANGUAGE; "
                       "apt list --upgradable 2>/dev/null", timeout=30)
-    return r27p_updates_result(out, rc, _r27p_local_probe)
+    result = r27p_updates_result(out, rc, _r27p_local_probe)
+    return r1231_unrefreshed(result) if stale and result["ok"] else result
 
 
 def _r27p_local_probe():
@@ -1969,6 +1987,10 @@ def _ci_scheduled_suites(slug, sha, seen):
                      and isinstance(r.get("check_suite_id"), int))
 
 
+# One page of 100 check runs or workflow runs is under 2 MB.
+_CI_ANSWER_MAX = 16 * 1024 * 1024
+
+
 def _ci_get_json(path, seen):
     """The anonymous JSON answer of api.github.com/<path>; its rate-limit headers go in `seen`."""
     req = urllib.request.Request("https://api.github.com/" + path, headers={
@@ -1978,7 +2000,10 @@ def _ci_get_json(path, seen):
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- a fixed https://api.github.com URL
     with urllib.request.urlopen(req, timeout=8) as resp:  # nosec B310 - fixed https host
         _ci_note_rate(resp, seen)
-        return json.loads(resp.read().decode("utf-8"))
+        body = read_capped(resp, _CI_ANSWER_MAX, 30)
+    if len(body) > _CI_ANSWER_MAX:
+        raise ValueError("the answer is larger than any GitHub gives here")
+    return json.loads(body.decode("utf-8"))
 
 
 def _ci_fetch_page(slug, sha, page, seen):
@@ -2797,6 +2822,64 @@ def _update_in_progress():
         return False
 
 
+# The helper's answer to a restore or repair while an install.sh run by hand holds its lock (R1231_INSTALL_RUNNING there).
+R1231_INSTALL_RUNNING_RC = 75
+_R1231_REPAIR_REFUSED = {
+    R1231_INSTALL_RUNNING_RC: "A panel update is being installed right now. Repair the database once it has finished."}
+
+
+# config.json's record of a branch switch whose outcome is not known yet: {"previous", "from", "target"}. Written with
+# panel_branch, so the installer's snapshot has both and a rollback brings both back.
+_R1231_SWITCH = "panel_branch_switch"
+_r1231_switching = threading.Event()    # set while panel_switch_branch is between that write and its launch
+
+
+def _r1231_set_branch(previous, record=None):
+    """Point the panel back at `previous` ("" for the default) and drop the switch's record."""
+    from panel.core import config as _cfg
+
+    def _apply(cfg):
+        if record is not None and cfg.get(_R1231_SWITCH) != record:
+            return          # another switch began meanwhile: its record is not this one's to settle
+        cfg.pop(_R1231_SWITCH, None)
+        if previous is None:
+            return
+        cfg.pop("panel_branch", None)
+        if previous:
+            cfg["panel_branch"] = previous
+    _cfg.update_config(_apply)
+
+
+def _r1231_settle_switch():
+    """Once a branch switch has ended, keep the branch only if the checkout moved; else follow the previous one again.
+
+    The branch is written before the installer starts, and only a failed launch put it back: after a rollback, an
+    abort or a refusal the panel ran its old code and followed the new branch, so its own branch's releases were
+    no longer offered.
+    """
+    from panel.core import config as _cfg
+    record = _cfg.load_config().get(_R1231_SWITCH)
+    if not isinstance(record, dict) or _r1231_switching.is_set() or _update_in_progress():
+        return
+    head = _git(["rev-parse", "HEAD"], timeout=10)[0].strip()
+    if not head:
+        return              # unread: asked again at the next status
+    stayed = head == record.get("from") and head != record.get("target")
+    if stayed:
+        _log.warning("the branch switch did not take effect; following the previous branch again")
+    _r1231_set_branch(str(record.get("previous") or "") if stayed else None, record)
+
+
+def _r1231_switch_applied():
+    """Whether the switch now running has moved the checkout to its target; None with no switch on record."""
+    from panel.core import config as _cfg
+    record = _cfg.load_config().get(_R1231_SWITCH)
+    if not isinstance(record, dict):
+        return None
+    head = _git(["rev-parse", "HEAD"], timeout=10)[0].strip()
+    return head == record.get("target") if head else None
+
+
 def _update_running_status():
     """The status to answer with while an update is running — computed WITHOUT git fetch or GitHub.
 
@@ -2816,7 +2899,7 @@ def _update_running_status():
     sha, _, _ = _git(["rev-parse", "--short", "HEAD"], timeout=10)
     return {"git": True, "update_available": False, "update_running": True,
             "current_version": panel_version(), "current_sha": sha.strip(),
-            "branch": _tracked_branch(),
+            "branch": _tracked_branch(), "switch_applied": _r1231_switch_applied(),
             "message": "An update is being installed right now — check again once it has finished."}
 
 
@@ -2846,6 +2929,10 @@ def panel_update_status(force=False):
     fetched or cached (_update_check_off_status)."""
     if _update_in_progress():
         return _update_running_status()
+    try:
+        _r1231_settle_switch()
+    except Exception:
+        _log.warning("could not settle the last branch switch", exc_info=True)
     if not _outside.enabled(_outside.UPDATE_CHECK):
         return _update_check_off_status()
     if not force and _update_cache["data"] is not None and \
@@ -3349,10 +3436,20 @@ def panel_switch_branch(branch):
     target, msg = _r37c_switch_target(branch)
     if not target:
         return False, msg
+    _r1231_switching.set()
+    try:
+        return _r1231_switch_to(branch, target, msg)
+    finally:
+        _r1231_switching.clear()
+
+
+def _r1231_switch_to(branch, target, msg):
+    """Save the branch with the record _r1231_settle_switch needs, and start the installer on `target`."""
     try:
         from panel.core import config as _cfg
         _previous = (_cfg.load_config().get("panel_branch") or "").strip()
-        _cfg.update_config(lambda cfg: cfg.update({"panel_branch": branch}))
+        record = {"previous": _previous, "target": target, "from": _git(["rev-parse", "HEAD"], timeout=10)[0].strip()}
+        _cfg.update_config(lambda cfg: cfg.update({"panel_branch": branch, _R1231_SWITCH: record}))
     except Exception:
         _log.exception("switch-branch: could not save tracked branch")
         return False, "Could not save the branch selection."
@@ -3368,8 +3465,7 @@ def panel_switch_branch(branch):
         # switched to and reset the checkout onto it — and the update-status CI gate refuses only
         # "pending"/"failing", while a non-default branch reports "unverified", which passes.
         try:
-            _cfg.update_config(lambda cfg: cfg.update({"panel_branch": _previous})
-                               if _previous else cfg.pop("panel_branch", None))
+            _r1231_set_branch(_previous)
         except Exception:
             # The branch name is deliberately NOT interpolated here. It arrives from a request,
             # and this is the only place it would reach a log; CodeQL flags that as
@@ -3533,7 +3629,7 @@ def _r30a_repair_launch(base, py, dbm):
                           "is copied aside first), and restarts. Give it about a minute, then "
                           "reload the page.")
         _log.error("db repair verb failed: rc=%s %s", rc, (err or out or "")[:200])
-        return False, "Couldn't start the repair job — check the panel logs."
+        return False, _R1231_REPAIR_REFUSED.get(rc, "Couldn't start the repair job — check the panel logs.")
 
     if _is_system_service():
         sc = "sudo systemctl"

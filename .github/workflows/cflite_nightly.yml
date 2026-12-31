@@ -24,6 +24,12 @@ name: ClusterFuzzLite nightly
 #   found is a failure): the corpus it stored is still there to prune and measure, as it was when
 #   each ran on its own clock. A cancelled run starts neither.
 #
+# OUTAGES
+#   This run's checks land on main's newest commit, where a failure holds back every panel's update
+#   (system_ops._remote_ci_state). A crash found, or fuzzers that no longer build, is about the code
+#   and fails. An artifact somebody else stored, a list GitHub did not answer or an upload it lost is
+#   not: those steps warn, and with the first check failed nothing below it reads an artifact.
+#
 # Artifacts expire after this repository's 90-day retention; the nightly run keeps the corpus.
 on:
   schedule:
@@ -57,6 +63,8 @@ jobs:
       # What cflite_pr.yml says about this step holds here too: the run step below unpacks the
       # stored corpus unchecked, so every stored cifuzz-* artifact must be main's first.
       - name: Every stored fuzz artifact was made on main here
+        id: stored
+        continue-on-error: true   # a warning, and nothing below runs: OUTAGES above
         env:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -79,6 +87,7 @@ jobs:
       # self-repository form `$/`: read from the commit this run is for, with no checkout, and never
       # from a file an earlier step could have written into the workspace.
       - name: Build fuzzers (${{ matrix.sanitizer }})
+        if: steps.stored.outcome == 'success'
         id: build
         # nosemgrep: yaml.github-actions.security.third-party-action-not-pinned-to-commit-sha.third-party-action-not-pinned-to-commit-sha -- this repository's own copy of the action (no other repo)
         uses: $/.github/actions/cflite-build-fuzzers
@@ -87,6 +96,7 @@ jobs:
           sanitizer: ${{ matrix.sanitizer }}
 
       - name: Fuzz everything (${{ matrix.sanitizer }})
+        if: steps.stored.outcome == 'success'
         # nosemgrep: yaml.github-actions.security.third-party-action-not-pinned-to-commit-sha.third-party-action-not-pinned-to-commit-sha -- this repository's own copy of the action (no other repo)
         uses: $/.github/actions/cflite-run-fuzzers
         with:
@@ -103,6 +113,9 @@ jobs:
       # packages/artifact/README.md). So this lists THIS run's artifacts and fails, naming each,
       # on any it should have made. part30 holds the copies equal and the names to the targets.
       - name: This run stored the fuzz artifacts it made
+        id: kept
+        if: steps.stored.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECT: >-
@@ -131,6 +144,11 @@ jobs:
             exit 1
           fi
 
+      - name: Say what kept this run from fuzzing or storing (a warning)
+        if: steps.stored.outcome == 'failure' || steps.kept.outcome == 'failure'
+        run: |
+          echo "::warning title=ClusterFuzzLite nightly::Nothing was fuzzed, or what was made was not stored: read this run's failed step. It holds no update back."
+
   prune:
     name: prune the corpus
     runs-on: ubuntu-26.04
@@ -151,6 +169,8 @@ jobs:
       # See cflite_pr.yml: the prune step unpacks the stored corpus unchecked, so every stored
       # cifuzz-* artifact must be main's first.
       - name: Every stored fuzz artifact was made on main here
+        id: stored
+        continue-on-error: true   # a warning, and nothing below runs: OUTAGES above
         env:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -173,6 +193,7 @@ jobs:
       # self-repository form `$/`: read from the commit this run is for, with no checkout, and never
       # from a file an earlier step could have written into the workspace.
       - name: Build fuzzers
+        if: steps.stored.outcome == 'success'
         id: build
         # nosemgrep: yaml.github-actions.security.third-party-action-not-pinned-to-commit-sha.third-party-action-not-pinned-to-commit-sha -- this repository's own copy of the action (no other repo)
         uses: $/.github/actions/cflite-build-fuzzers
@@ -180,6 +201,7 @@ jobs:
           language: python
 
       - name: Prune
+        if: steps.stored.outcome == 'success'
         # Drops inputs that no longer reach anything new, so the corpus stays fast to replay.
         # nosemgrep: yaml.github-actions.security.third-party-action-not-pinned-to-commit-sha.third-party-action-not-pinned-to-commit-sha -- this repository's own copy of the action (no other repo)
         uses: $/.github/actions/cflite-run-fuzzers
@@ -196,6 +218,9 @@ jobs:
       # packages/artifact/README.md). So this lists THIS run's artifacts and fails, naming each,
       # on any it should have made. part30 holds the copies equal and the names to the targets.
       - name: This run stored the fuzz artifacts it made
+        id: kept
+        if: steps.stored.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECT: >-
@@ -224,6 +249,11 @@ jobs:
             exit 1
           fi
 
+      - name: Say what kept this run from fuzzing or storing (a warning)
+        if: steps.stored.outcome == 'failure' || steps.kept.outcome == 'failure'
+        run: |
+          echo "::warning title=ClusterFuzzLite nightly::Nothing was fuzzed, or what was made was not stored: read this run's failed step. It holds no update back."
+
   coverage:
     name: fuzzing coverage report
     runs-on: ubuntu-26.04
@@ -241,6 +271,8 @@ jobs:
 
       # Same as the prune job above.
       - name: Every stored fuzz artifact was made on main here
+        id: stored
+        continue-on-error: true   # a warning, and nothing below runs: OUTAGES above
         env:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -263,6 +295,7 @@ jobs:
       # self-repository form `$/`: read from the commit this run is for, with no checkout, and never
       # from a file an earlier step could have written into the workspace.
       - name: Build fuzzers (coverage)
+        if: steps.stored.outcome == 'success'
         id: build
         # nosemgrep: yaml.github-actions.security.third-party-action-not-pinned-to-commit-sha.third-party-action-not-pinned-to-commit-sha -- this repository's own copy of the action (no other repo)
         uses: $/.github/actions/cflite-build-fuzzers
@@ -271,6 +304,7 @@ jobs:
           sanitizer: coverage
 
       - name: Report
+        if: steps.stored.outcome == 'success'
         # Which lines the fuzzers actually reach — a different question from tests/ coverage, and
         # the honest way to tell whether a target is exercising the parser or bouncing off a guard.
         # The report is the cifuzz-coverage-latest artifact on this run.
@@ -290,6 +324,9 @@ jobs:
       # packages/artifact/README.md). So this lists THIS run's artifacts and fails, naming each,
       # on any it should have made. part30 holds the copies equal and the names to the targets.
       - name: This run stored the fuzz artifacts it made
+        id: kept
+        if: steps.stored.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECT: cifuzz-coverage-latest
@@ -314,3 +351,8 @@ jobs:
             echo "::error::This run stored no artifact named: ${missing[*]:-(nothing was expected)}. ClusterFuzzLite logs a failed upload and goes on, so the step above passed without keeping it."
             exit 1
           fi
+
+      - name: Say what kept this run from fuzzing or storing (a warning)
+        if: steps.stored.outcome == 'failure' || steps.kept.outcome == 'failure'
+        run: |
+          echo "::warning title=ClusterFuzzLite nightly::Nothing was fuzzed, or what was made was not stored: read this run's failed step. It holds no update back."

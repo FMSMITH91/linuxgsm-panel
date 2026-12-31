@@ -237,7 +237,7 @@ def _s2_full(host, su):
        (code, bool(quadlet), _forward319(quadlet), _file319(stdin, _ws319.EGRESS_HOSTS_FILE),
         "systemctl --user disable --now %s.service 2>/dev/null; rm -f %s; " % (_ws319.EGRESS_UNIT,
                                                                                _ws319.EGRESS_HOSTS_FILE) in sh,
-        _ws319.EGRESS_UNIT in start),
+        any("%s %s.service" % (verb, _ws319.EGRESS_UNIT) in start for verb in ("--now", "restart", "start"))),
        (200, True, None, None, True, False))
     m = _re319.search(r"function lgsm_panel_no_proxy\( \$send, \$uri, \$check \) \{\n\tif \( array\(\) === "
                       r"lgsm_panel_egress_hosts\(\) \) \{\n\t\treturn false;\n\t\}", plugin)

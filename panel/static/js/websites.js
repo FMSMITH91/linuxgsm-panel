@@ -81,13 +81,17 @@
     sites.forEach(function (s) { box.appendChild(WS.card(s)); });
   }
 
+  // Fill a select; what was chosen stays chosen while the new list still has it (the list is read again under an
+  // open form: a failed install's Try again, the proxy installed from the dialog).
   function options(sel, values, labelOf) {
     if (!sel) return;
+    var chosen = sel.options.length ? sel.value : null;
     WS.clear(sel);
     (values || []).forEach(function (v) {
       var o = WS.node('option', null, labelOf ? labelOf(v) : String(v));
       o.value = typeof v === 'object' ? String(v.id) : String(v);
       sel.appendChild(o);
+      if (o.value === chosen) sel.value = chosen;
     });
   }
   function fillAdd(d) {
@@ -114,6 +118,7 @@
       inp.name = 'ws-app';
       inp.id = id;
       inp.value = String(a.key);
+      inp.checked = inp.value === st.app;
       inp.setAttribute('data-action', 'wsPickApp');
       inp.setAttribute('data-args', JSON.stringify([String(a.key)]));
       inp.setAttribute('data-on', 'change');
@@ -394,6 +399,7 @@
     } else {
       row.appendChild(WS.node('span', 'text-success small', WS.T('Done.')));
       holdPass('');       // installed with it: the next site's Create starts without it
+      document.querySelectorAll('#ws-add-customer-id').forEach(function (e) { e.value = ''; });       // and is nobody's until one is chosen
       if (d.site && d.site.enabled) openLinks(row, inst); else offlineRow(row, d, inst);
     }
     var go = WS.node('a', 'btn btn-sm btn-primary', WS.T('Go to the website'));
@@ -440,11 +446,15 @@
 
   // From the add dialog's note (`where` 'add'): the dialog's host; from the proxy card: the card's own host.
   window.wsProxyInstall = function (where) {
-    var host = where === 'add' ? val('ws-add-host-id') : val('wp-host');
+    var id = where === 'add' ? 'ws-add-host-id' : 'wp-host', host = val(id), msg = where === 'add' ? 'ws-add-msg' : 'wp-status';
+    var a = WS.asked(function () { return val(id); }, WS.T('Web proxy'));
     WS.stepUp(function () {
-      WS.say('ws-add-msg', WS.T('Installing the web proxy…'));
+      // One install at a time, said where the button was pressed; load() draws both buttons as they now are.
+      WS.pressable('wsProxyInstall', false);
+      if (a.still()) WS.say(msg, WS.T('Installing the web proxy…'));
       WS.post('/websites/proxy/install', {host_id: host || val('ws-add-host-id') || null}).then(function (d) {
-        WS.done(d);
+        WS.pressable('wsProxyInstall', true);
+        a.done(d, msg);
         load();
       });
     });
@@ -476,6 +486,7 @@
   var WS = window.WS;
   if (!WS || !WS.el('wc-form')) return;
   WS.customerSites = function (sites) {
+    var ticked = WS.customerBody().sites;       // the list is read again under a form being filled in
     var box = WS.clear(WS.el('wc-sites'));
     sites.forEach(function (s) {
       var id = 'wc-site-' + Number(s.id);
@@ -485,6 +496,7 @@
       cb.id = id;
       cb.value = String(Number(s.id));
       cb.setAttribute('data-wc-site', '');
+      cb.checked = ticked.indexOf(Number(s.id)) >= 0;
       var lab = WS.raw('label', 'form-check-label small', s.name);
       lab.htmlFor = id;
       wrap.appendChild(cb);

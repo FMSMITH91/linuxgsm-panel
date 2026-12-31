@@ -11,7 +11,7 @@ from flask_login import current_user, login_required
 from flask_wtf.csrf import CSRFError, generate_csrf
 
 from panel.core import i18n, session_policy
-from panel.core.config import load_config
+from panel.core.config import is_unreadable, load_config
 from panel.core.http import _r23c_error_json, _wants_json, http_error_page, http_error_sentence
 from panel.db.models import db
 from panel.security import account_guard, account_notices
@@ -24,7 +24,8 @@ _UNSAFE = frozenset(("POST", "PUT", "PATCH", "DELETE"))
 
 def register(app):
     cfg = load_config()
-    app.config.setdefault("REQUIRE_2FA", bool(cfg.get("require_2fa")))
+    # None: not known, because config.json did not read. twofa_required then asks for 2FA until it does.
+    app.config.setdefault("REQUIRE_2FA", None if is_unreadable(cfg) else bool(cfg.get("require_2fa")))
     # Customers (websites) must set up 2FA unless a superadmin turned this off; on by default.
     app.config.setdefault("WEBSITES_CUSTOMER_2FA", bool(cfg.get("websites_customer_2fa", True)))
     app.config.setdefault("STEP_UP_MINUTES", session_policy.step_up_minutes(cfg))

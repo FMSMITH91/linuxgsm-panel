@@ -392,7 +392,7 @@ def _guards83(linked):
             "p83u", home + "/new", "x", _files83._create_inner(home + "/new", "file", "p83u", "x")))[0].strip(),
         "download nl": _bash83(_files83._remote_read_command("p83u", False), stdin="cfg\n")[0],
         "download": _bash83(_files83._remote_read_command("p83u", False), stdin="cfg")[0],
-        "tar": _bash83(_files83._remote_read_command("p83u", True) + " | tar tzf -", stdin="foo\n")[0],
+        "tar": _bash83("(" + _files83._remote_read_command("p83u", True) + ") | tar tzf -", stdin="foo\n")[0],
     }
     return out
 

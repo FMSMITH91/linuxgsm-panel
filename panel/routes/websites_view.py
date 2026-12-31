@@ -526,8 +526,10 @@ def _svc_run_file():
 
 def _app(site):
     from panel.core.config import decrypt_secret
-    from panel.services import website_settings
+    from panel.services import website_settings, websites_catalog
+    default = websites_catalog.runtimes().get(site.runtime or "node", {})      # what a new app starts with
     return {"versions": runtime_versions().get(site.runtime or "node", []), "version": site.runtime_version or "",
+            "build_default": str(default.get("build") or ""), "start_default": str(default.get("start") or ""),
             "build": site.build_command or "", "start": site.start_command or "", "port": site.app_port,
             "env_names": website_settings.env_names(site.env_enc, decrypt_secret)}
 

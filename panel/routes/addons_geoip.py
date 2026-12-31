@@ -164,6 +164,12 @@ def visit(gs, path, month):
     return offline
 
 
+def forget(gs_id):
+    """Read server `gs_id` again at the next tick: a B3 install, change or update ended, and may use the database now."""
+    with _DONE_LOCK:
+        _DONE.pop(gs_id, None)
+
+
 def _release(_ra, key, before, why):
     """Free the job slot: this refresh's failure on the card, else what the card showed before it."""
     with _ra._JOBS_LOCK:

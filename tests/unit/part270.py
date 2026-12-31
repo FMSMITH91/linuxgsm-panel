@@ -19,7 +19,7 @@ import json as _json270
 
 from unit.part01 import eq
 from unit.part221 import _node221
-from unit.part249 import _DOM249, _SETTLE249, _cut249, _js249
+from unit.part249 import _DOM249, _SETTLE249, _cut249, _js249, _shell249
 
 # Text read the way a browser reads it: an element's own text and its children's.
 _TEXT270 = r"""
@@ -78,7 +78,7 @@ if _DBH270 is not None:
 _PANEL270 = _js249("panel.js")
 _CD270 = "\n".join(_cut249(_PANEL270, head) for head in (
     "function _cdInputHtml(", "function _cdFillBody(", "function _cdGateConfirm(", "function _cdHost(",
-    "window.confirmDialog = function("))
+    "window.confirmDialog = function(")) + _shell249()
 # An overlay finds only what its own markup holds (an id, a data-… value), as querySelector does.
 _FIND270 = r"""
 function escapeHtml(s){ return String(s); }
