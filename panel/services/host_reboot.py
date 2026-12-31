@@ -1956,6 +1956,17 @@ def _same_boot(remote, recs, meta, ident, now):
     return True
 
 
+def _answered_since(remote_id, sent, now):
+    """Record that a host the panel rebooted answers again, for its alerts as well as its mute.
+
+    The monitor passes less often than this. Left recorded as down, a host that died again before the
+    monitor's next pass had no outage counted, and none was reported once the mute ended.
+    """
+    _reboot_awaiting[remote_id] = {"sent": sent, "back": now}
+    _monitor_state["remotes"][remote_id] = True
+    _monitor_state["remote_misses"].pop(remote_id, None)
+
+
 def _new_boot(remote, recs, meta, ident, now):
     """The host rebooted: once it has settled, bring back what the plan says."""
     if not meta.get("boot_seen"):
@@ -1964,7 +1975,7 @@ def _new_boot(remote, recs, meta, ident, now):
         # work (another host's starts) can take minutes, and it would put the boot too early and
         # make "within" false. The read is a moment before this, so this is never too early.
         _mark_all(recs, boot_seen=max(sent, time.time() - float(ident.get("uptime") or 0)))
-        _reboot_awaiting[remote.id] = {"sent": sent, "back": now}
+        _answered_since(remote.id, sent, now)
         _rbhold_remark_unplanned(remote.id)
     up = float(ident.get("uptime") or 0)
     if not ((up >= SETTLE_UPTIME and ident.get("state") != "starting") or up >= SETTLE_UPTIME_MAX):
@@ -2243,7 +2254,7 @@ def _bare_job_step(remote, job, now):
 def _bare_answered(remote, job, ident, now, sent):
     """(text, ok) once the bare job has an answer, else None."""
     if job.get("boot") and ident["boot"] != job["boot"]:
-        _reboot_awaiting[remote.id] = {"sent": sent, "back": now}
+        _answered_since(remote.id, sent, now)
         _rbhold_remark_unplanned(remote.id)
         # From the uptime as read just now, not the tick's `now` (see _new_boot).
         boot = time.time() - float(ident.get("uptime") or 0)
