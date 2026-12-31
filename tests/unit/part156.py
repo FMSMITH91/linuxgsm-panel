@@ -319,8 +319,8 @@ check("A10 M switch-branch: a branch other than main whose tip is not a signed r
       repr(_no156))
 check("A10 M switch-branch: a signed tip is switched to, handed to the installer by its full id (what was "
       "checked is what is installed), and the message no longer says it installs the tip 'as it is'",
-      _yes156[0][0] is True and _yes156[2] == [(_TIP156, "test-x")] and _yes156[1] == {"panel_branch": "test-x"}
-      and "AS IT IS" not in _yes156[0][1] and "signed release" in _yes156[0][1], repr(_yes156))
+      _yes156[0][0] is True and _yes156[2] == [(_TIP156, "test-x")] and _yes156[1]["panel_branch"] == "test-x"
+      and _yes156[1]["panel_branch_switch"]["previous"] == "main" and "AS IT IS" not in _yes156[0][1] and "signed release" in _yes156[0][1], repr(_yes156))
 _newcat156 = (_read156("panel", "translations", "es", "r37c.json")
               + _read156("panel", "translations", "fr", "r37c.json"))
 check("A10 M switch-branch: its sentences (refusal, switching, the dialog's) have es and fr entries",

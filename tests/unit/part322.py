@@ -624,6 +624,11 @@ def _s9_sites(st):
     from panel.services import game_updates as _gu      # its daily game check reads every server: part323's
     _p9_patch(_gu, "check_pass", lambda now=None: None)
     _p9_patch(_sw322, "recent_requests", lambda remote, site: 2)
+    # What earlier parts left makes the pass skip these sites: a site of the same id marked as tried tonight, or an
+    # "Update everything safe now" of theirs still running (the pass then does nothing at all).
+    _ua._DONE.clear()
+    if _ua.RUN_LOCK.acquire(timeout=60):
+        _ua.RUN_LOCK.release()
     _ua.tick(_p9)
     su = _Client322(st.su.id)
     rows, body = _updates322(su)
