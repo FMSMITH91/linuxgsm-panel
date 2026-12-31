@@ -1635,15 +1635,21 @@ def _last_line(out):
 
 
 def _json_int(v):
-    """`v` when it is already an int (a decoded JSON number), else None.
+    """`v` when it is already an int (a decoded JSON number) a server could really have, else None.
+
+    The number is the game server's to choose, so it is held to 0..COUNT_MAX (OWASP Input Validation Cheat
+    Sheet, "Implementing Input Validation": a minimum and maximum for a number). One past 2**63 cannot be
+    stored: it failed the usage history of every server and host saved in the same pass.
 
     Not named _int_or_none: game.py has one that PARSES, and the package resolves a name to the
     first submodule defining it — cron before game — so a second one here would silently replace
     it for every `ssh_manager._int_or_none` reader.
     """
-    return v if isinstance(v, int) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= COUNT_MAX else None
 
 
+# The most players, or player slots, a game server is believed to have.
+COUNT_MAX = 999999
 _DECIMAL_TEXT = re.compile(r"[0-9]{1,9}\Z")
 
 
@@ -1656,10 +1662,8 @@ def _json_capacity(v):
     is `.players|length`, a number by construction, and one that is not stays unknown. A bool is
     not a capacity, although Python calls it an int.
     """
-    if isinstance(v, bool):
-        return None
     if isinstance(v, str) and _DECIMAL_TEXT.match(v.strip()):
-        return int(v.strip())
+        v = int(v.strip())
     return _json_int(v)
 
 
