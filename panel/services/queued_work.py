@@ -59,7 +59,7 @@ def drop_refused_power(app, gs):
         return False
     gs.stop_pending = gs.restart_pending = False
     db.session.commit()
-    _said(app, gs, "%s_server" % action, "queued %s %s" % (action, why))
+    _said(app, gs, action, why)
     return True
 
 
@@ -70,12 +70,14 @@ def drop_refused_update(app, gs):
         return False
     gs.update_pending = False
     db.session.commit()
-    _said(app, gs, "update_skipped", "queued update %s" % why)
+    _said(app, gs, "update", why)
     return True
 
 
-def _said(app, gs, action, detail):
+def _said(app, gs, action, why):
     from panel.routes._shared import _console_push
     from panel.security.auth import log_action
-    log_action(None, action, target=gs.name, actor="when empty", server=gs, success=False, detail=detail)
+    detail = "queued %s %s" % (action, why)
+    log_action(None, "update_skipped" if action == "update" else "%s_server" % action, target=gs.name,
+               actor="when empty", server=gs, success=False, detail=detail)
     _console_push(app, gs.id, "[panel] %s" % detail)

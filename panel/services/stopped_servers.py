@@ -313,8 +313,9 @@ def _give_up(app, gs, entry, why):
     _change(gs.id, lambda old: dict(old, gave_up=True) if old else None)
     why = str(why).strip()[:250]
     update = entry.get("job") == UPDATE
-    action = {UPDATE: "update_left_stopped", RESTORE: "game_backup_restore"}.get(entry.get("job"), "wipe_server")
-    log_action(None, action, target=gs.name, server=gs, success=False,
+    restore = entry.get("job") == RESTORE
+    log_action(None, "update_left_stopped" if update else "game_backup_restore" if restore else "wipe_server",
+               target=gs.name, server=gs, success=False,
                actor=entry.get("who") or "the panel", detail="%s had stopped it: left stopped: %s" % (_what(entry), why))
     text = "%s was stopped by %s and could not be started again: %s" % (gs.name, _what(entry), why)
     if update:
