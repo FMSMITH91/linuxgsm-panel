@@ -760,7 +760,12 @@ password again after**), as the firewall and a game server's delete do.
 One thing at a time: while a site is being set up, updated, backed up, restored from a backup or deleted, another of
 those on the same site (a second click, another tab, the nightly window), **Start**, **Restart**, **Put it online**
 and a Save on its tabs are refused with what is running, and a Delete pressed twice removes the site once. **Stop**
-always works.
+always works. Changing the site's files (on the Files tab or over SFTP) is refused too while the site is being set up,
+updated, changed, restored or deleted, because such a change could be lost; reading them goes on, and a backup stops nothing.
+
+If the host stops answering while a database is created or its password is changed, the panel asks again. What it still
+can't tell it says: add the database again with the same name (the panel takes over the one it made), or reset the
+password again.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
