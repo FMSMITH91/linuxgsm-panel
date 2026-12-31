@@ -6,7 +6,7 @@ from flask import (jsonify)
 from flask_login import (current_user, login_required)
 from panel.ops.ssh_manager import (auth_key_hint, close_connection, remote_bootstrap_tailscale,
     remote_check_tailscale, remote_install_tailscale, remote_migrate_to_tailscale,
-    remote_tailscale_finalize, remote_tailscale_up_url, tailscale_routes_problem)
+    remote_tailscale_finalize, remote_tailscale_up_url, r1231_migrated_public_ssh, tailscale_routes_problem)
 from panel.ops import tailscale_integration as ts
 from panel.security.auth import (MANAGE_REMOTES, get_host_remote, get_remote, log_action,
     permission_required)
@@ -309,21 +309,27 @@ def _register_key_join_and_migrate(app):
             with ExitStack() as claims:
                 # Tailscale SSH is port 22 on the tailnet address: refused when another row is that
                 # host, and the address claimed from that answer, across the Tailscale SSH test and
-                # the port 22 deletes, to the store (remotes.r36j_host_claim).
+                # the store, to the port 22 deletes (remotes.r36j_host_claim).
                 claim, old_host = [], remote.host
                 new_host, status = remote_migrate_to_tailscale(
                     remote, refuse=lambda host: _r36j_claim(claims, claim, host, remote.id))
                 refused = _tsmigrate_unusable(new_host, status) or _r36j_store_migration(remote, new_host, claim)
                 if refused:
                     return refused
-            close_connection(remote)
+                close_connection(remote)
+                # Stored first: a store that failed after the close left the row on an address nobody could
+                # reach. Then closed, and read back.
+                closed, said = r1231_migrated_public_ssh(remote)
 
             log_action(current_user, "remote_tailscale_migrate",
                        target=remote.name,
-                       detail=f"{old_host} -> {new_host} (Tailscale SSH)", remote=remote)
+                       detail=f"{old_host} -> {new_host} (Tailscale SSH); public SSH "
+                              + ("closed" if closed else "NOT confirmed closed"), remote=remote)
             return jsonify({
                 "success": True,
-                "message": i18n.tr("Migrated to Tailscale SSH: {host}", host=new_host),
+                "message": i18n.tr(i18n.Sentences(
+                    i18n.Sentence("Migrated to Tailscale SSH: {host}.", host=new_host), said)),
+                "public_ssh_closed": closed,
                 "old_host": old_host,
                 "new_host": new_host,
                 "tailscale_ip": status.get("tailscale_ip", ""),

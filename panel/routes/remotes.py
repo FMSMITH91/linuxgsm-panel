@@ -19,6 +19,7 @@ from panel.core.validation import (EDITABLE_AUTH_METHODS, HOST_RE, canonical_hos
     MIN_PORT, SAFE_LABEL_RE, _port_or, host_key_fingerprint_arg, host_key_sha256, ip_address_or_none,
     key_text_problem)
 from panel.core.panel_state import (forget_rows)
+from app import (_apply_whitelist_to_remotes, _security_whitelist)
 from panel.routes import databases as _dbr
 from panel.routes._shared import (REAUTH_BLOCKED_MSG, _begin_bootstrap, reauth_password)
 from contextlib import contextmanager
@@ -603,11 +604,17 @@ def _register_remote_delete_and_test(app):
         # The row's own host_key, not `or ""`: that turns an UNREADABLE pin into "no pin", i.e.
         # first contact, and the stored credential was offered to whoever answered.
         _seen_key = []
+        tested = (remote.host, remote.port, remote.username, remote.auth_method)
         success, msg = ssh_test_connection(
             dial, remote.port, remote.username,
             remote.auth_method, decrypt_secret(remote.auth_credential),
             host_key=remote.host_key, captured=_seen_key,
         )
+        # The test takes seconds, and the row may have been edited meanwhile: what this login learned (its key,
+        # whether it answered) belongs to the address that was tested, not to the one the row names now.
+        db.session.refresh(remote)
+        if (remote.host, remote.port, remote.username, remote.auth_method) != tested:
+            return _form_err("This host was changed while it was being tested. Test it again.", "manage_remotes")
         # A host with no pin yet (added before enrolment stored one, or just re-trusted) is pinned
         # by this login, exactly as its next connection would pin it.
         if (success and _seen_key and not remote.host_key
@@ -870,6 +877,15 @@ def _grant_to_creator_groups(remote):
         db.session.commit()
 
 
+def _r1231_send_whitelist(app, remote_id):
+    """A host added as it is: its fail2ban learns the panel's whitelist now, not at the panel's next start.
+
+    One that is prepared gets it from Prepare & Secure.
+    """
+    if _security_whitelist():
+        threading.Thread(target=_apply_whitelist_to_remotes, args=(app,), kwargs={"only": remote_id}, daemon=True).start()
+
+
 def _after_add_remote(app, remote, name, lgsm_user, reachable):
     """Scan the new host or start preparing it, as the form asked, and say what happened."""
     # Setup type. "fresh" runs the full Prepare & Secure bootstrap (updates, UFW, SSH hardening,
@@ -880,6 +896,7 @@ def _after_add_remote(app, remote, name, lgsm_user, reachable):
     if setup_type not in ("fresh", "existing"):
         setup_type = "fresh" if request.form.get("auto_bootstrap", "on") == "on" else "existing"
     if setup_type == "existing":
+        _r1231_send_whitelist(app, remote.id)
         if not reachable:
             return _form_ok(i18n.tr("Remote '{name}' added, but your groups don't grant access to it — "
                                     "an administrator has to grant it before you can manage or scan "

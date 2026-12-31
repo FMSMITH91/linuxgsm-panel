@@ -477,7 +477,7 @@ function _tsMigrateOffer(remoteId) {
 
 function migrateToTailscale(remoteId) {
   confirmDialog({title:'Migrate to Tailscale SSH', icon:'arrow-repeat', confirmClass:'btn-success', confirmLabel:'Migrate',
-    bodyText:tf('Switch {name} to use Tailscale SSH? The connection will be updated to use the Tailscale IP/DNS name.', {name: _mrHostName(remoteId)}),
+    bodyText:tf('Switch {name} to use Tailscale SSH? The connection will be updated to use the Tailscale IP/DNS name. Public SSH is then closed in its firewall: only devices on your tailnet, and addresses a firewall rule names, can sign in over SSH.', {name: _mrHostName(remoteId)}),
     onConfirm:function(){ _mrStepUp(function(){ _migrateToTailscale(remoteId); }); }});
 }
 function _migrateToTailscale(remoteId) {
@@ -498,7 +498,7 @@ function _migrateToTailscale(remoteId) {
           + '</p>'
           + '<div class="d-flex gap-2 mt-2">'
           + '<button class="btn btn-primary btn-sm"' + _da('refreshRemotesAndClose') + '><i class="bi bi-check-lg"></i> Done</button>'
-          + '<button class="btn btn-danger btn-sm"' + _da('closePort22', [remoteId]) + '><i class="bi bi-shield-lock"></i> Close public SSH (UFW)</button>'
+          + (data.public_ssh_closed ? '' : '<button class="btn btn-danger btn-sm"' + _da('closePort22', [remoteId]) + '><i class="bi bi-shield-lock"></i> Close public SSH (UFW)</button>')
           + '</div>');
       } else {
         setModalBody('<div class="text-danger"><i class="bi bi-x-circle"></i> ' + escapeHtml(data.message) + '</div>');
@@ -551,6 +551,7 @@ function showBootstrap(remoteId, name) {
     + '<div class="form-check mb-2">'
     + '<input type="checkbox" id="bootstrap-ufw" class="form-check-input" checked>'
     + '<label class="form-check-label small" for="bootstrap-ufw">Configure UFW (deny incoming, keep SSH reachable the way it is now)</label>'
+    + '<div class="form-text">On a server whose firewall is off, SSH is open to everyone now. Afterwards only this panel\'s address and addresses its firewall rules already allow can reach SSH: add your own address on its Network tab.</div>'
     + '</div>'
     + '<div class="form-check mb-2">'
     + '<input type="checkbox" id="bootstrap-public-ssh" class="form-check-input">'

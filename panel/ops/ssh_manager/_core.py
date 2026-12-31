@@ -67,8 +67,10 @@ def register_remote_cache(mapping):
     return mapping
 
 
-def forget_remote_caches(remote_id):
+def forget_remote_caches(remote_id, keep_locks=False):
     """Drop every per-remote memo for `remote_id`. Safe to call for an id nothing cached.
+
+    `keep_locks` leaves the locks some of the maps hold: the host is still there, and someone may hold one.
 
     TUPLE keys are handled as well as bare ids. Several of these memos are keyed by
     (remote id, port) or (remote id, user) — `m.pop(remote_id)` could never reach those, so
@@ -76,9 +78,8 @@ def forget_remote_caches(remote_id):
     worse than not registering it. A tuple containing the id is dropped; the worst a coincidence
     costs (a port that happens to equal a deleted host's id) is one re-read.
     """
-    for m in _remote_caches:
-        m.pop(remote_id, None)
-        for key in [k for k in list(m) if isinstance(k, tuple) and remote_id in k]:
+    for m, key in [(m, k) for m in _remote_caches for k in list(m) if remote_id in (k if isinstance(k, tuple) else (k,))]:
+        if not (keep_locks and hasattr(m.get(key), "acquire")):
             m.pop(key, None)
 
 
@@ -244,6 +245,10 @@ def _register_remote_invalidation():
                        for a in _CONN_IDENTITY_ATTRS + _CONN_AUTH_ATTRS):
                 return      # a rename or a stats-cache write must not churn the pool
             _conn_changes.note(target)      # before the closes, which yield
+            if any(state.attrs[a].history.has_changes() for a in ("host", "port")):
+                # Another machine may answer now: its release, hardware, Ubuntu Pro state and query address
+                # are read again, instead of the old one's for up to a day.
+                forget_remote_caches(target.id, keep_locks=True)
             # The key this ROW opened (correct even when host/user/port have just been rewritten),
             # and the key it spells NOW (the case where only the credential moved).
             _close_key(_remote_conn_keys.get(target.id))

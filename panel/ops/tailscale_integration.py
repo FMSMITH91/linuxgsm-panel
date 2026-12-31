@@ -1070,9 +1070,14 @@ def install_tailscale_local():
     on the far side and the caller supplies nothing.
     """
     try:
-        out, err, rc = _so._run_verb("tailscale-install", [], timeout=180, merge_stderr=False)
+        # Longer than the helper's own limits for it (120 s for the download, 600 s for the installer): the
+        # helper runs on after the panel stops waiting, and at 180 s a slow install read as a failed one.
+        out, err, rc = _so._run_verb("tailscale-install", [], timeout=780, merge_stderr=False)
         with _cache_lock:
             _cache["info"] = None
+        if rc < 0:
+            return False, i18n.tr("The install did not finish in time and may still be running. Wait a few minutes and "
+                                  "reload this page before pressing Install again.")
         return rc == 0, ((out or "") + (err or ""))[-1500:]
     except Exception:
         # This message is echoed back to /api/tailscale/install — keep the raw

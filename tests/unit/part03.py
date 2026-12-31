@@ -4498,13 +4498,14 @@ try:
           "closed on %s" % (_mig_closed,))
     check("tailscale migrate: ...and passes the real reason back", "ACL" in (_why2 or ""), _why2)
 
-    # 3. The control: verified both ways, so the migration proceeds and closes the port.
+    # 3. The control: verified both ways, so the migration proceeds. The port is closed by the route, after the
+    #    row is stored (part358).
     _mig_closed.clear()
     _sm_hosts.ssh_test_connection = lambda *a, **k: (True, "Tailscale SSH connection successful")
     _h3, _ = _sm_hosts.remote_migrate_to_tailscale(_mig_srv)
     check("tailscale migrate: a verified tailnet path DOES migrate",
           _h3 == "host.tail1234.ts.net", "got %r" % (_h3,))
-    check("tailscale migrate: ...and only then closes port 22", _mig_closed == [7001],
+    check("tailscale migrate: ...and leaves closing port 22 to its caller, once the row is stored", not _mig_closed,
           "closed %s" % (_mig_closed,))
 finally:
     (_sm_hosts.remote_check_tailscale, _sm_hosts._tailscale_conn_state,

@@ -2449,9 +2449,9 @@ try:
     _w = _wire(verbs={"ufw-delete-allow-port": ConnectionError("dropped")})
     _mg = _H.remote_migrate_to_tailscale(_p8_srv(username="admin", auth_method="key"))
     check("migrate: no MagicDNS name -> the FIRST Tailscale address; the login is proven over "
-          "Tailscale SSH before port 22 closes; a raising close is not fatal",
+          "Tailscale SSH, and closing port 22 is left to the caller",
           _mg[0] == "100.64.0.5" and _mig_probe == [("100.64.0.5", 22, "admin", "tailscale")]
-          and _w.verbs_called("ufw-delete-allow-port") == [("ufw-delete-allow-port", ["22/tcp"])],
+          and not _w.verbs_called("ufw-delete-allow-port"),
           "result=%r probe=%r" % (_mg, _mig_probe))
     _H.ssh_test_connection = lambda *a, **k: (False, "Tailscale SSH denied")
     _w = _wire()
@@ -3005,7 +3005,7 @@ _RV_NAMES = ("current_user", "get_remote", "get_host_remote", "get_game", "GameS
              "remote_ufw_status", "remote_ufw_allow_game_port", "remote_ufw_allow_game_ports",
              "detect_game_ports", "remote_uptime", "remote_os_run_updates", "remote_os_update_start",
              "remote_reboot_required", "can_access_remote",
-             "has_permission", "host_specs", "_sm", "_hr", "r36j_host_claim", "_fwb_open_note")
+             "has_permission", "host_specs", "_sm", "_hr", "r36j_host_claim", "_fwb_open_note", "_r1231_quiet")
 _rv_saved = {n: getattr(_rv, n) for n in _RV_NAMES}
 _rv_auth_saved = {"current_user": _rv_auth.current_user}
 _rv_rwe_ids = []
@@ -3099,6 +3099,7 @@ try:
     _rv.remote_ufw_limit_port = lambda remote, port, proto, limit=True: (
         _fw_calls.append(("limit", port, proto, limit)), (True, "limited"))[1]
     _rv._fwb_open_note = lambda *a: None     # the open's read-back of the rules (part136)
+    _rv._r1231_quiet = lambda *a: None       # its rate limits before and after, One source's blocks (part358)
     _rv.remote_ufw_close_port = lambda remote, port, proto: (
         _fw_calls.append(("close", port, proto)), (True, "closed"))[1]
     for _path, _js, _want in (("open", {"protocol": "udp"}, "Port required"),

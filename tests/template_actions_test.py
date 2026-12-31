@@ -3954,7 +3954,7 @@ check(len(_pro) > 150 and len(_wpr) > 400 and "boot_id" in _wpr,
       "extractor got %r / %r — the checks below would prove nothing" % (_pro[:40], _wpr[:40]))
 check("after.current_sha !== before.current_sha ? 'moved' : 'unchanged'" in _pro
       and "after.branch === targetBranch ? 'moved' : 'unchanged'" in _pro
-      and "/rolled back|rolling back/i" in _pro,
+      and "/rolled back|rolling back|update aborted" in _pro,
       "js: a panel restart counts as applied only when the commit (or branch) moved and no rollback ran",
       "panelRestartOutcome no longer compares the version before and after")
 _wpr_moved = _js_block_after(_wpr, "if(outcome==='moved'){") or ""

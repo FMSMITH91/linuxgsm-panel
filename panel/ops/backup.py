@@ -1548,6 +1548,10 @@ def _dispatch_restore(stage, name, safety, typed):
                 return True, _restore_started_msg(name, safety, typed)
             _log.error("restore verb failed: rc=%s %s", rc, (err or out or "")[:200])
             shutil.rmtree(stage, ignore_errors=True)
+            from panel.ops import system_ops as _so
+            if rc == _so.R1231_INSTALL_RUNNING_RC:
+                return False, ("A panel update is being installed right now — restore once it has "
+                               "finished.")
             return False, "Could not start the restore."
         # Pre-helper fallback, unchanged in shape: a host that has not re-run install.sh as root
         # still needs to be able to restore, and a per-user install restores this way (above).
