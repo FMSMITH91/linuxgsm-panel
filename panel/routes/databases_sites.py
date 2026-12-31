@@ -257,7 +257,8 @@ def register(app):
         with _d.database_claim(r.id, "password") as other:
             if other is not None:
                 return _busy_refusal(site, r, other, "website_db_password")
-            return databases_sites_reset.reset(site, r)
+            # Held: a restore beside it could leave the settings file and the database with different passwords.
+            return _w.run_held(site, "change", lambda held: databases_sites_reset.reset(held, r))
 
     @app.route("/websites/<int:site_id>/databases/<int:db_id>/delete", methods=["POST"])
     @login_required

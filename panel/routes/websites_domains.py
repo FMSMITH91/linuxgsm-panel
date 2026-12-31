@@ -884,7 +884,8 @@ def register(app):
     @login_required
     def website_domain_add(site_id):
         site = _wa.site_for(current_user, site_id, _w.manage_perm(site_id))
-        return _add(site, _w.body())
+        # Held: adding an address may rewrite WordPress's or install the site again, never beside a restore or an update.
+        return _w.run_held(site, "change", lambda held: _add(held, _w.body()))
 
     @app.route("/websites/<int:site_id>/domains/remove", methods=["POST"])
     @login_required
