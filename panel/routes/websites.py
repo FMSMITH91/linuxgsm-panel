@@ -64,6 +64,7 @@ S_STRANDED = "The panel stopped before this website was finished. Delete it and 
 S_BUSY = "This website is still being set up. Wait until that finishes (or fails), then delete it."
 S_GONE = "This website was removed."
 S_REMOVING = "This website is being removed, or its removal stopped part-way. Delete it again."
+S_STILL_ONLINE = "The website is still online: the web proxy did not take the change."
 S_RETRY_APP = "This app's install did not finish, so it cannot be set up again here. Delete the website and add it again."
 STATUS_FRESH = 10                 # seconds a site's status probe is reused
 _STATUS = {}                      # site id -> (monotonic time, probe dict)
@@ -1026,7 +1027,12 @@ def _admin_routes(app):
         site.enabled = False
         db.session.commit()
         ok, said = reconcile_proxy(site.remote)
-        return acted(site, "website_disable", ok, said or "The website is offline.", "taken offline")
+        if ok:
+            return acted(site, "website_disable", True, said or "The website is offline.", "taken offline")
+        # The host still serves it: the page says so and keeps its Take offline button.
+        site.enabled = True
+        db.session.commit()
+        return acted(site, "website_disable", False, i18n.Sentences(S_STILL_ONLINE, said))
 
     @app.route("/websites/<int:site_id>/delete", methods=["POST"])
     @login_required

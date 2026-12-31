@@ -2,5 +2,7 @@
   "The host already has a website account of the name this website would get, with another website's files in it, so nothing was installed and nothing there was changed. Delete this website here, then add it again.": "L'hôte a déjà un compte de site web portant le nom que ce site aurait, avec les fichiers d'un autre site web : rien n'a été installé et rien n'y a été modifié. Supprimez ce site web ici, puis ajoutez-le à nouveau.",
   "The host's website accounts could not be read, so nothing was made. Check the host, then try again.": "Les comptes de sites web de l'hôte n'ont pas pu être lus : rien n'a été créé. Vérifiez l'hôte, puis réessayez.",
   "Website accounts on this host that no website here has: {names}. Each may hold the files of a website this panel no longer knows. The panel never deletes them by itself.": "Comptes de sites web sur cet hôte qu'aucun site web d'ici ne possède : {names}. Chacun peut contenir les fichiers d'un site web que ce panneau ne connaît plus. Le panneau ne les supprime jamais de lui-même.",
-  "This website is being stopped right now. Try again when that has finished.": "Ce site web est en cours d'arrêt. Réessayez lorsque ce sera terminé."
+  "This website is being stopped right now. Try again when that has finished.": "Ce site web est en cours d'arrêt. Réessayez lorsque ce sera terminé.",
+  "The website is still online: the web proxy did not take the change.": "Le site web est toujours en ligne : le proxy web n'a pas pris la modification en compte.",
+  "The domain was not removed: the web proxy did not take the change.": "Le domaine n'a pas été supprimé : le proxy web n'a pas pris la modification en compte."
 }
