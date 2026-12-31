@@ -577,7 +577,7 @@ def _r40_action_blocked(gs, remote, action):
     from panel.services import host_reboot as _hr
     if _hr.reboot_busy(remote.id):
         return _hr.busy_message(remote.display_name)
-    return _r39a_wipe_refusal(gs.id, gs.name, action)
+    return _r39a_wipe_refusal(gs.id, gs.name, action) or (_stopped.stop_refusal(gs) if action == "stop" else None)
 
 
 def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_gate=None):
@@ -611,9 +611,6 @@ def _run_action(app, gs, remote, action, actor, origin=None, on_done=None, port_
     if action in ("start", "stop", "restart") and gs.reboot_restore:
         _hr.exclude_row(gs, actor, action, origin=origin)
     if action == "stop":
-        waits = _stopped.stop_refusal(gs)
-        if waits:
-            return False, waits
         _stopped.person_acts(gs)    # before the no-op refusal: a server a job left stopped is to stay stopped
     # A power action that is already a no-op is refused — see _noop_power_refusal.
     refusal = _pck_power_refusal(gs, remote, action, actor, port_gate)

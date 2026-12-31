@@ -1350,6 +1350,16 @@ def _backup_in_progress(sid):
     return bool((_bst and _bst.get("running")) or _button_backup_running(sid))
 
 
+def _settle_idle(gs):
+    """Clear the queued stop or restart of `gs`, read as stopped; not of one a job has down and starts again."""
+    from panel.services import stopped_servers as _stopped
+    if _stopped.comes_back(gs):
+        return                  # what was queued still counts once it runs again
+    _queued_action_failures.pop(gs.id, None)
+    gs.restart_pending = gs.stop_pending = False
+    db.session.commit()
+
+
 def _settle_queued_action(app, gs):
     """Clear a queued stop/restart whose server is stopped; run it once the server is online and empty."""
     # distinguish_unresponsive, because this loop is deciding whether there is
@@ -1368,12 +1378,7 @@ def _settle_queued_action(app, gs):
         _gur.settle_queued(app, gs, decision)       # "Update when empty": stopped or empty, it runs now
         return
     if decision == "idle":
-        from panel.services import stopped_servers as _stopped
-        if _stopped.comes_back(gs):
-            return              # a job of the panel's has it down and starts it again: what was queued still counts
-        _queued_action_failures.pop(gs.id, None)
-        gs.restart_pending = gs.stop_pending = False
-        db.session.commit()
+        _settle_idle(gs)
     elif decision == "restart":
         # Registered for the run, then the wipe and the backups asked again: the status and player
         # reads above take seconds, and _r37b_queued_ready asked before them. A wipe waits on this

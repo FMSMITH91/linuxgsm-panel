@@ -1915,8 +1915,7 @@ _ID_REFS_WITHOUT_FK = {
 # shape.
 _LIGHT_MIGRATIONS = {
     ("game_server", "commands"): "ALTER TABLE game_server ADD COLUMN commands TEXT DEFAULT '[]'",
-    ("game_server", "daily_restart_at"):
-        "ALTER TABLE game_server ADD COLUMN daily_restart_at VARCHAR(5) DEFAULT '05:00'",
+    ("game_server", "daily_restart_at"): "ALTER TABLE game_server ADD COLUMN daily_restart_at VARCHAR(5) DEFAULT '05:00'",
     ("game_server", "query_type"): "ALTER TABLE game_server ADD COLUMN query_type VARCHAR(40)",
     ("game_server", "daily_restart"): "ALTER TABLE game_server ADD COLUMN daily_restart BOOLEAN DEFAULT 0",
     ("game_server", "notify_when_empty"): "ALTER TABLE game_server ADD COLUMN notify_when_empty BOOLEAN DEFAULT 0",
@@ -1934,8 +1933,7 @@ _LIGHT_MIGRATIONS = {
     ("game_server", "install_error"): "ALTER TABLE game_server ADD COLUMN install_error TEXT DEFAULT ''",
     # NULL on upgrade: a reason recorded before this column shows as the English it was written in.
     ("game_server", "install_error_i18n"): "ALTER TABLE game_server ADD COLUMN install_error_i18n TEXT",
-    ("game_server", "install_retryable"):
-        "ALTER TABLE game_server ADD COLUMN install_retryable BOOLEAN DEFAULT 1",
+    ("game_server", "install_retryable"): "ALTER TABLE game_server ADD COLUMN install_retryable BOOLEAN DEFAULT 1",
     ("game_server", "content_games"): "ALTER TABLE game_server ADD COLUMN content_games TEXT DEFAULT ''",
     # NULL on upgrade: no reboot the panel made before this column existed has anything to restore.
     ("game_server", "reboot_restore"): "ALTER TABLE game_server ADD COLUMN reboot_restore TEXT",
@@ -1959,8 +1957,7 @@ _LIGHT_MIGRATIONS = {
     ("remote_server", "stats_cache"): "ALTER TABLE remote_server ADD COLUMN stats_cache TEXT DEFAULT ''",
     ("remote_server", "pro_cache"): "ALTER TABLE remote_server ADD COLUMN pro_cache TEXT DEFAULT ''",
     ("remote_server", "host_key"): "ALTER TABLE remote_server ADD COLUMN host_key TEXT DEFAULT ''",
-    ("remote_server", "timezone"):
-        "ALTER TABLE remote_server ADD COLUMN timezone VARCHAR(64) DEFAULT ''",
+    ("remote_server", "timezone"): "ALTER TABLE remote_server ADD COLUMN timezone VARCHAR(64) DEFAULT ''",
     ("user", "totp_secret"): "ALTER TABLE user ADD COLUMN totp_secret TEXT",
     ("user", "totp_enabled"): "ALTER TABLE user ADD COLUMN totp_enabled BOOLEAN DEFAULT 0",
     ("user", "auth_epoch"): "ALTER TABLE user ADD COLUMN auth_epoch INTEGER DEFAULT 0",
@@ -1980,8 +1977,7 @@ _LIGHT_MIGRATIONS = {
     # DEFAULT 0: every account that already exists chose its own password, or has been using
     # whatever it was given for long enough that a forced change on upgrade would be a surprise
     # rather than a protection. The flag only ever starts true for a password set from now on.
-    ("user", "must_change_password"):
-        "ALTER TABLE user ADD COLUMN must_change_password BOOLEAN DEFAULT 0 NOT NULL",
+    ("user", "must_change_password"): "ALTER TABLE user ADD COLUMN must_change_password BOOLEAN DEFAULT 0 NOT NULL",
     # Empty on upgrade: the panel never stored past passwords, so there is no history to
     # backfill. It starts filling on the next change each account makes.
     ("user", "password_history"): "ALTER TABLE user ADD COLUMN password_history TEXT DEFAULT ''",

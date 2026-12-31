@@ -2764,6 +2764,21 @@ def _r25b_uninstall_claimed(app, gs, remote, server_id, name):
     return _uninstall_claimed(app, gs, remote, server_id, name)
 
 
+def _account_left_reply(remote, short_name, name, answer):
+    """The uninstall's answer when `userdel` (its `answer`: out, err, rc) has not removed the account: the row stays."""
+    out, err, rc = answer
+    if rc == -1:        # no exit code: userdel runs as root and goes on by itself, so it did not fail
+        return _index_reply(i18n.tr(
+            "{host} has not said that the '{user}' account is removed: large game files take a while. '{name}' stays "
+            "in the panel until then. Uninstall it again in a few minutes to finish.",
+            host=remote.display_name, user=short_name, name=name), False, "warning", 409)
+    _em = i18n.tr("Could not remove the '{user}' account on {host}, so '{name}' has been left in "
+                  "place — nothing was deleted from the panel. {why}",
+                  user=short_name, host=remote.display_name, name=name,
+                  why=readable_reason(err or out or "userdel exited %d" % rc)[:200])
+    return _index_reply(_em, False, "danger", 502)   # the host's userdel failed
+
+
 # `userdel -r` deletes the game's files and its backups with the account: many minutes on a slow disk.
 _USERDEL_TIMEOUT = 900
 
@@ -2827,17 +2842,8 @@ def _uninstall_claimed(app, gs, remote, server_id, name):
                                           timeout=_USERDEL_TIMEOUT)
         _gone = rc in (0, 6, 12)
         log_action(current_user, "uninstall_server", target=gs.name, success=_gone, server=gs)
-        if rc == -1:        # no exit code: userdel runs as root and goes on by itself, so it did not fail
-            return _index_reply(i18n.tr(
-                "{host} has not said that the '{user}' account is removed: large game files take a while. '{name}' stays "
-                "in the panel until then. Uninstall it again in a few minutes to finish.",
-                host=remote.display_name, user=short_name, name=name), False, "warning", 409)
         if not _gone:
-            _em = i18n.tr("Could not remove the '{user}' account on {host}, so '{name}' has been left in "
-                          "place — nothing was deleted from the panel. {why}",
-                          user=short_name, host=remote.display_name, name=name,
-                          why=readable_reason(err or out or "userdel exited %d" % rc)[:200])
-            return _index_reply(_em, False, "danger", 502)   # the host's userdel failed
+            return _account_left_reply(remote, short_name, name, (out, err, rc))
         if rc == 12:
             fw_notes.append(i18n.Sentence("The account was removed but its home directory could not "
                                           "be — check /home/{user} on the host.", user=short_name))

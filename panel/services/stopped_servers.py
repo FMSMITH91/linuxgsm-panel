@@ -203,22 +203,25 @@ def _recover_one(app, gs_id):
         return
     if time.monotonic() < _next.get(gs_id, 0) or _busy(gs):
         return
-    refused = _account_refused(gs)
-    if entry.get("gave_up") or time.time() - float(entry.get("at") or 0) > MAX_AGE:
-        _too_late(app, gs, entry, refused)
-        return
-    if refused is not None:
-        if refused:
-            _give_up(app, gs, entry, refused)
-        return
-    if _busy(gs):
-        return                  # asked again: the account's check above went over SSH
+    if not _may_start(app, gs, entry) or _busy(gs):
+        return                  # _busy is asked again: the account's check went over SSH
     # Registered as an action from here (nothing yields between the question and this), so an uninstall, a restore,
     # a wipe, a backup and a reboot of the host all see the start and wait for it.
     with job(gs_id), r36j_route_job(gs_id, "action"):
         outcome, detail = _start(gs)
     if left(gs) is not None:
         _settle(app, gs, entry, outcome, detail)
+
+
+def _may_start(app, gs, entry):
+    """Whether the marked `gs` may be started now; what else its mark needs (dropped, given up) is done here."""
+    refused = _account_refused(gs)
+    if entry.get("gave_up") or time.time() - float(entry.get("at") or 0) > MAX_AGE:
+        _too_late(app, gs, entry, refused)
+        return False
+    if refused:
+        _give_up(app, gs, entry, refused)
+    return refused is None
 
 
 def _too_late(app, gs, entry, refused):
