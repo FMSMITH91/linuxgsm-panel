@@ -354,12 +354,11 @@ def _check(site, row):
     # DNS check changed first, holding the database's one write lock until that lookup answers.
     with db.session.no_autoflush:
         state, addrs, hosts = _dns.check(row.domain, site.remote)
+        if state in _dns.UNREAD:
+            # Nothing was measured: the domain keeps its state and its proof, and a site online stays served.
+            return _checked(row, row.dns_state or "unchecked", addrs, hosts, _dns.state_sentence(state))
         was, before = _own.proven(row), row.owner_proof
-        proof = _own.prove(site, row, state, current_user) if state not in _dns.UNREAD else before
-    if state in _dns.UNREAD:
-        # Nothing was measured: the domain keeps its state and its proof, and a site online stays served.
-        return {"domain": row.domain, "address": row.address, "dns_state": row.dns_state or "unchecked", "answers": addrs,
-                "host": hosts, "owner_proof": row.owner_proof, "message": i18n.tr(_dns.state_sentence(state))}
+        proof = _own.prove(site, row, state, current_user)
     row.dns_state, row.last_check_at = state, utcnow()
     row.dns_cdn = _dns.provider(addrs) if state == "cdn" else ""
     row.owner_proof = proof
@@ -374,6 +373,11 @@ def _check(site, row):
     if _serves_now(site, row, newly, was):
         ok, why = _w.reconcile_proxy(site.remote)
         said = S_SERVED_NOW if ok else why
+    return _checked(row, state, addrs, hosts, said)
+
+
+def _checked(row, state, addrs, hosts, said):
+    """_check's answer for the page."""
     return {"domain": row.domain, "address": row.address, "dns_state": state, "answers": addrs, "host": hosts,
             "owner_proof": row.owner_proof, "message": i18n.tr(said)}
 

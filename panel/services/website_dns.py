@@ -49,15 +49,21 @@ def _address(text):
     return mapped if mapped is not None else ip
 
 
-def resolve(domain, lookup=None):
-    """The addresses `domain` resolves to (A and AAAA), as canonical strings; [] when it resolves to none, None unread."""
-    lookup = lookup or socket.getaddrinfo
+def _answers(domain, lookup):
+    """What `lookup` (getaddrinfo) says of `domain`: its entries, [] for no address, None when it did not answer."""
     try:
-        answers = lookup(domain, None, 0, socket.SOCK_STREAM)
+        return lookup(domain, None, 0, socket.SOCK_STREAM) or []
     except (socket.gaierror, UnicodeError, OSError) as e:
         return None if isinstance(e, socket.gaierror) and e.errno in _NO_ANSWER else []
+
+
+def resolve(domain, lookup=None):
+    """The addresses `domain` resolves to (A and AAAA), as canonical strings; [] when it resolves to none, None unread."""
+    answers = _answers(domain, lookup or socket.getaddrinfo)
+    if answers is None:
+        return None
     out = []
-    for entry in answers or []:
+    for entry in answers:
         ip = _address(entry[4][0]) if len(entry) > 4 and entry[4] else None
         if ip is not None and str(ip) not in out:
             out.append(str(ip))

@@ -357,17 +357,23 @@ def install(remote, site, db=None, start_it=True, restart=True, progress=None):
     """
     progress = progress or _no_progress
     progress("account")
+    ok, out = _account_ready(remote, site)
+    if not ok:
+        return False, out
+    ok, said = _install_made(remote, site, db, start_it, restart, progress)
+    if not ok and "account=created" in out.splitlines():
+        _undo_account(remote, site)
+    return ok, said
+
+
+def _account_ready(remote, site):
+    """The site's account on its host, made on its first install: (ok, the helper's lines or a sentence)."""
     first = getattr(site, "account_held", None) is False or not site.account
     why = runtime_ready(remote) or (_first_refusal(remote, site) if first else None)
     if why:
         return False, why
     ok, out = _first_account(remote, site) if first else _helper(remote, "website-account-create", [site.account])
-    if not ok:
-        return False, out if out == ACCOUNT_TAKEN or _host_said(out) else FAILED
-    ok, said = _install_made(remote, site, db, start_it, restart, progress)
-    if not ok and "account=created" in out.splitlines():
-        _undo_account(remote, site)
-    return ok, said
+    return ok, out if ok or out == ACCOUNT_TAKEN or _host_said(out) else FAILED
 
 
 INSTALL_PARTS = ("account", "image", "container")

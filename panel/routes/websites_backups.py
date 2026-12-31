@@ -79,20 +79,28 @@ def _restore(site, name):
     # The backup asked for is the oldest one as often as not: the safety backup must never push it out.
     ok, said, safety = make_backup(site, spare=name)
     if not ok:
-        said = i18n.Sentences(said, _start_again(site) if was_running else "")
+        said = i18n.Sentences(said, _start_again(site, was_running))
         return _w.acted(site, "website_restore", False, said, "no safety backup, nothing restored")
-    ok, said = _wb.restore(site.remote, site.account, name)
-    if ok:
-        from panel.routes import databases_sites
-        ok, said = databases_sites.restore_after_backup(site)
-    down = _start_again(site) if was_running else ""
+    ok, said = _put_back(site, name)
+    down = _start_again(site, was_running)
     _w.forget_status(site.id)
-    detail = "restored %s (safety backup %s)%s" % (name, safety, "; the website did not start" if down else "") if ok else ""
-    return _w.acted(site, "website_restore", ok and not down, i18n.Sentences(said, down) if down else said, detail)
+    if down:
+        return _w.acted(site, "website_restore", False, i18n.Sentences(said, down), "%s %s; the website did not start" % (
+            "restored" if ok else "not restored:", name))
+    return _w.acted(site, "website_restore", ok, said, "restored %s (safety backup %s)" % (name, safety))
 
 
-def _start_again(site):
+def _put_back(site, name):
+    """The files of backup `name`, then its databases: (ok, sentence)."""
+    from panel.routes import databases_sites
+    ok, said = _wb.restore(site.remote, site.account, name)
+    return databases_sites.restore_after_backup(site) if ok else (ok, said)
+
+
+def _start_again(site, was_running):
     """Start `site` after a restore stopped it, unless someone stopped it meanwhile: "" or why it is down (stored)."""
+    if not was_running:
+        return ""
     ok, said = _w.host_call(_sw.start_unless_stopped, site.remote, site)
     if ok:
         return ""

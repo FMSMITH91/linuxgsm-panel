@@ -164,9 +164,8 @@
     var svc = WS.el('wp-tunnel-service');
     if (svc) svc.textContent = p.tunnel_service || '';
     // Check works before the proxy is installed too: it also names the website accounts no website here has.
-    var b = WS.el('wp-apply');
-    if (b) b.disabled = !p.installed;
-    drawLeft([]);
+    ['wp-apply'].forEach(function (id) { var b = WS.el(id); if (b) b.disabled = !p.installed; });
+    drawLeft(null);
   }
   // The proxy's state as the host reports it (version, running, the tunnel connector's state in tunnel mode).
   window.wsProxyStatus = function () {
@@ -175,7 +174,8 @@
     WS.get('/websites/proxy/status?host_id=' + encodeURIComponent(st.host)).then(function (d) { if (a.still()) drawStatus(d); });
   };
   // Website accounts on the host that no website of this panel has (a restored backup, a panel installed again).
-  function drawLeft(names) {
+  function drawLeft(d) {
+    var names = (d && d.left_accounts) || [];
     WS.show('wp-left', names.length > 0);
     var e = WS.el('wp-left');
     if (e) {
@@ -184,7 +184,7 @@
     }
   }
   function drawStatus(d) {
-    drawLeft((d && d.left_accounts) || []);
+    drawLeft(d);
     if (!d || !d.status_ok) { WS.done(d, 'wp-status'); return; }
     var ACTIVE = {active: 'running', inactive: 'stopped', failed: 'failed', activating: 'starting'};
     var s = d.status || {}, parts = [WS.TF('Caddy {version}: {state}.', {version: s.version || '?', state: WS.T(WS.pick(ACTIVE, s.active, 'state unknown'))})];

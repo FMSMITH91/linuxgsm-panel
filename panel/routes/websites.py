@@ -810,8 +810,11 @@ def _add(data):
     if there is None:
         return say(502, _sw.ACCOUNTS_UNREAD)
     site = new_site(remote, name, kind, group, extra, there)
-    if site is None:
-        return say(403, S_QUOTA)
+    return say(403, S_QUOTA) if site is None else _added(site, remote, kind, group, data)
+
+
+def _added(site, remote, kind, group, data):
+    """_add's end for the new row `site`: its first domain, the audit row, and its install started."""
     dom_said = _first_domain(site, data)
     audit(site, "website_create", "created a %s website on %s%s" % (kind, remote.name, " for %s" % group.name if group else ""))
     start_install(site)
