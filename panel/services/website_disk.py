@@ -204,6 +204,8 @@ def _one(site):
     if got is None:
         return False
     took = time.monotonic() - begun
+    if not _still_there(site):
+        return True
     state = _act(site, got)
     if site.state == "stopped":
         _keep_stopped(site, got)
@@ -232,6 +234,19 @@ def _keep_stopped(site, got):
         if got["active"]:
             log_website_action(None, site, "website_stop", detail="it ran although it is stopped here: %s" % (
                 "stopped again" if ok else "not stopped: %s" % i18n.tr(said)), success=bool(ok), actor=ACTOR)
+
+
+def _still_there(site):
+    """Read `site`'s row again after a reading that took minutes: whether it still has a site to act on.
+
+    Its limit may have been raised meanwhile, and the reading is judged against the one in force now.
+    """
+    from panel.db.models import db
+    from panel.routes.websites import gone
+    if gone(site):
+        return False
+    db.session.refresh(site)
+    return site.state in STATES
 
 
 def _ask_quota(site):
@@ -273,6 +288,14 @@ def _after_stop(site, got):
     return _record(site, _ws.disk_state(got["used"], site.disk_mb, got["own"]), got)
 
 
+def _still_over(site, got):
+    """Whether the reading `got` is over `site`'s limit as it is now (a Save may have raised it since)."""
+    from panel.services import websites as _ws
+    if site.disk_state == "stopped":
+        return got["own"] >= site.disk_mb
+    return _ws.disk_state(got["used"], site.disk_mb, got["own"]) == "over"
+
+
 def _stop(site, got):
     """Stop `site`, held as its "disk" while that runs: its new state.
 
@@ -286,7 +309,7 @@ def _stop(site, got):
         if other is not None or _w.gone(site):
             return site.disk_state
         db.session.refresh(site)
-        if site.state not in STATES:
+        if site.state not in STATES or not _still_over(site, got):
             return site.disk_state
         ok, said = _w.host_call(_sw.stop, site.remote, site)
         _w.forget_status(site.id)
