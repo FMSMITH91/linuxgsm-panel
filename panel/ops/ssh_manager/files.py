@@ -2755,7 +2755,7 @@ def _ssh_download_argv(server, shell):
     # stdin — see _remote_read_command.)
     try:
         return ["ssh", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(),
+                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(), *_core.STREAM_ALIVE_OPTS,
                 "-p", _core._ssh_port_arg(server), _core.SSH_DEST_SEP,
                 _core.ssh_destination(server.username, _core._resolve_ts_host(server)),
                 shell]
@@ -2774,15 +2774,6 @@ def _hand_path_to_ssh(p, feed):
         # _stream_argv then sees EOF and the download ends empty, which is what every other
         # unreachable-host path in this module does.
         _core._log.debug("download: could not hand the path to ssh", exc_info=True)
-
-
-def _close_and_wait(p):
-    """Close the reader's stdout and reap it. -> its exit status."""
-    try:
-        p.stdout.close()
-    except Exception:  # nosec B110
-        pass
-    return p.wait()
 
 
 def _stream_argv(argv, rel, chunk, ok=(0,)):
@@ -2805,7 +2796,7 @@ def _stream_argv(argv, rel, chunk, ok=(0,)):
                 break
             yield b
     finally:
-        rc = _close_and_wait(p)
+        rc = _core.reap_reader(p)
     # A reader that failed partway (the host dropped, the helper refused) used to end the stream
     # quietly, and the browser saved the truncated file under a 200. See _core.StreamFailed.
     if at_eof and rc not in ok:

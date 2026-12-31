@@ -1884,6 +1884,35 @@ class StreamFailed(IOError):
     """
 
 
+# For a download read by the system ssh client: ssh gives up on a host that stops answering after a minute.
+# ConnectTimeout covers the dial only, so a host that lost power mid-download held its request, its green
+# thread and its ssh for the kernel's TCP keepalive, about two hours; STREAM_IDLE_TIMEOUT is paramiko's.
+STREAM_ALIVE_OPTS = ("-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4")
+# How long a download's reader gets to end by itself once its output is closed, and again after SIGTERM.
+_REAP_GRACE = 10
+
+
+def reap_reader(p):
+    """Close a download reader's stdout and reap it, ending it when it does not end by itself. -> its exit status."""
+    try:
+        p.stdout.close()
+    except Exception:  # nosec B110 - the pipe is already closed when the child exited
+        pass           # first; closing it twice is the normal path, not a failure.
+    for end in ("terminate", "kill"):
+        try:
+            return p.wait(timeout=_REAP_GRACE)
+        except (_real_subprocess.TimeoutExpired, subprocess.TimeoutExpired):
+            try:
+                getattr(p, end)()
+            except OSError:
+                _log.debug("could not end a download's reader", exc_info=True)
+    try:
+        return p.wait(timeout=_REAP_GRACE)
+    except (_real_subprocess.TimeoutExpired, subprocess.TimeoutExpired):
+        _log.warning("a download's reader did not end")
+        return None
+
+
 def stream_channel(out, chunk, what, ok=(0,)):
     """Yield `out` (a paramiko exec_command stdout) in `chunk` blocks, then check the exit status.
 

@@ -2486,7 +2486,7 @@ try:
             return self._chunks.pop(0) if self._chunks else b""
         def close(self):
             pass
-        def wait(self):
+        def wait(self, timeout=None):
             return 0
 
     _argvs = []

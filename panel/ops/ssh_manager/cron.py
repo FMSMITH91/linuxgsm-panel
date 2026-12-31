@@ -1471,7 +1471,7 @@ def _backup_read_argv(server, user, name, path):
     # held the download request, and its green thread, for the kernel's TCP timeout.
     try:
         return ["ssh", "-T", "-n", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(),
+                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(), *_core.STREAM_ALIVE_OPTS,
                 "-p", _core._ssh_port_arg(server), _core.SSH_DEST_SEP,
                 _core.ssh_destination(server.username, _core._resolve_ts_host(server)),
                 _core.game_user_exec_cmd(user, ["cat", path])]
@@ -1499,11 +1499,7 @@ def _stream_backup_argv(argv, chunk):
                 break
             yield b
     finally:
-        try:
-            p.stdout.close()
-        except Exception:  # nosec B110 - the pipe is already closed when the child exited
-            pass           # first; closing it twice is the normal path, not a failure.
-        rc = p.wait()
+        rc = _core.reap_reader(p)
     # Reached only after the read loop hit EOF: a client abort (GeneratorExit at the yield) or a
     # failed read leaves through the finally above with its own exception, and is not judged here.
     if rc != 0:

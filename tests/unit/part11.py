@@ -3728,7 +3728,7 @@ try:
             _p_obj = NS(argv=list(argv), stdout=_fl_popen_factory.out, stdin=_fl_popen_factory.inp,
                         waited=[])
             # Reaped, and exited 0 like a real Popen.wait(): the stream now reads the status.
-            _p_obj.wait = lambda: _p_obj.waited.append(True) or 0
+            _p_obj.wait = lambda timeout=None: _p_obj.waited.append(True) or 0
             _popen.append(_p_obj)
             return _p_obj
         _fl_popen_factory.out, _fl_popen_factory.inp = stdout, stdin
