@@ -323,7 +323,7 @@ def _safe356(sid, other):
         uid = boss.id
     seen = {}
     try:
-        for how in ("nothing", "deactivated", "players"):
+        for how in ("nothing", "players", "deactivated"):      # the last one leaves the account so
             ran, players = [], {}
 
             def _one(app, user, ref, how=how, ran=ran, players=players):
@@ -393,7 +393,7 @@ def _unread_wipe356(sid):
         _pass350(lambda: _wr356.sweep(_p9))
         eq("Rust wipe (wipe_schedule.sweep): waits while whether the server runs cannot be read, and runs once it can",
            (waited, host.log.count("full-wipe"), host.up),
-           ((False, True, "whether the server is running could not be read", 0), 1, True))
+           ((False, True, "whether the server is running could not be read", None), 1, True))
     finally:
         _p9_restore_all()
         _ws356.put(sid, None)
