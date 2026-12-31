@@ -1155,6 +1155,11 @@ def _run_now_in_scope(server, user, core, jid):
     return _run_now_result(out, err, rc)
 
 
+# What the rewrite prints when the line to add is there already (a machine code), and what the viewer reads.
+_CRON_TWICE = "cron_line_exists"
+_ALREADY_SCHEDULED = "That task is already scheduled at the same time."
+
+
 def add_cron_job(server, user, schedule, command, selfname=None):
     """Append a new cron entry to the game user's crontab (keeps all existing lines).
 
@@ -1170,7 +1175,14 @@ def add_cron_job(server, user, schedule, command, selfname=None):
     # reported "Added" with a success audit row. Refuse instead — nothing has been written yet.
     if wrapped is None:
         return False, _RUNNER_FAILED
-    return _core._rewrite_crontab(server, user, "", [f"{schedule} {wrapped}"])
+    line = f"{schedule} {wrapped}"
+    # Asked inside the rewrite, under the account's crontab lock: a request sent twice writes the task once.
+    twice = (f"if crontab -l 2>/dev/null | LC_ALL=C grep -axF -e {_core._quote(line)} >/dev/null; "
+             f"then echo {_CRON_TWICE} >&2; exit 4; fi; ")
+    ok, msg = _core._rewrite_crontab(server, user, "", [line], extra_pre=twice)
+    if not ok and (msg or "").strip() == _CRON_TWICE:
+        return False, _ALREADY_SCHEDULED
+    return ok, msg
 
 
 # An update or delete names no line. The rewrite drops the line matching `raw`, and a blank one
