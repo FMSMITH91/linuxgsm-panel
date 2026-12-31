@@ -440,7 +440,8 @@ def _add_target(gs):
 def _create_proved(gs, where, name, secret, maxconn):
     """Create the database where `where` (endpoint, remote, target, client) says; an endpoint's must sign in."""
     ep, remote, hd, client = where
-    ok, said = _dbs.create(remote, hd, name, secret, maxconn)
+    at = {} if ep is None else {"at": (gs.remote, ep)}      # its account signs in from the game host only
+    ok, said = _dbs.create(remote, hd, name, secret, maxconn, **at)
     if ok and ep is not None:
         ok, said = _proved(gs, ep, remote, hd, name, secret, client)
     return ok, said

@@ -83,6 +83,17 @@ def running(site_id):
     return held[0] if held else None
 
 
+def write_refusal(site_id):
+    """Why a file of the site may not be changed now (a sentence), or None.
+
+    A restore (a WordPress move that failed runs one too) puts another folder in place of the site's files, and an
+    install, update or removal writes or deletes them: a file saved meanwhile would be answered as saved and then be
+    gone. A backup only reads, and the stop over the disk limit writes nothing.
+    """
+    what = running(site_id)
+    return None if what in (None, "backup", "disk") else busy_sentence(what)
+
+
 def busy_sentence(what):
     """The sentence refusing a second action while `what` runs."""
     return i18n.Sentence(SAID.get(what, SAID["update"]))

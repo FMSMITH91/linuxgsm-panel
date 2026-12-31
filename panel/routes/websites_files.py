@@ -24,6 +24,7 @@ from panel.ops.ssh_manager import files as _files
 from panel.routes import websites as _w
 from panel.routes._shared import game_account_write_refusal
 from panel.security.auth import EDIT_WEBSITE_FILES
+from panel.services import website_claims as _claims
 from panel.services import website_files as _wf
 from panel.services import websites_access as _wa
 
@@ -44,6 +45,10 @@ _EDITABLE_MAX = 1024 * 1024         # what the editor opens (files.read_file's o
 
 
 def _account_refusal(site, reading=False):
+    """The refusal of a read or a write of the site's files, or None: its account's, or an action that replaces them."""
+    busy = None if reading else _claims.write_refusal(site.id)
+    if busy:
+        return _w.say(409, busy)
     why = game_account_write_refusal(site.remote, site.account, reading=reading)
     return _w.say(409, why) if why else None
 

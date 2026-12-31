@@ -280,7 +280,7 @@ _MINE211, _SID211, _SID2_211 = [], None, None
 try:
     _p9_arm(who="part211")
     for _n211 in ("create", "set_password", "drop", "dump", "restore", "rehost"):
-        _p9_patch(_dbs211, _n211, (lambda name: lambda remote, hostdb, *a: (
+        _p9_patch(_dbs211, _n211, (lambda name: lambda remote, hostdb, *a, **_k: (
             _CALLS211.append((name, _target211(remote, hostdb)) + a), _ANSW211.get(name, (True, "")))[1])(_n211))
     _p9_patch(_dbs211, "sizes", lambda remote, hostdb, account, names: (
         _CALLS211.append(("sizes", _target211(remote, hostdb), account, list(names))),
@@ -591,7 +591,7 @@ _SID5_211 = None
 try:
     _p9_arm(who="part211")
     for _n211 in ("dump", "drop"):
-        _p9_patch(_dbs211, _n211, (lambda name: lambda remote, hostdb, *a: (
+        _p9_patch(_dbs211, _n211, (lambda name: lambda remote, hostdb, *a, **_k: (
             _C5.append((name, getattr(remote, "id", None), _dbs211._auth(hostdb), getattr(hostdb, "admin_user", None),
                         bool(getattr(hostdb, "copy_kept", False))) + a), (True, ""))[1])(_n211))
     _p9_patch(_dbr211, "game_account_write_refusal", lambda remote, user, **k: None)

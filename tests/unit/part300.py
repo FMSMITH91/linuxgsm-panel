@@ -485,7 +485,7 @@ def _s5_sftp(st):
     eq("sftp: a customer with EDIT_WEBSITE_FILES on site A gets site A's folder only; a viewer gets none",
        (sorted(mine), sorted(none)), ([st.a.name], []))
     eq("sftp: a site folder whose name a game server's folder has is renamed, not merged",
-       sorted(clash), ["%s (website)" % st.a.name])
+       sorted(clash), ["%s (website %d)" % (st.a.name, st.a.id)])
     d = _br300.describe_site(st.a)
     eq("sftp: the folder is rooted at the site's document root, as its own account, with a website sid",
        (d["home"], d["user"], d["sid"]), ("/home/%s/site/html" % st.a.account, st.a.account, "w%d" % st.a.id))

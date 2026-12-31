@@ -612,7 +612,8 @@ delete records. Cloudflare is the first; another DNS provider can be added besid
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
 **Upload archive and extract** (zip or tar.gz). An archive is checked before anything is unpacked:
 nothing may land outside the site's folder, links and device files are refused, and the unpacked size
-is capped, as is how far it may expand (200 times its size, which no real site's files reach). One archive is
+is capped, as is how far it may expand (200 times its size, which no real site's files reach). A zip must be the
+ordinary kind: stored or Deflate, without a password, at most 20,000 entries. One archive is
 unpacked at a time; a second waits half a minute, then is asked to try again. The host's kernel holds every change to that folder too (Landlock, on in Ubuntu's own kernels; a host
 without it is refused). The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through
@@ -749,7 +750,10 @@ databases back, and starts the site again only if it was running and nobody pres
 be stopped is not restored, and one that does not start again shows as failed with the reason. The backup you restore is never removed to make
 room for the safety one. A database added after that backup was made keeps its data, and the answer names it. Links
 inside the site's folder (a Node.js site's `node_modules/.bin`) are backed up and restored; a link that leads out of it
-or uses an absolute path is left out of the backup, and **Back up now** names it. The Overview shows when the newest
+or uses an absolute path is left out of the backup, and **Back up now** names it. A backup is checked when it is made,
+the way a restore checks it: one that could not be restored (more than a million files, or one that can't be read back)
+says so then. If the host stops answering during a restore, the page says that it doesn't know which files are there and
+names the safety backup. The Overview shows when the newest
 backup was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
 their connection settings on request, which is written to the audit log. Every stored password the panel shows
 (a database's, the object cache's, a game server's database on its Databases tab) is a row of dots until you press
@@ -773,6 +777,12 @@ those on the same site (a second click, another tab, the nightly window), **Star
 a new domain, a database's Reset password
 and a Save on its tabs are refused with what is running, and a Delete pressed twice removes the site once. **Stop**
 always works, and holds: an Update or a restore that runs at that moment does not start the site again.
+Changing the site's files (on the Files tab or over SFTP) is refused too while the site is being set up,
+updated, changed, restored or deleted, because such a change could be lost; reading them goes on, and a backup stops nothing.
+
+If the host stops answering while a database is created or its password is changed, the panel asks again. What it still
+can't tell it says: add the database again with the same name (the panel takes over the one it made), or reset the
+password again.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.

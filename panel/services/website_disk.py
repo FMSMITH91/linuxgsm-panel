@@ -76,20 +76,11 @@ _ALERTS = {"warn": S_ALERT_WARN, "full": S_ALERT_FULL, "stopped": S_ALERT_STOPPE
 
 # ── one reading ─────────────────────────────────────────────────────────────────────────────────
 def measure_sh(account):
-    """Bash (as the site's account) printing total=, backups= (bytes on the disk) and active=, or unread=1.
-
-    du's own exit status decides, not the number it printed: one it ended early at an unreadable folder is no
-    measurement. A file the running site deleted between du's listing and its reading is no such failure, so an error
-    that says only that is left out. Allocated blocks are counted, not the files' lengths: that is what fills the disk.
-    """
+    """Bash (as the site's account) printing total=, backups= (bytes on the disk) and active=, or unread=1."""
     from panel.services import websites as _ws
     return (_ws._ENV + "cd %s/%s || exit 3; " % (_ws._q(_ws._home(account)), _ws._q(_ws.SITE))
-            + "m() { o=$(set -o pipefail; LC_ALL=C timeout 100 nice -n 19 ionice -c 3 du -sx -B1 -- \"$1\" 2>&1 "
-              "| tail -n 200); r=$?; [ $r -le 1 ] || return 1; "
-              "[ $r = 0 ] || { [ $(printf '%s\\n' \"$o\" | wc -l) -lt 200 ] && ! printf '%s\\n' \"$o\" | grep '^du: ' "
-              "| grep -qv ': No such file or directory$'; } || return 1; "
-              "n=$(printf '%s\\n' \"$o\" | tail -n 1); n=${n%%[!0-9]*}; [ -n \"$n\" ] && echo \"$2=$n\"; }; "
-              "m . total || echo unread=1; "
+            + _wf.du_sh("nice -n 19 ionice -c 3 ")
+            + "m . total || echo unread=1; "
               "if [ -d backups ] && [ ! -L backups ]; then m backups backups || echo unread=1; else echo backups=0; fi; "
             + "[ -e %s ] && echo kept=1; " % _ws._q("%s/%s" % (_ws._home(account), _ws._kept_files()[0]))
             + "echo \"active=$(systemctl --user is-active %s 2>/dev/null | head -n 1)\"" % _ws.unit_service(_ws.UNIT))

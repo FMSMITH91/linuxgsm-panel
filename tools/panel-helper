@@ -7557,6 +7557,15 @@ def _emit_dir_tar(path, buf):
     # "w|gz" is the STREAMING writer: it never seeks, which is what makes a pipe a valid
     # destination. "w:gz" seeks, and would fail on one.
     short = []      # members whose file gave less than its size while being read (_R32aPadded)
+    missed = []     # entries that could not be read, and folders that could not be listed
+
+    def arc_of(full):
+        return os.path.join(base, os.path.relpath(full, path))
+
+    def unlisted(exc):
+        if not isinstance(exc, FileNotFoundError):      # deleted meanwhile: not part of the folder any more
+            missed.append(arc_of(exc.filename))
+
     with tarfile.open(fileobj=buf, mode="w|gz") as tf:
         try:
             _r31a_tar_add(tf, path, base)
@@ -7566,34 +7575,41 @@ def _emit_dir_tar(path, buf):
             # extracted. Refusing to build the archive because its top entry could not be stat'd
             # would turn a readable folder into a failed download, so carry on to the walk.
             pass
-        for root, dirs, files in os.walk(path, onerror=lambda _e: None):
+        for root, dirs, files in os.walk(path, onerror=unlisted):
             for name in dirs + files:
                 full = os.path.join(root, name)
-                arc = os.path.join(base, os.path.relpath(full, path))
+                arc = arc_of(full)
                 try:
                     if _r31a_tar_add(tf, full, arc):
                         short.append(arc)
+                except FileNotFoundError:
+                    continue                # deleted since the walk saw it: not part of the folder any more
                 except OSError:
-                    continue
-        _r32a_tar_notes(tf, path, base, short)
+                    missed.append(arc)
+        _r32a_tar_notes(tf, path, base, short, missed)
 
 
 _R32A_TAR_NOTES = "PANEL-DOWNLOAD-NOTES.txt"
 
 
-def _r32a_tar_notes(tf, path, base, short):
-    """Name, inside the archive itself, every file that changed size while it was being read.
+def _r32a_tar_notes(tf, path, base, short, missed=()):
+    """Name, inside the archive itself, every file that changed size while it was being read, and every entry left out.
 
     The archive is already streaming to the browser, so the one place left to say so is a member of
     its own, as GNU tar says "File shrank by N bytes; padding with zeros" (and still writes a
     readable archive). Nothing is added when every file read whole.
     """
-    if not short:
+    body = ""
+    if missed:
+        body = ("These files and folders are not in this archive, because the game server's account may not read them:\n\n"
+                + "".join("  %s\n" % n for n in missed) + "\n")
+    if short:
+        body += ("These files changed while the panel was reading them (a running game server rewrites\n"
+                 "some files in place). Each was cut short and padded with zero bytes to the size it had\n"
+                 "when its read began, so the rest of this archive stays readable. Download them again\n"
+                 "with the server stopped for an intact copy:\n\n" + "".join("  %s\n" % n for n in short))
+    if not body:
         return
-    body = ("These files changed while the panel was reading them (a running game server rewrites\n"
-            "some files in place). Each was cut short and padded with zero bytes to the size it had\n"
-            "when its read began, so the rest of this archive stays readable. Download them again\n"
-            "with the server stopped for an intact copy:\n\n" + "".join("  %s\n" % n for n in short))
     data = body.encode("utf-8", "replace")
     name = _R32A_TAR_NOTES
     while os.path.lexists(os.path.join(path, name)):    # never over a file of the folder's own

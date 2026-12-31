@@ -122,6 +122,8 @@ def _with_app(site, r, hd, p):
     done = []
     for part in ("app", "db") if p["kind"] == "php" else ("db", "app"):
         ok, said = _change(site, r, hd, p, part, old, new)
+        if ok is None:
+            done.append(part)      # not answered: it may have been changed, so it is put back too
         if not ok:
             return False, _undo(site, r, hd, p, done, old, new, said) if done else said
         done.append(part)
@@ -152,7 +154,7 @@ def reset(site, r):
     secret = _dbs.new_password()
     ok, said = _dbs.set_password(site.remote, hd, r.name, secret)
     if not ok:
-        return _w.acted(site, "website_db_password", ok, said, detail)
+        return _w.acted(site, "website_db_password", False, said, "%s failed: %s" % (detail, i18n.tr(said)))
     r.secret = encrypt_secret(secret)
     db.session.commit()
     _w.audit(site, "website_db_password", detail)
