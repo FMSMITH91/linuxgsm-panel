@@ -33,7 +33,7 @@ the version number and expiry The Update Framework gives its metadata against ro
 attacks. Panels refuse a catalog whose seq is not above the last one they accepted, or that expired.
 """
 import calendar
-import hashlib
+import difflib
 import importlib.util
 import json
 import os
@@ -202,33 +202,79 @@ def _leaves(node, path=()):
     return [leaf for k, v in items for leaf in _leaves(v, path + (str(k),))]
 
 
+_NONE = object()        # a value one of the two catalogs does not have
+_ONE_LINE = 200         # the longest old or new value said on the change's own line
+# How a piece of a long value began (_pieces), as the review prints it: an item of a list, a line, or what follows "&&".
+_ITEM, _LINE, _PART = "item ", "", "&& "
+
+
 def _shown(value):
-    """`value` on one line of printable ASCII; a long one is its start and its SHA-256."""
-    text = value if isinstance(value, str) and value.isascii() and value.isprintable() else json.dumps(value)
-    if len(text) <= 200:
-        return text
-    return "%s... (%d characters, sha256 %s)" % (text[:80], len(text), hashlib.sha256(text.encode()).hexdigest())
+    """`value`, whole, on one line of printable ASCII; as JSON when it would not read as exactly what it is."""
+    if value is _NONE:
+        return "(none)"
+    plain = isinstance(value, str) and value.isascii() and value.isprintable() and value[:1] != '"'
+    return value if plain else json.dumps(value)
 
 
-def _without(word, vals, others):
-    """["<word> <each of `vals` that is not in `others`>"], or [] when there is none."""
-    only = [_shown(v) for v in vals if v not in others]
-    return ["%s %s" % (word, ", ".join(only))] if only else []
+def _edits(old, new):
+    """[(place in `new`, removed, added)] of each run where two lists differ, in order: a moved or repeated one counts."""
+    ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+    return [(j1, old[i1:i2], new[j1:j2]) for tag, i1, i2, j1, j2 in ops if tag != "equal"]
+
+
+def _list_line(old, new):
+    """What a list lost and gained, on one line; "" when that is too long for one."""
+    runs = _edits([_shown(v) for v in old], [_shown(v) for v in new])
+    gone, came = sum((r[1] for r in runs), []), sum((r[2] for r in runs), [])
+    if max(map(len, gone + came), default=0) > _ONE_LINE:
+        return ""
+    return "; ".join("%s %s" % (word, ", ".join(vals)) for word, vals in (("removed", gone), ("added", came)) if vals)
+
+
+def _pieces(value, began=_LINE):
+    """[(how it began, text)] of `value`: a list's items, each split at its newlines and after each "&&" of a command.
+
+    Two different values never give the same pieces, so a change always shows as one.
+    """
+    if value is _NONE:
+        return []
+    if isinstance(value, list):
+        return [p for v in value for p in _pieces(v, _ITEM)]
+    text = value if isinstance(value, str) else json.dumps(value)
+    out = []
+    for line in text.split("\n"):
+        for part in line.split("&&"):
+            out.append((began, part))
+            began = _PART
+        began = _LINE
+    return out
+
+
+def _long_change(old, new):
+    """The lines of a change to a value too long for one line: every line it lost (-) and gained (+), whole."""
+    out = []
+    for at, gone, came in _edits(_pieces(old), _pieces(new)):
+        out.append("    at line %d:" % (at + 1))
+        out += ["    %s %s%s" % (sign, began, _shown(text)) for sign, runs in (("-", gone), ("+", came)) for began, text in runs]
+    return out
 
 
 def _change(path, old, new):
-    """The review's line for one value that differs: what a list gained and lost, else the old and new value."""
-    said = []
+    """The review's lines for one value that differs: what a list gained and lost, the old and new value, or a diff."""
+    name, said = "  %s: " % _shown(".".join(path)), ""
     if isinstance(old, list) and isinstance(new, list):
-        said = _without("removed", old, new) + _without("added", new, old)
-    return "  %s: %s" % (_shown(".".join(path)), "; ".join(said) or "%s -> %s" % (_shown(old), _shown(new)))
+        said = _list_line(old, new)
+    elif max(len(_shown(old)), len(_shown(new))) <= _ONE_LINE:
+        same = _NONE in (old, new) or isinstance(old, type(new))
+        said = "%s -> %s" % tuple(_shown(v) if same else json.dumps(v) for v in (old, new))    # "1" is not 1
+    return [name + said] if said else [name + "every line that changed:"] + _long_change(old, new)
 
 
 def changes(before, after):
     """Lines naming every value that differs between two catalog sources, with the old and the new one."""
     old, new = dict(_leaves(before or {})), dict(_leaves(after))
-    return [_change(p, old.get(p, "(none)"), new.get(p, "(none)")) for p in sorted(set(old) | set(new))
-            if p and (p not in old or p not in new or old[p] != new[p])]
+    return [line for p in sorted(set(old) | set(new)) if p and (p not in old or p not in new or old[p] != new[p])
+            for line in _change(p, old.get(p, _NONE), new.get(p, _NONE))]
 
 
 def _source_name(path, value):
