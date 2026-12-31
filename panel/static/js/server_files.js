@@ -403,7 +403,7 @@ function loadGameCfg(){
     gameCfgRel=d.rel;
     document.getElementById('game-path').textContent=d.rel;
     document.getElementById('game-cfg').value=d.content||'';
-    _gcfShown=document.getElementById('game-cfg').value;
+    _gcfNoteShown();
     document.getElementById('game-wrap').style.display='';
     _gcfSet(d.form);
   }).catch(()=>{ document.getElementById('game-loading').innerHTML='<span class="text-danger">Failed to load game config</span>'; });

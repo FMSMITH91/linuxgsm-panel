@@ -9,6 +9,7 @@
 // does (the same read, for the same people), and goes only into a password input's value property.
 var _gcfForm=null, _gcfOrig={};
 var _gcfShown=null;
+function _gcfNoteShown(){ _gcfShown=document.getElementById('game-cfg').value; }
 function _gcfSet(form){
   _gcfForm=form||null;
   document.getElementById('gcf-switch').style.display=_gcfForm?'':'none';
@@ -162,7 +163,7 @@ function _gcfReload(sent){
 }
 function _gcfStale(){
   _gcfForm=null; document.getElementById('gcf-switch').style.display='none'; gcfView('raw');
-  _gcfShown=document.getElementById('game-cfg').value;
+  _gcfNoteShown();
 }
 function saveGameCfg(){
   if(!gameCfgRel) return;

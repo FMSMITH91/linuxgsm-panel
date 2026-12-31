@@ -239,6 +239,11 @@ def register(app):
                    detail="game:%d back up first %s" % (gs.id, "on" if on else "off"))
         return jsonify({"success": True, "backup": on})
 
+    _register_check(app)
+
+
+def _register_check(app):
+    """The route that checks every game server the viewer may see."""
     @app.route("/api/updates/games/check", methods=["POST"])
     @login_required
     def api_updates_games_check():

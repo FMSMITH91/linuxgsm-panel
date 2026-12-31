@@ -121,8 +121,9 @@ def _verb354(remote, verb, args=(), timeout=120, doc=None):
         if name in _accounts354():
             return True, "account=present\nsubids=present\nlinger=on"
         _add_account354(name, "own")
-        if _HOST354["create"] is not None:
-            return _HOST354["create"]()
+        answer = _HOST354["create"]
+        if callable(answer):
+            return answer()
         return True, "account=created\nsubids=added\nlinger=on"
     if verb == "website-account-remove":
         _drop_account354(args[0])

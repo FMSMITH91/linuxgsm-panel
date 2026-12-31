@@ -276,7 +276,7 @@ def _s1_game_config():
         "server_game_config.js", "function _gcfSet(", "function gcfView(", "function _gcfPanes(",
         "function _gcfDirtyNote(", "function _gcfDraw(", "function _gcfField(", "function _gcfChanges(", "function _gcfMsg(",
         "function saveGameForm(", "function _gcfFill(", "function _gcfEach(", "function _gcfNow(", "function _gcfTyped(",
-        "function _gcfReload(", "function _gcfStale(", "function saveGameCfg(")
+        "function _gcfReload(", "function _gcfStale(", "function _gcfNoteShown(", "function saveGameCfg(")
     got = _run351("game config", _GAME360, [], _FILE360 + r"""
   let gameCfgRel = 'server.cfg', _gcfForm = null, _gcfShown = 'a=1\nb=1', _gcfOrig = {}, _gcfViewNow = null;
 """ + code + r"""
@@ -426,6 +426,7 @@ def _s2_cron_twice():
         tab, tool = os.path.join(tmp, "tab"), os.path.join(tmp, "crontab")
         with open(tool, "w", encoding="utf-8") as fh:
             fh.write('#!/bin/sh\nif [ "$1" = -l ]; then cat "%s"; else cat "$1" > "%s"; fi\n' % (tab, tab))
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- a stand-in program in this part's own folder
         os.chmod(tool, 0o755)  # nosec B103 - a stand-in program in this part's own folder
         with open(tab, "w", encoding="utf-8") as fh:
             fh.write("# own\n")
@@ -593,6 +594,7 @@ def _s4_zizmor():
     with _tmp360.TemporaryDirectory(prefix="p360-") as tmp:
         with open(os.path.join(tmp, "zizmor"), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho 'HTTP 502' >&2\nexit 1\n")
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions -- a stand-in program in this part's own folder
         os.chmod(os.path.join(tmp, "zizmor"), 0o755)  # nosec B103 - a stand-in program in this part's own folder
         for event in ("schedule", "push", "pull_request"):
             out = os.path.join(tmp, event)

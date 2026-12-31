@@ -248,7 +248,8 @@ def _bluemap357(gs, name, dies):
     image = _ad357.CATALOG["bluemap"]["image"]
     box.put("dies", "Image=" + image if dies else "")
     # Mojang publishes SHA-1 for its client files; the panel compares with that.
-    sha1 = _hash357.sha1(b"new jar", usedforsecurity=False).hexdigest()  # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
+    sha1 = _hash357.sha1(b"new jar", usedforsecurity=False).hexdigest()
     _p9_patch(_bm357, "client_download", lambda version: ("https://p357.example/client.jar", sha1, ""))
     _p9_patch(_ch357, "_unit_refusal", lambda *a: "")
     _p9_patch(_ch357, "_unit", lambda *a: ("Image=%s\n" % image, {}, "none", 8100))

@@ -333,7 +333,7 @@ window.WS.edits = function (own) {
     },
     keep: function (ids) { var kept = {}; ids.forEach(function (id) { kept[id] = held(id); }); return kept; },
     saved: function (kept) { Object.keys(kept).forEach(function (id) { if (held(id) === kept[id]) shown[id] = kept[id]; }); },
-    forget: function (which) { Object.keys(shown).filter(which).forEach(function (id) { delete shown[id]; }); }
+    forget: function (which) { Object.keys(shown).filter(function (id) { return which(id); }).forEach(function (id) { delete shown[id]; }); }
   };
 };
 // Every button on the page that runs `action`, off while one of them is at work.

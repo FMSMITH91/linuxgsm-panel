@@ -225,7 +225,7 @@ def _edits(old, new):
 def _list_line(old, new):
     """What a list lost and gained, on one line; "" when that is too long for one."""
     runs = _edits([_shown(v) for v in old], [_shown(v) for v in new])
-    gone, came = sum((r[1] for r in runs), []), sum((r[2] for r in runs), [])
+    gone, came = ([v for run in runs for v in run[i]] for i in (1, 2))
     if max(map(len, gone + came), default=0) > _ONE_LINE:
         return ""
     return "; ".join("%s %s" % (word, ", ".join(vals)) for word, vals in (("removed", gone), ("added", came)) if vals)
