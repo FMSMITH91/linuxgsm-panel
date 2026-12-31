@@ -1054,7 +1054,7 @@ def _register_panel_host_os(app):
     def api_os_update_check():
         """Check for available OS updates."""
         result = so.os_update_available()
-        return jsonify(result)
+        return jsonify({k: i18n.tr(v) if k in ("message", "note") else v for k, v in result.items()})
 
     @app.route("/api/server-management/os-update-run", methods=["POST"])
     @login_required

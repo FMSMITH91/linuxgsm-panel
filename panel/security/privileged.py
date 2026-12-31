@@ -245,6 +245,9 @@ R24T_SSH_PREF = {"on": "true", "off": "false"}
 # The detached OS-update job — see tools/panel-helper. OS_UPDATE_LOG is the same file
 # the os-update-log verb tails.
 OS_UPDATE_DONE = "PANEL_OS_UPDATE_DONE:"
+# What the OS-update job writes when `apt-get update` failed (the helper has the same text): the upgrade
+# still runs on the lists apt has, and the job ends with apt-get update's exit code, never "installed".
+R1231_STALE_LISTS = "The package lists could not be refreshed (see above), so newer updates may exist."
 OS_UPDATE_STARTED = "__STARTED__"
 
 
@@ -1436,7 +1439,8 @@ _ARGV = {
     "os-update-log": ([], lambda a: ["tail", "-c", "20000", OS_UPDATE_LOG], None),
 
     # ── apt / dpkg ──
-    "apt-update": ([], lambda a: [APT, "update", "-qq"], None),
+    # Error-Mode=any: apt-get update exits 0 when a mirror could not be reached, keeping its old lists.
+    "apt-update": ([], lambda a: [APT, "update", "-qq", "-o", "APT::Update::Error-Mode=any"], None),
     "os-update-run": ([], lambda a: [], None),
     # Offline database repair. Zero arguments on purpose: the database path comes from the
     # root-owned panel.conf that install.sh wrote, never from the caller. See tools/panel-helper.
@@ -2193,7 +2197,8 @@ _REMOTE_ACTIONS = {
             ": > {L} 2>/dev/null || true; "
             "echo \"=== OS update started $(date) ===\" >> {L} 2>&1; "
             "export DEBIAN_FRONTEND=noninteractive; "
-            "apt-get update >> {L} 2>&1; "
+            "apt-get update -o APT::Update::Error-Mode=any >> {L} 2>&1; "
+            "ur=$?; [ $ur -eq 0 ] || echo \"" + R1231_STALE_LISTS + "\" >> {L}; "
             # Packages the upgrade would DOWNGRADE (the host's own pinning prefers an older
             # version) are kept at the installed version for this run: under -y apt refuses the
             # whole run otherwise, and the panel never downgrades by itself. The helper's
@@ -2203,11 +2208,10 @@ _REMOTE_ACTIONS = {
             "[ -n \"$kept\" ] && echo \"" + _R34A_KEPT_SAID + ":${{kept%,}}\" >> {L}; "
             "apt-get -y "
             "-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef "
-            "$po "
-            "full-upgrade >> {L} 2>&1; "
-            "rc=$?; [ -n \"$kd\" ] && rm -rf \"$kd\"; "
-            "apt-get -y autoremove >> {L} 2>&1 || true; "
-            "echo \"{S}$rc\" >> {L} 2>&1").format(L=OS_UPDATE_LOG, S=OS_UPDATE_DONE)),
+            "$po full-upgrade >> {L} 2>&1; "
+            # An upgrade from lists that were not refreshed is not a finished update: the job ends with that code.
+            "rc=$?; [ $rc -eq 0 ] && rc=$ur; [ -n \"$kd\" ] && rm -rf \"$kd\"; "
+            "apt-get -y autoremove >> {L} 2>&1 || true; echo \"{S}$rc\" >> {L} 2>&1").format(L=OS_UPDATE_LOG, S=OS_UPDATE_DONE)),
            OS_UPDATE_STARTED)),
     # `sed -i` exits 0 when its pattern matches nothing, leaving the file untouched — so on a host
     # whose sshd_config does not already carry the directive (a CIS-hardened image, a file written

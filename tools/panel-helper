@@ -481,6 +481,8 @@ TS_UP_POLL_SECONDS = 20
 # verb prints so the caller knows the job launched. All fixed — the verb takes no
 # arguments, because the shell script it replaces took no caller input either.
 OS_UPDATE_DONE = "PANEL_OS_UPDATE_DONE:"
+# privileged.R1231_STALE_LISTS, the same text: see there.
+R1231_STALE_LISTS = "The package lists could not be refreshed (see above), so newer updates may exist."
 OS_UPDATE_STARTED = "__STARTED__"
 
 
@@ -5175,7 +5177,8 @@ VERBS = {
     "os-update-log": ([], lambda a: ["tail", "-c", "20000", OS_UPDATE_LOG], None),
 
     # ── apt / dpkg ──
-    "apt-update": ([], lambda a: [APT, "update", "-qq"], None),
+    # Error-Mode=any: apt-get update exits 0 when a mirror could not be reached, keeping its old lists.
+    "apt-update": ([], lambda a: [APT, "update", "-qq", "-o", "APT::Update::Error-Mode=any"], None),
     "os-update-run": ([], lambda a: [], None),
     "panel-db-repair": ([], lambda a: [], None),
     "panel-restore": ([], lambda a: [], None),
@@ -6111,8 +6114,11 @@ def _os_update_run():
             log.write("=== OS update started %s ===\n"
                       % time.strftime("%a %d %b %H:%M:%S %Z %Y"))
             log.flush()
-            subprocess.run([apt, "update"], shell=False, env=env,  # nosec B603 - fixed argv
-                           stdout=log, stderr=subprocess.STDOUT, timeout=1800)
+            lists = subprocess.run([apt, "update", "-o", "APT::Update::Error-Mode=any"],  # nosec B603 - fixed argv
+                                   shell=False, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=1800).returncode
+            if lists:
+                log.write(R1231_STALE_LISTS + "\n")
+                log.flush()
             # The same flags apt-full-upgrade uses, for the same reasons: keep any config file
             # the operator has edited, and never force Ubuntu's phased rollouts (an update phasing
             # holds back stays back until its rollout reaches this host).
@@ -6126,7 +6132,8 @@ def _os_update_run():
                     shutil.rmtree(keep_dir, ignore_errors=True)
             subprocess.run([apt, "-y", "autoremove"], shell=False, env=env,  # nosec B603
                            stdout=log, stderr=subprocess.STDOUT, timeout=1800)
-            log.write("%s%d\n" % (OS_UPDATE_DONE, rc))
+            # An upgrade from lists that were not refreshed is not a finished update: it ends with that code.
+            log.write("%s%d\n" % (OS_UPDATE_DONE, rc or lists))
     except Exception:
         # Fall through to the failure sentinel below. Caught rather than allowed to propagate
         # because this may be a forked child: an unhandled traceback here would unwind into
@@ -6396,7 +6403,63 @@ def _db_repair_detached(db_path):
     os._exit(_db_repair_run(db_path))
 
 
+# install.sh's lock for a system install (INSTALL_LOCK there): held by the run whose "<pid> <start time>" it names.
+R1231_INSTALL_LOCK = "/run/linuxgsm-panel-install.lock"
+R1231_INSTALL_RUNNING = 75      # EX_TEMPFAIL: the caller says an install is running, and to try again after it
+
+
+def _r1231_proc_start(pid):
+    """When process `pid` started (field 22 of its stat, after its name), or "" when there is none."""
+    try:
+        with open("/proc/%d/stat" % int(pid), encoding="utf-8", errors="replace") as fh:
+            return fh.read().rpartition(") ")[2].split()[19]
+    except (OSError, ValueError, IndexError):
+        return ""
+
+
+@contextlib.contextmanager
+def _r1231_install_lock():
+    """Hold the installer's lock while a job stops, changes and starts the panel: yields False when an install has it.
+
+    Never waits. install.sh takes the same lock, so a restore cannot start the panel, or put a database in place,
+    in the middle of an update that then snapshots or rolls it back. A lock whose named process is gone was left
+    by something that run started, as install.sh reads it; one that cannot be used at all is not a refusal.
+    """
+    free, fd = True, -1
+    try:
+        fd = os.open(R1231_INSTALL_LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            pid, _, start = os.read(fd, 100).decode("ascii", "replace").strip().partition(" ")
+            free = not (pid.isdecimal() and start and _r1231_proc_start(pid) == start)
+        else:
+            os.ftruncate(fd, 0)
+            os.write(fd, ("%d %s\n" % (os.getpid(), _r1231_proc_start(os.getpid()))).encode("ascii"))
+    except OSError:
+        free = True
+    try:
+        yield free
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _r1231_install_running():
+    """Whether an install or update of the panel holds the lock now; said on stderr."""
+    with _r1231_install_lock() as free:
+        if not free:
+            print("panel-helper: an install or update of the panel is running", file=sys.stderr)
+        return not free
+
+
 def _db_repair_run(db_path):
+    """_db_repair_locked while no install runs: 1, with nothing stopped, when one does."""
+    with _r1231_install_lock() as free:
+        return _db_repair_locked(db_path) if free else 1
+
+
+def _db_repair_locked(db_path):
     """The offline repair itself: 0 once it ran, 1 when it could not start (and stopped nothing).
 
     stop -> repair -> start, as three argv calls with no shell between them. The panel used to
@@ -6652,6 +6715,15 @@ def _restore_detached(data_dir):
 
 
 def _restore_run(data_dir):
+    """_restore_locked while no install runs. When one does the panel is not touched, and the stage is removed."""
+    with _r1231_install_lock() as free:
+        if free:
+            return _restore_locked(data_dir)
+    _r23a_remove_stage(data_dir)
+    return 1
+
+
+def _restore_locked(data_dir):
     """The restore swap itself.
 
     Returns 0 whatever happened: the panel is started again and the staging directory removed on
@@ -6778,6 +6850,8 @@ def do_panel_restore(args, content):
     data_dir = _restore_target()
     if data_dir is None:
         return 1
+    if _r1231_install_running():
+        return R1231_INSTALL_RUNNING
     if _job_launcher_available():
         rc = _launch_job("panel-restore", [])
     else:
@@ -8930,6 +9004,8 @@ def do_panel_db_repair(args, content):
     db_path = _db_repair_target()
     if db_path is None:
         return 1
+    if _r1231_install_running():
+        return R1231_INSTALL_RUNNING
     if _job_launcher_available():
         rc = _launch_job("panel-db-repair", [])
     else:
