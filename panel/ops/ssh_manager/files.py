@@ -2672,6 +2672,23 @@ def stat_path(server, user, relpath):
             "rel": _pp.relpath(ap, f"/home/{user}")}
 
 
+# Shell archiving the folder "$nm" of the folder it is in to stdout. What the account may not read is left out and
+# named in PANEL-DOWNLOAD-NOTES.txt beside the folder, as the helper's game-dir-tar does: tar alone ends with an error
+# for it, after all the rest was sent, and the whole download was thrown away. The folder stays entered on descriptor 7
+# while tar takes the note from its own. --ignore-failed-read alone covers no folder that cannot be listed before tar
+# 1.35, so what find names is excluded too.
+_TAR_FOLDER = (
+    'miss=$(find "./$nm" \\( -type f ! -readable -o -type d ! \\( -readable -executable \\) \\) -prune -print 2>/dev/null '
+    "| cut -c3-); "
+    'if [ -z "$miss" ]; then tar czf - -- "$nm"; exit; fi; '
+    'exec 7<. || exit 3; t=$(mktemp -d) || exit 3; trap \'rm -rf -- "$t"\' EXIT; '
+    "{ echo \"These files and folders are not in this archive, because the account it was made with may not read them:\"; "
+    'echo; printf "%s\\n" "$miss" | sed "s/^/  /"; } > "$t/PANEL-DOWNLOAD-NOTES.txt" || exit 3; '
+    'printf "%s\\n" "$miss" > "$t/miss" || exit 3; '
+    'tar czf - --ignore-failed-read --anchored --no-wildcards -X "$t/miss" -C "$t" PANEL-DOWNLOAD-NOTES.txt '
+    '-C /proc/self/fd/7 -- "$nm"')
+
+
 def _download_body(user, as_tar):
     """The shell that reads a download, as the game account. It takes the PATH ON STDIN.
 
@@ -2705,7 +2722,7 @@ def _download_body(user, as_tar):
             + _inside_sh(user))
     if as_tar:
         return (body + 'nm=${p##*/}; up=${p%/*}; cd -P -- "${up:-/}" || exit 1; ' + _HELD_DIR + 'p=$d/$nm; '
-                + _inside_sh(user) + 'tar czf - -- "$nm"')
+                + _inside_sh(user) + _TAR_FOLDER)
     return body + _open_file_sh(user) + " || exit 1; cat <&8"
 
 
