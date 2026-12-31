@@ -735,7 +735,10 @@ newest 7 by default). Restoring stops the site, takes a safety backup first, the
 databases back, and starts the site again only if it was running. The backup you restore is never removed to make
 room for the safety one. A database added after that backup was made keeps its data, and the answer names it. Links
 inside the site's folder (a Node.js site's `node_modules/.bin`) are backed up and restored; a link that leads out of it
-or uses an absolute path is left out of the backup, and **Back up now** names it. The Overview shows when the newest
+or uses an absolute path is left out of the backup, and **Back up now** names it. A backup is checked when it is made,
+the way a restore checks it: one that could not be restored (more than a million files, or one that can't be read back)
+says so then. If the host stops answering during a restore, the page says that it doesn't know which files are there and
+names the safety backup. The Overview shows when the newest
 backup was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
 their connection settings on request, which is written to the audit log. Every stored password the panel shows
 (a database's, the object cache's, a game server's database on its Databases tab) is a row of dots until you press

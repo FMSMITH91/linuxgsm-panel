@@ -51,7 +51,6 @@
   "No such database on this website.": "Este sitio web no tiene esa base de datos.",
   "Backup made.": "Copia de seguridad hecha.",
   "The backup could not be made on the host.": "No se pudo hacer la copia de seguridad en el servidor.",
-  "That backup holds {name}, which a restore never writes. Nothing was restored.": "Esa copia contiene {name}, que una restauración nunca escribe. No se restauró nada.",
   "Backup restored.": "Copia de seguridad restaurada.",
   "The backup could not be unpacked; the website's files were put back as they were.": "No se pudo descomprimir la copia; los archivos del sitio web se dejaron como estaban.",
   "The archive holds {name}, which is not a plain file or folder inside it. Nothing was unpacked.": "El archivo comprimido contiene {name}, que no es un archivo ni una carpeta normal dentro de él. No se descomprimió nada.",

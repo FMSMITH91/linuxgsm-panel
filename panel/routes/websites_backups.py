@@ -26,6 +26,10 @@ from panel.services import website_claims as _claims
 from panel.services import website_files as _wf
 from panel.services import websites_access as _wa
 
+S_LOST = ("The host stopped answering during the restore, so the panel doesn't know whether the website's files are the "
+          "backup's or the ones from before. Look at the website; {safety} is the backup made just before, if you want "
+          "that back.")
+
 
 def _refused(site, reading=False):
     why = game_account_write_refusal(site.remote, site.account, reading=reading)
@@ -48,6 +52,7 @@ def make_backup(site, spare=""):
 
 def _back_up(site):
     """Back `site` up now (held: a backup beside a restore would keep a half-unpacked copy and prune a whole one)."""
+    _wb.tidy(site.remote, site.account)
     _room, why = _wf.room_bytes(site.remote, site)
     if why:
         return _w.say(507, why)
@@ -62,9 +67,8 @@ def _restore(site, name):
     """
     why = _wb.check_archive(site.remote, site.account, name)
     if why:
-        sentence = why if why == _wb.S_BAD_NAME else i18n.Sentence(_wb.S_REFUSED, name=repr(why))
-        _w.audit(site, "website_restore", "refused %s: %s" % (name, i18n.tr(sentence)), False)
-        return _w.say(422, sentence)
+        _w.audit(site, "website_restore", "refused %s: %s" % (name, i18n.tr(why)), False)
+        return _w.say(422, why)
     was_running = site.state == "running"
     _w.host_call(_sw.stop, site.remote, site)
     # The backup asked for is the oldest one as often as not: the safety backup must never push it out.
@@ -74,13 +78,17 @@ def _restore(site, name):
             _w.host_call(_sw.start, site.remote, site)
         return _w.acted(site, "website_restore", False, said, "no safety backup, nothing restored")
     ok, said = _wb.restore(site.remote, site.account, name)
+    if said == _wb.S_RESTORE_LOST:
+        said = i18n.Sentence(S_LOST, safety=safety)
     if ok:
         from panel.routes import databases_sites
         ok, said = databases_sites.restore_after_backup(site)
     if was_running:
         _w.host_call(_sw.start, site.remote, site)
     _w.forget_status(site.id)
-    return _w.acted(site, "website_restore", ok, said, "restored %s (safety backup %s)" % (name, safety))
+    detail = "%s (safety backup %s)" % (name, safety)
+    return _w.acted(site, "website_restore", ok, said,
+                    "restored " + detail if ok else "restore of %s failed: %s" % (detail, i18n.tr(said)))
 
 
 def register(app):
