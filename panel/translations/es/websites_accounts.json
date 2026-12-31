@@ -9,5 +9,6 @@
   "The website did not start again: {why}": "El sitio web no volvió a iniciarse: {why}",
   "The DNS servers did not answer, so nothing was checked or changed. Check again in a few minutes.": "Los servidores DNS no respondieron, así que no se comprobó ni se cambió nada. Vuelve a comprobarlo en unos minutos.",
   "The website's host did not answer, so its addresses could not be compared and nothing was changed. Try again.": "El host del sitio web no respondió, así que no se pudieron comparar sus direcciones y no se cambió nada. Vuelve a intentarlo.",
-  "The web proxy with the page cache is already being built on this host. It is installed when that build is done.": "El proxy web con la caché de páginas ya se está compilando en este host. Se instala cuando termine esa compilación."
+  "The web proxy with the page cache is already being built on this host. It is installed when that build is done.": "El proxy web con la caché de páginas ya se está compilando en este host. Se instala cuando termine esa compilación.",
+  "The website and its account were removed, but its folder {folder} could not be deleted from the host. Its files are still there: delete that folder on the host yourself.": "Se eliminaron el sitio web y su cuenta, pero no se pudo eliminar del host su carpeta {folder}. Sus archivos siguen allí: elimina tú mismo esa carpeta en el host."
 }

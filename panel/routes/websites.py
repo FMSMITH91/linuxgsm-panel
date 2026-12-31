@@ -1121,6 +1121,7 @@ def _delete(site):
     ok, said = _drop_databases(site)
     if ok:
         ok, said = host_call(_sw.remove, remote, site)
+    removed = said if ok and getattr(said, "template", None) == _sw.REMOVED_HOME_LEFT else "Website removed."
     if not ok:
         site.state, site.state_reason = "failed", i18n.tr(said)[:200]
         db.session.commit()
@@ -1128,13 +1129,14 @@ def _delete(site):
     sid, domains = site.id, [d.domain for d in site.domains or []]
     PLAIN.pop(sid, None)
     _wu.forget(sid)
-    audit(site, "website_delete", "removed website %s, its databases and its account" % name)
+    audit(site, "website_delete", "removed website %s, its databases and its account%s" % (
+        name, "" if removed == "Website removed." else "; its folder could not be deleted"))
     db.session.delete(site)
     db.session.commit()
     from panel.routes import websites_dns, websites_domains
     websites_domains.release_heirs(remote, domains)
     forget_status(sid)
-    return done(True, i18n.Sentences("Website removed.", websites_dns.after_removal(sid, domains)))
+    return done(True, i18n.Sentences(removed, websites_dns.after_removal(sid, domains)))
 
 
 def _bad_limit(key, low, high):

@@ -68,7 +68,9 @@ CACHE_CHECK_FAILED = ("The web proxy with the page cache was built, but the new 
                       "one was kept. The panel's log has the reason.")
 CACHE_INSTALL_FAILED = ("The web proxy with the page cache could not be installed, so the plain one was kept. The "
                         "panel's log has the reason.")
-CACHE_FAILURES = {"build": CACHE_BUILD_FAILED, "check": CACHE_CHECK_FAILED, "install": CACHE_INSTALL_FAILED}
+CACHE_BUSY = "The web proxy with the page cache is already being built on this host. It is installed when that build is done."
+CACHE_FAILURES = {"build": CACHE_BUILD_FAILED, "check": CACHE_CHECK_FAILED, "install": CACHE_INSTALL_FAILED,
+                  "busy": CACHE_BUSY}
 OK_APPLIED = "The web proxy's configuration was checked and applied."
 BAD_CONFIG = "The web proxy refused the new configuration, so the running one was kept: {why}"
 NOT_STARTED = "The web proxy did not start with the new configuration, so the previous one was put back: {why}"
@@ -469,9 +471,15 @@ def remove(remote, site):
         return True, OK_REMOVED
     _as_site(remote, site.account, _ws().remove_sh(site.account, site), timeout=180)
     ok, out = _helper(remote, "website-account-remove", [site.account], timeout=180)
-    if ok and held:
+    if not ok:
+        return False, out if _host_said(out) else FAILED
+    folder = "/home/%s" % site.account
+    if held:
         _hold_account(site, False)
-    return (True, OK_REMOVED) if ok else (False, out if _host_said(out) else FAILED)
+    if "home=left" in out.splitlines():
+        from panel.core import i18n
+        return True, i18n.Sentence(REMOVED_HOME_LEFT, folder=folder)
+    return True, OK_REMOVED
 
 
 def site_probe(remote, site):
