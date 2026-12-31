@@ -696,7 +696,7 @@ def _s6_routes(st):
               (8, now, "unban", other_ip, "lgsm-web-scan", "elsewhere.example.org")]
     asked, released = [], []
     _p9_patch(_sw321, "guard_list", lambda remote, after=0: asked.append(after) or (True, (list(entries), _after321(
-        events, after))))
+        events, after), 8)))
     _p9_patch(_sw321, "guard_release", lambda remote, ip: released.append(ip) or (True, _sw321.OK_RELEASED))
     _rg._set_cursor(st.host.id, 0)
     su = _Client321(st.su.id)

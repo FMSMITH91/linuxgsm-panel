@@ -4313,6 +4313,11 @@ def web_guard_events_after(lines, after):
     return out
 
 
+def _web_guard_last(events):
+    """The highest number among `events` (web_guard_events_after's), 0 with none."""
+    return max((e[0] for e in events), default=0)
+
+
 def _web_guard_event(kind, ip, jail, host="-"):
     """Append one numbered event (the file keeps its last WEB_GUARD_EVENTS_KEEP lines)."""
     try:
@@ -4320,8 +4325,7 @@ def _web_guard_event(kind, ip, jail, host="-"):
             lines = fh.read().splitlines()
     except OSError:
         lines = []
-    last = web_guard_events_after(lines[-1:], 0)
-    seq = (last[0][0] if last else 0) + 1
+    seq = _web_guard_last(web_guard_events_after(lines, 0)) + 1      # a spoilt last line does not start it again
     lines = lines[-(WEB_GUARD_EVENTS_KEEP - 1):] + [web_guard_event_line(seq, int(time.time()), kind, ip, jail, host)
                                                      .rstrip("\n")]
     _web_write(WEB_GUARD_EVENTS, ("\n".join(lines) + "\n").encode(), WEB_FILE_ROOT)
@@ -4563,20 +4567,17 @@ def do_website_guard_list(args, content):
 
     One `event=<seq> <epoch> <kind> <address> <jail> <host>` line per event, then one
     `ban=<address> <jail> <at> <until> <host>` line per entry, a stale entry left out (a read: it is removed by the
-    next apply), then entries=<n>.
+    next apply), then last=<the number of the file's last event, 0 with none> and entries=<n>. A last number below
+    args[0] tells the panel the file was started again.
     """
-    try:
-        with open(WEB_GUARD_EVENTS, encoding="ascii", errors="replace") as fh:
-            events = web_guard_events_after(fh.read().splitlines(), int(args[0]))
-    except OSError:
-        events = []
-    sys.stdout.write("".join("event=%d %d %s %s %s %s\n" % e for e in events))
+    every = _web_guard_events_read()
+    sys.stdout.write("".join("event=%d %d %s %s %s %s\n" % e for e in every if e[0] > int(args[0])))
     now, lines = int(time.time()), []
     for ip, e in sorted(_web_deny_entries().items()):
         if web_guard_stale(e, now):
             continue
         lines.append("ban=%s %s %d %d %s\n" % (ip, e["jail"], e["at"], e["until"], e["host"]))
-    sys.stdout.write("".join(lines) + "entries=%d\n" % len(lines))
+    sys.stdout.write("".join(lines) + "last=%d\nentries=%d\n" % (_web_guard_last(every), len(lines)))
     return 0
 
 
@@ -12031,8 +12032,11 @@ def main(argv):
         # A read is bounded here as well as by run()'s watch, a few seconds later so the watch
         # (which ends the tool's children too) goes first. This one holds when main() is called
         # without run(), as the tests do, and ends the tool's own process.
+        # A byte that is not UTF-8 in what a tool prints (a crontab's comment, a log cut inside a character)
+        # is shown as U+FFFD, never a failed read. What a verb is given on stdin is passed on exactly or not at all.
         p = subprocess.run(argv, shell=False,  # nosec B603 - argv is built from literals
                            input=stdin_text, env=env, capture_output=True, text=True,
+                           errors="replace" if stdin_text is None else "strict",
                            timeout=READ_DEADLINE + 5 if verb in READ_VERBS else 1800)
     except FileNotFoundError:
         print("panel-helper: the tool for %s is not installed" % verb, file=sys.stderr)
