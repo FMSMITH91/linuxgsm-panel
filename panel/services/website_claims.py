@@ -27,6 +27,7 @@ SAID = {
     "change": "This website is being changed right now. Try again when that has finished.",
     "backup": "This website is being backed up right now. Try again when that has finished.",
     "disk": "This website is being stopped right now because it is over its disk limit. Try again when that has finished.",
+    "stop": "This website is being stopped right now. Try again when that has finished.",
 }
 _BUSY = {}                        # site id -> (what, the holding thread's ident, how many holds it took)
 _STOPS = {}                       # site id -> how many Stops of it run now (stopping)

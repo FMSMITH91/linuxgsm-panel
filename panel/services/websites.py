@@ -1548,6 +1548,30 @@ def image_build_sh(b, path=BUILD_FILE):
               "2>&1; podman image prune -f >/dev/null 2>&1; " % (_q(tag.rsplit(":", 1)[0]), _q(tag)))
 
 
+# A site's units start with its account's manager (WantedBy=default.target), which lingers: at every boot. Stop leaves a
+# drop-in on each unit whose condition never holds, so a boot, or anything else on the host, skips them; Start takes it
+# away. The drop-in is the mark, so a site whose units were written before it needs no update. (systemd.unit(5),
+# "ConditionPathExists="; a drop-in in ~/.config/systemd/user applies to a unit Quadlet generates too.)
+KEPT_STOPPED = "50-lgsm-stopped.conf"
+_KEPT_STOPPED_TEXT = "# Written by linuxgsm-panel: this website was stopped, so its host does not start it.\n[Unit]\nConditionPathExists=!/\n"
+_KEPT_UNITS = (UNIT, GATE_UNIT, CACHE_UNIT, EGRESS_UNIT)
+
+
+def _kept_files():
+    return ["%s/%s.d/%s" % (USER_UNIT_DIR, unit_service(u), KEPT_STOPPED) for u in _KEPT_UNITS]
+
+
+def keep_stopped_sh():
+    """Shell text (from the account's home) that keeps the site's units from starting until may_start_sh."""
+    return "".join("mkdir -p %s && printf %%s %s > %s; " % (_q(p.rsplit("/", 1)[0]), _q(_KEPT_STOPPED_TEXT), _q(p))
+                   for p in _kept_files()) + "systemctl --user daemon-reload; "
+
+
+def may_start_sh():
+    """Shell text (from the account's home) that lets the site's units start again."""
+    return "rm -f %s; " % " ".join(_q(p) for p in _kept_files())
+
+
 def start_sh(account, site, restart=False):
     """Bash that starts the site's container (and its gate, object cache and egress proxy), clearing the start limit.
 
@@ -1562,7 +1586,8 @@ def start_sh(account, site, restart=False):
                   if restart else "systemctl --user enable --now %s.service; " % EGRESS_UNIT)
     # WordPress's scheduled-task timer (cron_units) once the site runs; it skips its runs while the site is stopped.
     cron = "systemctl --user enable --now %s.timer; " % CRON_UNIT if site.kind == "wordpress" else ""
-    return (_ENV + egress + "systemctl --user reset-failed %s 2>/dev/null; " % units
+    return (_ENV + may_start_sh() + "systemctl --user daemon-reload; " + egress
+            + "systemctl --user reset-failed %s 2>/dev/null; " % units
             + "if systemctl --user %s %s; then %secho %s; else " % ("restart" if restart else "start", units, cron,
                                                                    _MARK_STARTED)
             + "[ \"$(systemctl --user show -p Result --value %s 2>/dev/null)\" = start-limit-hit ] "
@@ -1571,12 +1596,13 @@ def start_sh(account, site, restart=False):
 
 
 def stop_sh(account, site):
-    """Bash that stops the site's container (its gate, object cache and egress proxy with it)."""
+    """Bash that stops the site's container (its gate, object cache and egress proxy with it) and keeps it stopped."""
     _home(account)
     units = " ".join(unit_service(u) for u in reversed(_units(site)))
     # WordPress's scheduled-task timer on its own line: one unit a site does not have must not keep the others running.
     return (_ENV + "systemctl --user stop %s.timer 2>/dev/null; " % CRON_UNIT
-            + "systemctl --user stop %s %s.service 2>/dev/null; echo %s" % (units, EGRESS_UNIT, _MARK_STOPPED))
+            + "systemctl --user stop %s %s.service 2>/dev/null; " % (units, EGRESS_UNIT)
+            + keep_stopped_sh() + "echo %s" % _MARK_STOPPED)
 
 
 def remove_sh(account, site):
