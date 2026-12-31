@@ -16,7 +16,8 @@ _shared._R39A_WIPE_KINDS), in order:
    the archive being restored: the undo. If it fails nothing is restored and a server that was
    running is started again;
 4. the clear and the extraction, one command as the game account (restore_script);
-5. LinuxGSM `start`, only when the server was running before.
+5. LinuxGSM `start`, only when the server was running before. Also when the answer of step 4 was lost
+   (settle_lost, the recovery sweep below), and tried again by services/stopped_servers when it does not get through.
 
 Every outcome is audited (`game_backup_restore`: actor, server, archive, undo archive) and a failure
 alerts; the card shows the progress and the outcome (`/info`'s "restore").
@@ -48,7 +49,7 @@ from panel.ops import ssh_manager as _sm
 from panel.routes import _shared
 from panel.security.account_guard import step_up_required
 from panel.security.auth import RESTORE_BACKUP, get_game, log_action, permission_required, server_access_required
-from panel.services import game_restore as grs, lgsm_players as _lgp
+from panel.services import game_restore as grs, lgsm_players as _lgp, stopped_servers as _stopped
 from panel.services.monitoring import _end_offline_window, _mark_expected_offline
 
 _GRS_NOT = i18n.Sentence("Not restored: nothing was changed.")
@@ -140,11 +141,11 @@ def _grs_recover_one(app, sid, entry):
         return                          # the host did not answer, or the restore still runs: next pass
     _grs_held_clear(sid, t0)
     run = _GrsRun(app, gs, entry.get("actor"), name, [])
-    run.undo = entry.get("undo") or None
+    run.undo, run.up = entry.get("undo") or None, bool(entry.get("up"))
     run.finish(got == "done", _GRS_RECOVERED.get(got if isinstance(got, str) else "failed", _GRS_RECOVERED["none"]),
                i18n.Sentence("Archive: {archive}.", archive=name),
                i18n.Sentence("The server's own files are in {path}.", path=got[1]) if isinstance(got, tuple) else "",
-               run.undo_note(), i18n.Sentence("The server is stopped: start it if it should run."))
+               run.undo_note(), run.settled_start(got))
 
 
 def _grs_recover_run(gs, t0):
@@ -392,7 +393,7 @@ class _GrsRun:
         """Note the restore in config.json while the archive is held (the recovery sweep's input)."""
         gs = self.gs
         _grs_held_put(gs.id, {"name": self.name, "t0": self.t0, "undo": self.undo or "", "actor": self.actor_id,
-                              "short_name": gs.short_name, "remote_id": gs.remote_id, "at": int(time.time())})
+                              "up": bool(self.up), "short_name": gs.short_name, "remote_id": gs.remote_id, "at": int(time.time())})
 
     def vet(self):
         """Step 1: the checks, and the archive held aside. True when the restore may go on."""
@@ -523,10 +524,22 @@ class _GrsRun:
                 key = got if isinstance(got, str) else "failed"
                 return self.finish(got == "done", i18n.Sentence("The restore's answer was lost ({why}).", why=said),
                                    _GRS_SETTLED.get(key, _GRS_SETTLED["none"]), self.undo_note(),
-                                   i18n.Sentence("The server is stopped: start it if it should run."))
+                                   self.settled_start(got))
         self.keep_record = True
         return self.finish(False, i18n.Sentence("The restore's answer was lost ({why}) and it could not be settled; "
                                                 "the recovery sweep goes on trying.", why=said), self.undo_note())
+
+    def settled_start(self, got):
+        """What becomes of the server once a restore whose answer was lost has ended as `got` (recover_outcome's).
+
+        One that ran before is started again, as a restore that answered starts it. One whose switch-over could
+        not be undone (`got` a tuple) stays stopped: its files are in neither state. The start is registered, as
+        the recovery sweep has no run of its own holding the server.
+        """
+        if not self.up or not isinstance(got, str):
+            return i18n.Sentence("The server is stopped: start it if it should run.")
+        with _stopped.job(self.gs.id), r36j_route_job(self.gs.id, _shared.GRS_KIND):
+            return self.start_again()
 
     def put_back(self):
         """Put the held archive back under its name and time (a restore that ended before its last step)."""
@@ -538,16 +551,25 @@ class _GrsRun:
             self.app.logger.warning("could not put back the held archive %s", self.name, exc_info=True)
 
     def start_again(self):
-        """Start the server with LinuxGSM when the restore stopped it; the sentence that says what became of it ("" else)."""
+        """Start the server with LinuxGSM when the restore stopped it; the sentence that says what became of it ("" else).
+
+        Marked first (services/stopped_servers): a start that does not get through, that fails, or that a panel
+        restart cuts off is tried again there, and an alert says so when the server does not come back.
+        """
         if not self.up:
             return ""
         gs = self.gs
+        try:
+            _stopped.mark(gs, _stopped.RESTORE)
+        except Exception:       # config.json refused the write: still started here, once
+            self.app.logger.warning("could not mark %s as stopped by its restore", gs.name, exc_info=True)
         try:
             out, err, rc = _sm.run_as_game_user(gs.remote, gs.short_name, "start", selfname=gs.lgsm_name,
                                                 timeout=180)
         except Exception:
             return i18n.Sentence("The connection dropped while LinuxGSM started the server: check it.")
         if rc == 0:
+            _stopped.clear(gs.id)
             return i18n.Sentence("The server was started again.")
         last = [ln.strip() for ln in terminal.strip_escapes((out or "") + "\n" + (err or "")).splitlines()
                 if ln.strip()]

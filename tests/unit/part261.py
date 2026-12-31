@@ -21,7 +21,7 @@ from unit.part12 import P9_ADMIN, P9_GS, P9_HOST, _P9_TRIPPED, _p9, _p9_arm, _p9
     _p9_restore_all, _p9_new_server, _p9_delete_server, _p9_flashes
 from unit.part221 import _JS_EXTRA221, _JS_STUBS221, _node221
 from unit.part226 import _db_setup226, _db_teardown226
-from unit.part249 import _DOM249, _FORMS249, _HAS_SU249, _SETTLE249, _cut249, _form_ep249, _js249, _resp249, _run249
+from unit.part249 import _DOM249, _FORMS249, _HAS_SU249, _SETTLE249, _STILL249, _cut249, _form_ep249, _js249, _resp249, _run249, _shell249
 
 _TRIP261 = len(_P9_TRIPPED)
 _TYPED261 = "typed-pw"          # what the node tests type into the database server form
@@ -636,7 +636,7 @@ window.fetch = function(url, init){ init = init || {};
 def _databases261():
     """The Databases tab, the manager and the host page's orphan delete wait for stepUpThen."""
     prog = (_SETTLE249 + _DOM249 + _resp249() + _DBJS261 + _js249("server_databases.js") + "\n"
-            + _js249("databases_manager.js") + "\n" + _js249("host_databases.js") + "\n" + r"""
+            + _STILL249 + _js249("databases_manager.js") + "\n" + _js249("host_databases.js") + "\n" + r"""
 (async () => {
   await settle(); posts.length = 0;
   const c = window.dbTabCtx;
@@ -784,7 +784,7 @@ window.fetch = function(url, init){
   if (/\/upload$/.test(url)) return reply(200, {success: true, id: 'ab', chunk: 4});
   return reply(200, {success: true});
 };
-""" + _js249("databases_manager.js") + r"""
+""" + _STILL249 + _js249("databases_manager.js") + r"""
 (async () => {
   const out = {};
   for (const k of ['lostThenAppended', 'proxyPage', 'busy', 'hostError', 'gone', 'neverAnswers']) {
@@ -1118,6 +1118,7 @@ if _bkc261 is not None:
 
 _CDJS261 = (_DOM249 + r"""
 """ + _cut249(_js249("panel.js"), "function _cdHost(") + "\n" + _cut249(_js249("panel.js"), "window.confirmDialog = function(")
+            + _shell249()
             + r"""
 function escapeHtml(s){ return String(s); } function _cdInputHtml(){ return ''; } function _cdFillBody(){}
 function _cdGateConfirm(){}

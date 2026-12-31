@@ -54,6 +54,7 @@ from panel.routes import remote_security as _rs16
 from panel.routes import remotes as _rm16
 from panel.routes import server_files as _sf16
 from panel.routes import ubuntu_pro as _up16
+from panel.services import host_reboot as _hr16
 
 # The ceilings, read with the values the findings asked for when a name is not there yet, so an
 # unfixed tree fails these checks by name instead of crashing the part on an AttributeError.
@@ -406,6 +407,15 @@ try:
                                        "packages": [], "at": 1.0}
     _p9_state._monitor_state["disk"][_h16] = True
     _r = _A16.post("/remotes/%d/delete" % _h16, json={"password": _PW16}, headers=_XHR16)
+    check("host delete: refused while an action runs on one of its servers, and nothing is dropped",
+          _r.status_code == 409 and _hv16 in _p9_state._console_backlog, repr(_r.status_code))
+    # The action began just after the refusal looked: the delete goes on, and must leave no trace of it.
+    _blockers16 = _hr16._row_blockers
+    _hr16._row_blockers = lambda rows: []
+    try:
+        _r = _A16.post("/remotes/%d/delete" % _h16, json={"password": _PW16}, headers=_XHR16)
+    finally:
+        _hr16._row_blockers = _blockers16
     check("host delete: deleting a host drops its servers' and its own per-row state at once",
           _r.status_code == 200 and not any(
               _hv16 in m for m in (_p9_state._console_backlog, _p9_state._action_output,

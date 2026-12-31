@@ -6,8 +6,7 @@
 (function () {
   'use strict';
   var st = {d: null, loaded: false, busy: false, poll: null, watch: false};
-  var STATE = {active: 'Running', activating: 'Starting', deactivating: 'Stopping', inactive: 'Stopped',
-    failed: 'Failed', reloading: 'Starting', unknown: 'State unknown'};
+  var STATE = {active: 'Running', activating: 'Starting', deactivating: 'Stopping', inactive: 'Stopped', failed: 'Failed', reloading: 'Starting', unknown: 'State unknown'};
   var JOB = {install: 'Installing…', update: 'Updating…', settings: 'Applying settings…', start: 'Starting…', remove: 'Removing…', geoip: 'Getting this month\'s country database…'};
 
   function T(s) { return window.t ? window.t(s) : s; }
@@ -485,15 +484,33 @@
     if (e) { e.textContent = text || ''; show(id, !!text); }
   }
 
-  function draw(d) {
+  // The add-ons' rows. Drawn by the poll (`poll`), a row about which nothing changed stays the element it is, untouched:
+  // the poll runs for one add-on's install while choices are being made in another's row.
+  function drawRows(d, list, poll) {
+    var was = st.rows || {}, rows = {};
+    var boxes = (d.addons || []).map(function (a) {
+      var key = JSON.stringify([a, d.databases, d.runtime_error, d.db_host]);
+      rows[a.id] = poll && was[a.id] && was[a.id].key === key ? was[a.id] : {key: key, box: addonRow(a, d)};
+      return rows[a.id].box;
+    });
+    st.rows = rows;
+    if (!poll) list.textContent = '';
+    boxes.forEach(function (box, i) {
+      var there = list.children[i];
+      if (there === box) return;
+      if (there && boxes.indexOf(there) < 0) list.replaceChild(box, there); else list.insertBefore(box, there || null);
+    });
+    while (list.children.length > boxes.length) list.removeChild(list.lastChild);
+  }
+
+  function draw(d, poll) {
     st.d = d;
     show('ad-loading', false);
     note('ad-runtime', d.runtime_error);
     note('ad-catalog', d.catalog_note);
     var list = el('ad-list');
-    list.textContent = '';
-    if (d.manage === false) { WEB.viewerRows(d, list); return; }
-    (d.addons || []).forEach(function (a) { list.appendChild(addonRow(a, d)); });
+    if (d.manage === false) { list.textContent = ''; WEB.viewerRows(d, list); return; }
+    drawRows(d, list, poll);
     var busy = (d.addons || []).some(function (a) { return a.installing; });
     // An install this page started has ended: its "Installing the add-on" line goes, and the row says
     // how it went (installed, or the error in red), so no green line stays beside a failure.
@@ -503,17 +520,17 @@
       st.poll = setInterval(function () {
         var still = st.d && (st.d.addons || []).some(function (a) { return a.installing; });
         if (Date.now() > until || !still) { clearInterval(st.poll); st.poll = null; return; }
-        void window.adLoad(true);
+        void window.adLoad(true, true);
       }, 5000);
     }
   }
 
-  window.adLoad = function (force) {
+  window.adLoad = function (force, poll) {
     if (!el('ad-card') || (st.loaded && !force)) return Promise.resolve(false);
     st.loaded = true;
     return fetch(api(), {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || d.success === false) { show('ad-loading', false); say((d && d.error) || T('Could not load add-ons.'), 'text-danger'); return false; }
-      draw(d);
+      draw(d, poll === true);
       return true;
     }).catch(function () { show('ad-loading', false); say(T('Could not load add-ons.'), 'text-danger'); return false; });
   };

@@ -776,6 +776,7 @@ if [[ "${MODE}" = "system" ]]; then
 
     # Host-wide kernel tuning the installer applied for the panel's sake (vm.swappiness). Re-apply
     # the remaining sysctl config so the host goes back to its own values now, not at next boot.
+    rm -f /etc/needrestart/conf.d/linuxgsm-panel.conf
     if [[ -f /etc/sysctl.d/99-linuxgsm-panel.conf ]]; then
         rm -f /etc/sysctl.d/99-linuxgsm-panel.conf
         sysctl --system >/dev/null 2>&1 || true

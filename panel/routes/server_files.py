@@ -21,6 +21,7 @@ from panel.ops.ssh_manager import (GMOD_CONTENT_GAMES, GMOD_CONTENT_SIZES, RENAM
 # module would never be seen — attribute access resolves at call time and is stable
 # however the handler moves.
 from panel.ops import ssh_manager as _sm
+from panel.ops.ssh_manager import _core as _smc
 from panel.ops import socket_hooks as _socket_hooks
 # The audit write that rolls back instead of raising (_r25b_audit), through the module so a stub on
 # server_detail's log_action is the one seam for both routes.
@@ -1925,7 +1926,9 @@ def _register_file_editor(app):
             return refused
         try:
             with _r20b_audit_on_raise("edit_file", detail=_audit_safe(_audit_name(rel)),
-                                      target=gs.name, server=gs):
+                                      target=gs.name, server=gs), \
+                    _smc.lgc_config_lock(gs.remote, gs.short_name, gs.lgsm_name):
+                # The lock: a form's read, change and write of the same file must not undo this save.
                 ok, msg = write_file(gs.remote, gs.short_name, rel, data["content"],
                                      selfname=gs.lgsm_name)
             log_action(current_user, "edit_file", target=gs.name,

@@ -117,9 +117,11 @@ GAME_GROUP="lgsmpanel-games"
 KEEP_BACKUPS=3                    # how many previous-version snapshots to retain
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
-info()  { echo -e "${CYAN}$*${NC}"; }
-ok()    { echo -e "${GREEN}✓${NC} $*"; }
-warn()  { echo -e "${YELLOW}[!]${NC} $*"; }
+# Never a reason to stop: on a terminal that has gone (a dropped SSH session) the write fails, and under
+# `set -e` that ended the run at its next message, between a failed health check and its rollback too.
+info()  { echo -e "${CYAN}$*${NC}" || true; }
+ok()    { echo -e "${GREEN}✓${NC} $*" || true; }
+warn()  { echo -e "${YELLOW}[!]${NC} $*" || true; }
 # A `die` is a DELIBERATE, explained exit — it has already said what went wrong and what state the
 # panel is left in. The update path arms an EXIT trap over the window where the panel is stopped
 # (see [1/6]) to catch the UNexplained aborts: `set -e` on a failed pip, a full disk mid-fetch.
@@ -2436,6 +2438,19 @@ SYSCTLEOF
     sysctl --system >/dev/null 2>&1 || true
 }
 
+# Ubuntu 24.04 and later run needrestart after every apt run, and it restarts each service still using a
+# library that was replaced. The panel's OS-update job is one: restarted, it emptied its own log and ran again
+# from the top, so what the update had done was lost; a panel update, restore or repair running beside an apt
+# run would be cut off half-way. These four units are one-off jobs, so they are left alone.
+ensure_needrestart_rule() {
+    [[ "${RUN_AS_ROOT}" -eq 1 ]] && [[ -d /etc/needrestart ]] || return 0
+    # A file of its own, read after needrestart.conf. Every step may fail without ending the install.
+    mkdir -p /etc/needrestart/conf.d && cat > /etc/needrestart/conf.d/linuxgsm-panel.conf <<'NEEDRESTARTEOF' || true
+# LinuxGSM Panel: never restart the panel's own one-off jobs (OS update, panel update, restore, database repair).
+$nrconf{override_rc}->{qr(^linuxgsm-panel-(os-update|self-update|restore|db-repair)\.service$)} = 0;
+NEEDRESTARTEOF
+}
+
 # ── The privileged helper and its root-owned siblings ──────────────────────────────────────
 # tools/panel-helper is copied to a root-owned location OUTSIDE the panel's checkout, together
 # with db_maintenance.py, panel.conf and this installer. That placement is the entire point: the
@@ -4549,11 +4564,14 @@ if [[ "${IS_UPDATE}" -eq 1 ]]; then
     [[ "${UNIT_CHANGED:-0}" -eq 1 ]] && ok "Service unit refreshed (${UNIT_FILE})"
     ensure_service_tuning   # refresh the low-priority drop-in (existing installs get it on update)
     ensure_system_tuning    # prefer RAM over swap (applied on update too)
+    ensure_needrestart_rule # needrestart leaves the panel's own jobs alone
     svc daemon-reload || true
     svc start linuxgsm-panel.service || true   # it was stopped at [1/6] to quiesce the DB
     # The panel is up again, so the stopped-window trap has nothing left to rescue: hand failures
-    # from here on to the health-check/rollback path below, which owns them.
-    trap - ERR EXIT HUP INT TERM
+    # from here on to the health-check/rollback path below, which owns them. A dropped SSH session, Ctrl-C or
+    # a stop is held off until that verdict: ending here left a version nobody had checked, with no rollback.
+    trap - ERR EXIT
+    trap '' HUP INT TERM
     # Ensure the path-independent recovery command exists on existing installs too — including
     # non-root (systemd --user) installs, where writing to /usr/local/bin needs sudo. This used to be
     # root-only, so `--user` installs never got `linuxgsm-panel-recover` (command not found).
@@ -4562,6 +4580,7 @@ if [[ "${IS_UPDATE}" -eq 1 ]]; then
     info "[6/6] Verifying the panel came back up…"
     if health_check; then
         ok "Health check passed (HTTP ${HEALTH_CODE}) — now running version ${TO_VER}"
+        trap - HUP INT TERM     # the verdict is in: what follows may be interrupted again
         # gamedig once the new version is known to be up: not while the panel is stopped, and not
         # between the restart and the health check either. A new lockfile means an `npm ci`, and
         # in front of the health check it held the verdict — and the rollback of a broken release —
@@ -4824,6 +4843,7 @@ ensure_tree_modes                              # no group/world write in the tre
 release_tailscale_operator                     # both install kinds; a no-op unless it is the operator
 ensure_service_tuning                          # low CPU/IO priority so the panel yields to games
 ensure_system_tuning                           # prefer RAM over swap (vm.swappiness)
+ensure_needrestart_rule                        # needrestart leaves the panel's own jobs alone
 svc restart linuxgsm-panel.service || true     # apply the priority drop-in just written
 ok "Service registered and started (running as '${PANEL_USER}')"
 

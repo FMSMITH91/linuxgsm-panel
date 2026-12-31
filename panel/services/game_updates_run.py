@@ -22,7 +22,7 @@ import threading
 import time
 
 from panel.core import i18n
-from panel.services import stopped_servers as _stopped
+from panel.services import queued_work as _queued, stopped_servers as _stopped
 
 _log = logging.getLogger("panel.updates.games")
 
@@ -120,6 +120,10 @@ def _warn_then_update(app, gs_id, born, user_id, verb):
         if gs is None or user is None:
             app.logger.info("update of %s not run: the server is gone", name)
             return
+        why = _queued.server_refusal(user_id, gs, "update")     # as it was when asked, before the warning
+        if why:
+            log_action(user, "update_skipped", target=gs.name, server=gs, success=False, detail="update %s" % why)
+            return
         _sd()._run_action(app, gs, gs.remote, "update", user)
 
 
@@ -135,6 +139,7 @@ def queue_when_empty(gs, user, on):
         if update_running(gs.id):       # the update running now is the one this would queue
             return False, update_busy_sentence(gs.name, "update")
     gs.update_pending = bool(on)
+    gs.update_pending_by = user.id if on else None      # asked again when it runs (services/queued_work)
     db.session.commit()
     log_action(user, "update_when_empty", target=gs.name, server=gs, detail="queued" if on else "no longer queued")
     return True, i18n.Sentence(S_QUEUED if on else S_UNQUEUED, name=gs.name)
@@ -165,6 +170,8 @@ def settle_queued(app, gs, decision):
         return False
     if (_r39a_wipe_running(gs.id) or _backup_in_progress(gs.id) or uninstall_running(gs.id)
             or r36j_route_jobs(gs.id)):
+        return False
+    if _queued.drop_refused_update(app, gs):
         return False
     why = _account_refusal(gs)
     if why:

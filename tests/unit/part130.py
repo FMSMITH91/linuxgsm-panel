@@ -521,19 +521,21 @@ def _r36j_race_wizard130(rh):
 
 
 def _r36j_race_migrate130(client, rid):
-    """The Tailscale migration: (status, what a claim on its tailnet address met during the port 22 deletes)."""
+    """The Tailscale migration: (status, what a claim on its tailnet address met during its login test and its port 22 deletes)."""
     from panel.ops.ssh_manager import hosts as _hosts130
     from panel.routes import remote_tailscale as _rts130
     during = []
     _p9_patch(_hosts130, "remote_check_tailscale",
               lambda server: {"running": True, "dns_name": "", "tailscale_ip": _RACE130 % 54})
     _p9_patch(_hosts130, "_tailscale_conn_state", lambda server: (True, True))
-    _p9_patch(_hosts130, "ssh_test_connection", lambda *a, **k: (True, ""))
 
-    def _del22(server):
+    def _asked(*_a, **_k):
         with _rm130.r36j_host_claim(_RACE130 % 54, 22) as (why, _t):
             during.append(why or "")
-    _p9_patch(_hosts130, "_r15c_delete_port_22", _del22)
+        return True, ""
+    _p9_patch(_hosts130, "ssh_test_connection", _asked)
+    _p9_patch(_hosts130, "_r15c_delete_port_22", _asked)
+    _p9_patch(_hosts130, "remote_public_ssh_status", lambda server: {"active": True, "mode": "off"})
     _p9_patch(_rts130, "close_connection", lambda remote: None)
     r = client.post("/api/remote/%d/tailscale-migrate" % rid, headers=_XHR130)
     return r.status_code, during
@@ -587,11 +589,12 @@ def _r36j_race130():
     mig = got["migration: claimed across its host steps"]
     check("hosts: a row stored for the same address and port while an add, the wizard or an edit was between "
           "its check and its commit refuses the store (its own row is not stored); the migration holds the "
-          "tailnet address across its Tailscale SSH test and port 22 deletes",
+          "tailnet address across its Tailscale SSH test, and its stored row does during the port 22 deletes",
           got["add: a row stored during its SSH test"] == (400, 0, True)
           and got["wizard: a row stored during its SSH test"] == (0, True)
           and got["edit: a row stored before its commit"] == (409, _ADDR130B)
-          and mig[0] == 200 and len(mig[1]) == 1 and mig[1][0].startswith("Another request is adding"),
+          and mig[0] == 200 and len(mig[1]) == 2 and mig[1][0].startswith("Another request is adding")
+          and "already uses" in mig[1][1],
           repr(got))
 
 

@@ -30,6 +30,7 @@ from flask_login import current_user, login_required
 from panel.core import i18n
 from panel.core.http import _json_body, _json_str, _log_and_generic, _unreachable
 from panel.ops import ssh_manager as _sm
+from panel.ops.ssh_manager.files import _READ_REFUSALS
 from panel.routes._shared import _r20b_audit_on_raise, _r42r_audit_after
 from panel.security.auth import _fpm_can_edit, _fpm_can_view, get_game, log_action, server_access_required
 from panel.services import mc_packs as _mp, modrinth as _mr
@@ -50,6 +51,8 @@ NOT_PAPER = "Plugins can be installed on a PaperMC server only."
 UNREADABLE = "The plugins folder could not be read from the server, so it is not shown."
 EXISTS = ("A file named {name} is already in the plugins folder. Remove it first to install this "
           "build in its place.")
+MDR_VERSION_UNREAD = ("The server's Minecraft version could not be read, because the host did not answer. "
+                      "Nothing was installed. Try again in a moment.")
 _MDR_BAD_FILE = "That is not a plugin file in this server's plugins folder."
 _MDR_NAME_TAKEN = "A file named {name} is already in the plugins folder. Remove one of the two first."
 _MDR_BAD_ACTION = "That change does not fit this plugin file."
@@ -62,15 +65,22 @@ def plugins_supported(game_type):
     return (game_type or "").lower() in PLUGIN_GAMES
 
 
-def mc_version(gs):
+def mc_version(gs, unread=None):
     """The server's Minecraft version, or None when it cannot be told.
+
+    `unread` is the answer instead when a file that may hold it could not be read (the host did not answer).
 
     From Paper's version_history.json, else from the version.json inside paper.jar, as the datapack
     card reads it (mc_packs.java_mc_version): a Paper build that writes no version_history.json
     showed "version unknown" here while that card knew the version.
     """
     content, err = _sm.read_file(gs.remote, gs.short_name, _MDR_VERSION_FILE)
-    return (None if err else _mr.paper_mc_version(content)) or _mp.paper_jar_version(gs.remote, gs.short_name)
+    version = None if err else _mr.paper_mc_version(content)
+    if version:
+        return version
+    # A refusal of the file itself (not there, not text) is an answer; anything else means it was not read.
+    unknown = unread if err and err not in _READ_REFUSALS.values() else None
+    return _mp.paper_jar_version(gs.remote, gs.short_name, unread=unread) or unknown
 
 
 def _mdr_entry(e):
@@ -125,7 +135,10 @@ def _mdr_refuse(gs, verb, detail, why, status=400):
 def _mdr_install(gs, project_id):
     """Resolve, download, verify and write one plugin: the install route's answer."""
     from panel.routes import server_files as _sf
-    info, why = _mr.resolve(project_id, mc_version(gs))
+    version = mc_version(gs, unread=MDR_VERSION_UNREAD)
+    if version == MDR_VERSION_UNREAD:       # without a version, the newest build for ANY Minecraft would go in
+        return _mdr_refuse(gs, "install", project_id, MDR_VERSION_UNREAD, 502)
+    info, why = _mr.resolve(project_id, version)
     if why:
         return _mdr_refuse(gs, "install", project_id, why, 502 if why == _mr.UNAVAILABLE else 400)
     plan = info["plan"]

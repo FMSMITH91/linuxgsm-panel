@@ -23,11 +23,11 @@ import tempfile as _tf265
 from unit.part01 import check, eq, skip
 from unit.part05 import _root
 from unit.part221 import _node221
-from unit.part249 import _DOM249, _SETTLE249, _cut249, _js249
+from unit.part249 import _DOM249, _SETTLE249, _cut249, _js249, _shell249
 
 _PANEL265 = _js249("panel.js")
 _CD265 = "\n".join(_cut249(_PANEL265, head) for head in (
-    "function _cdHost(", "function _cdGateConfirm(", "window.confirmDialog = function("))
+    "function _cdHost(", "function _cdGateConfirm(", "window.confirmDialog = function(")) + _shell249()
 _CD_STUBS265 = r"""
 function escapeHtml(s){ return String(s); } function _cdInputHtml(){ return ''; } function _cdFillBody(){}
 // Markup and text replace each other, as in a browser; the dialog's OK button starts with its label.

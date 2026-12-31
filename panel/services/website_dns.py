@@ -26,7 +26,13 @@ S_STATES = {
     "mismatch": "The domain points somewhere else. Create the A (and AAAA) record shown, then check again.",
     "private": "The domain points at a private or internal address, so it cannot be used for a public website.",
     "failed": "The domain has no A or AAAA record yet. Create the record shown, then check again.",
+    "unread": "The DNS servers did not answer, so nothing was checked or changed. Check again in a few minutes.",
+    "host-unread": "The website's host did not answer, so its addresses could not be compared and nothing was changed. Try again.",
 }
+# What check() answers when it measured nothing (the resolver or the host did not answer): never stored on a domain.
+UNREAD = ("unread", "host-unread")
+# The resolver's answers that say nothing about the name: try again later, a server failure, a system error.
+_NO_ANSWER = (socket.EAI_AGAIN, socket.EAI_FAIL, socket.EAI_SYSTEM)
 
 
 # The states that verify a domain: the web proxy serves it from then on.
@@ -43,15 +49,21 @@ def _address(text):
     return mapped if mapped is not None else ip
 
 
-def resolve(domain, lookup=None):
-    """The addresses `domain` resolves to (A and AAAA), as canonical strings; [] when it resolves to none."""
-    lookup = lookup or socket.getaddrinfo
+def _answers(domain, lookup):
+    """What `lookup` (getaddrinfo) says of `domain`: its entries, [] for no address, None when it did not answer."""
     try:
-        answers = lookup(domain, None, 0, socket.SOCK_STREAM)
-    except (socket.gaierror, UnicodeError, OSError):
-        return []
+        return lookup(domain, None, 0, socket.SOCK_STREAM) or []
+    except (socket.gaierror, UnicodeError, OSError) as e:
+        return None if isinstance(e, socket.gaierror) and e.errno in _NO_ANSWER else []
+
+
+def resolve(domain, lookup=None):
+    """The addresses `domain` resolves to (A and AAAA), as canonical strings; [] when it resolves to none, None unread."""
+    answers = _answers(domain, lookup or socket.getaddrinfo)
+    if answers is None:
+        return None
     out = []
-    for entry in answers or []:
+    for entry in answers:
         ip = _address(entry[4][0]) if len(entry) > 4 and entry[4] else None
         if ip is not None and str(ip) not in out:
             out.append(str(ip))
@@ -63,6 +75,7 @@ _TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:11
 LOCAL_FRESH = 60                  # seconds the panel host's interface addresses are reused
 _LOCAL = {"at": None, "addrs": set()}
 _REMOTE = {}                      # (id, host, port) of a managed host -> (monotonic time read, its addresses)
+_SILENT = set()                   # the ones whose last read did not answer (_host_unread)
 
 
 def _iface_addresses(text):
@@ -134,7 +147,15 @@ def remote_addresses(remote, now=None):
     addrs = _iface_addresses(text)
     if text:
         _REMOTE[key] = (now, addrs)
+        _SILENT.discard(key)
+    else:
+        _SILENT.add(key)
     return set(addrs)
+
+
+def _host_unread(remote):
+    """Whether a managed host's addresses are unknown: its last read (remote_addresses, just now) did not answer."""
+    return (getattr(remote, "id", None), getattr(remote, "host", None), getattr(remote, "port", None)) in _SILENT
 
 
 # A host's public address (RemoteServer.public_ip) was found once by the Servers page and kept for good. A DNS check
@@ -250,10 +271,17 @@ def state_sentence(state, preset=""):
 
 
 def check(domain, remote, lookup=None):
-    """(dns_state, the addresses the domain resolved to, the host's public addresses)."""
+    """(dns_state, the addresses the domain resolved to, the host's public addresses).
+
+    One of UNREAD when nothing was measured: the resolver did not answer, or the domain points at none of the addresses
+    known of a host that did not say which it has now.
+    """
     addrs = resolve(domain, lookup)
     hosts = host_addresses(remote)
-    return classify(addrs, hosts, cdn_sets()), addrs, sorted(hosts)
+    if addrs is None:
+        return "unread", [], sorted(hosts)
+    state = classify(addrs, hosts, cdn_sets())
+    return "host-unread" if state == "mismatch" and _host_unread(remote) else state, addrs, sorted(hosts)
 
 
 def records(remote):

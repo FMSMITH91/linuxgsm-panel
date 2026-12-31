@@ -9,15 +9,37 @@ it pools a client (refuse_replaced).
 from contextlib import suppress
 
 from sqlalchemy import event
+from sqlalchemy.orm import Session, object_session
 
 from panel.db.models import RemoteServer
 
 _COUNTS = {}            # remote row id -> changes since the panel started
+_PENDING = "conn_changes"     # Session.info: {row id: object} changed in the open transaction
 
 
 def note(target):
-    """Count one change of `target`'s address or login (or its deletion); its own object is current."""
+    """Count one change of `target`'s address or login (or its deletion); its own object is current.
+
+    Called while the change is flushed, so it is counted again once committed (_recount): a row read between
+    the two is still the old one, and was stamped with the first count.
+    """
     _COUNTS[target.id] = target._conn_read_at = _COUNTS.get(target.id, 0) + 1
+    session = object_session(target)
+    if session is not None:
+        session.info.setdefault(_PENDING, {})[target.id] = target
+
+
+@event.listens_for(Session, "after_commit")
+def _recount(session):
+    """Count each change of this transaction once more, now that every later read returns the new row."""
+    for rid, target in session.info.pop(_PENDING, {}).items():
+        _COUNTS[rid] = target._conn_read_at = _COUNTS.get(rid, 0) + 1
+
+
+@event.listens_for(Session, "after_rollback")
+def _forget(session):
+    """Drop what a rolled-back transaction had changed: the committed row is still the one that was read."""
+    session.info.pop(_PENDING, None)
 
 
 def read_at(server):

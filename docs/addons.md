@@ -285,7 +285,9 @@ and the panel's own pins are used.
   update never brings older pins back. An entry with an older B3 or IW4MAdmin release than the panel's own is never
   used either.
 - **An expired catalog offers nothing.** It keeps naming the version you may have installed from it, but offers no
-  update until a newer one is fetched, and the card says it has expired.
+  update until a newer one is fetched, and the card says it has expired. An update for another reason (a new
+  Minecraft version, a new month of the country database) keeps the image the add-on runs; B3's settings can be
+  changed again once the catalog is refreshed and the add-on updated.
 - **It installs in the nightly window.** A newer pin lights the card's **Update** button (the row says where the
   version came from: *built into this panel*, *signed add-on catalog #N of date*, or *its publisher's newest release,
   checked date*), and the add-on is updated by
@@ -376,6 +378,13 @@ A step that fails says why, with the host's own words after the panel's sentence
 systemd's). An add-on that needs a database while the server has none free shows its Install button disabled,
 with the reason beside it and an **Open Databases** button; when the host has no database server yet, the reason
 says so, since the Databases tab sets one up first.
+
+**Stop holds until Start.** An add-on stopped on its card stays stopped when the host reboots, and an Update or
+Apply changes it without starting it; a Stop pressed while one of them runs is kept too. One stopped before the panel
+had this rule keeps to it once it has been started and stopped again. The automatic update of an add-on that is not
+running, for whatever reason, does not start it either.
+
+An install whose image cannot be downloaded or built leaves nothing installed: press Install again.
 
 An install, Apply, Update or Start that stops again within 30 seconds is reported on the card and left stopped. The
 card shows the lines it logged during that start: B3's `b3.log` if that start wrote to it, then the add-on's journal

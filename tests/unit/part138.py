@@ -821,7 +821,7 @@ else:
           and "can’t count players" in _osf138["nowarn"] and _osf138["old"] == ""
           and "-norestart" in _osf138["tf2"] and _osf138["notf2"] == "", repr(_osf138))
 check("config editor: the settings form saves and re-baselines every [data-key] control, selects "
-      "included", _sfjs138.count("document.querySelectorAll('#cfg-groups [data-key]')") == 2
+      "included", _sfjs138.count("document.querySelectorAll('#cfg-groups [data-key]')") == 4
       and "#cfg-groups input[data-key]" not in _sfjs138)
 check("cron list: a job LinuxGSM postponed shows 'Postponed', not 'OK'",
       "if(j.ok === true && j.postponed)" in _sfjs138 and ">Postponed</span>" in _sfjs138)

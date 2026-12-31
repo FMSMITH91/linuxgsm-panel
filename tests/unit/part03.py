@@ -3738,7 +3738,7 @@ class _SilentChan:
 
 _sc = _SilentChan()
 _sd_t = _dtime.monotonic()
-_sd = _sm_core._drain_exec(_sc, idle_limit=0.1)
+_sd = _sm_core._drain._drain_exec(_sc, idle_limit=0.1)
 check("_core: a remote that sends nothing and no exit status is given up on (rc -1)",
       _sd[2] == -1 and _dtime.monotonic() - _sd_t < 2.0 and _sc.closed,
       "rc=%r after %.1fs closed=%r — the drain waits as long as the remote likes"
@@ -3748,7 +3748,7 @@ check("_core: ...and says it timed out, like the other two transports",
 # POSITIVE CONTROL: silence is what is bounded, not duration. A command that keeps talking for
 # longer than the idle limit, then exits, is read to the end with its real rc.
 _sc = _SilentChan(trickle_until=0.4, end_after=0.45)
-_sd = _sm_core._drain_exec(_sc, idle_limit=0.1)
+_sd = _sm_core._drain._drain_exec(_sc, idle_limit=0.1)
 check("_core: ...while a command still making progress past the limit runs to its exit",
       _sd[2] == 0 and not _sc.closed and len(_sd[0]) >= 5,
       "rc=%r closed=%r read=%d" % (_sd[2], _sc.closed, len(_sd[0])))
@@ -4498,13 +4498,14 @@ try:
           "closed on %s" % (_mig_closed,))
     check("tailscale migrate: ...and passes the real reason back", "ACL" in (_why2 or ""), _why2)
 
-    # 3. The control: verified both ways, so the migration proceeds and closes the port.
+    # 3. The control: verified both ways, so the migration proceeds. The port is closed by the route, after the
+    #    row is stored (part358).
     _mig_closed.clear()
     _sm_hosts.ssh_test_connection = lambda *a, **k: (True, "Tailscale SSH connection successful")
     _h3, _ = _sm_hosts.remote_migrate_to_tailscale(_mig_srv)
     check("tailscale migrate: a verified tailnet path DOES migrate",
           _h3 == "host.tail1234.ts.net", "got %r" % (_h3,))
-    check("tailscale migrate: ...and only then closes port 22", _mig_closed == [7001],
+    check("tailscale migrate: ...and leaves closing port 22 to its caller, once the row is stored", not _mig_closed,
           "closed %s" % (_mig_closed,))
 finally:
     (_sm_hosts.remote_check_tailscale, _sm_hosts._tailscale_conn_state,

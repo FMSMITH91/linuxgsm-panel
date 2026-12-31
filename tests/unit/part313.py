@@ -615,6 +615,7 @@ def _s5_cdn(st, rec):
        [_dns313.classify([cf], {_HOST_IP313}, nets), _dns313.classify([foreign], {_HOST_IP313}, nets),
         _dns313.classify([cf, foreign], {_HOST_IP313}, nets), _dns313.classify([_HOST_IP313], {_HOST_IP313}, nets)],
        ["cdn", "mismatch", "mismatch", "matching"])
+    _p9_patch(_dns313, "_read_remote_ip", lambda remote: _IPO313)     # the host says which addresses it has
     _p9_patch(_dns313, "socket", _resolver313({"cf.p313.example.org": [cf], "far.p313.example.org": [foreign],
                                                "cdn.p313.example.org": [cf]}))
     su = _Client313(st.su.id)
@@ -661,6 +662,7 @@ def _s5_fastly(st, _rec):
        ([_dns313.classify(a, {_HOST_IP313}, sets) for a in ([fa], [cf, fa], [fa, foreign], [cf])],
         [_dns313.provider(a, sets) for a in ([fa], [cf, fa], [fa, foreign], [cf])]),
        (["cdn", "mismatch", "mismatch", "cdn"], ["fastly", "", "", "cloudflare"]))
+    _p9_patch(_dns313, "_read_remote_ip", lambda remote: _IPO313)     # the host says which addresses it has
     _p9_patch(_dns313, "socket", _resolver313({"fa.p313.example.org": [fa], "mix.p313.example.org": [cf, fa]}))
     su = _Client313(st.su.id)
     site = _site313(st.host, "p313-fastly")

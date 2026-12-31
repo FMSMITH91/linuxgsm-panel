@@ -30,6 +30,7 @@ import time
 from collections import Counter, deque
 from typing import NamedTuple
 
+from panel.core.config import ConfigUnreadable
 from panel.core import i18n, runtime_stats
 from panel.core.clock import utcnow
 from panel.services import alert_retry, webpush
@@ -266,7 +267,11 @@ def card(user):
     from panel.security import account_guard
     rows = user.push_subscriptions.order_by(PushSubscription.id).all()
     chosen = chosen_events(user)
-    return {"key": webpush.vapid_public_key(), "reauth": account_guard.step_up_needed(),
+    try:
+        key = webpush.vapid_public_key()
+    except ConfigUnreadable:        # no key to show, and none may be made: the rest of the page still opens
+        key = ""
+    return {"key": key, "reauth": account_guard.step_up_needed(),
             "devices": [{"id": r.id, "label": r.label or "", "hash": r.endpoint_hash,
                          "created": r.created_at, "last": r.last_success} for r in rows],
             "events": [(k, label, k in chosen) for k, label in available_events(user)],

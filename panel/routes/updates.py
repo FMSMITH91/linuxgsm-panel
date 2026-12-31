@@ -455,17 +455,35 @@ def _safe_rows(user):
 
 
 def _run_safe(app, user_id, refs):
-    """Run each update in `refs` in turn, as the viewer who asked (their audit rows)."""
+    """Run each update in `refs` in turn, as the viewer who asked (their audit rows).
+
+    A nightly pass, or the items before it, can keep one waiting for hours: before each, the account, its permission,
+    its access and "no players on" are asked again (OWASP Multi-Tenant Security, "Tenant-Aware Asynchronous Work").
+    One that no longer passes is skipped, and the history says so.
+    """
     from panel.db.models import User
-    with UA.RUN_LOCK, app.app_context():      # never beside the nightly window's own pass
-        user = db.session.get(User, user_id)
+    with UA.RUN_LOCK, app.test_request_context():      # never beside the nightly window's own pass
         for ref in refs:
             try:
+                db.session.expire_all()
+                user = db.session.get(User, user_id)
+                if user is None or not user.is_active or ref not in _safe_rows(user):
+                    _safe_skipped(user, ref)
+                    continue
                 _run_one(app, user, ref)
             except Exception:  # noqa: BLE001 - one item failing never stops the next
                 db.session.rollback()
                 app.logger.debug("update %s failed", ref, exc_info=True)
         U.forget_counts()
+
+
+def _safe_skipped(user, ref):
+    """The history's row for an item of "Update everything safe now" that no longer may, or need, run at its turn."""
+    kind, _sep, rest = ref.partition(":")
+    gs = db.session.get(GameServer, int(rest.split(":")[0])) if kind in ("addon", "lgsm") else None
+    log_action(user, "update_skipped", target=gs.name if gs is not None else ref, server=gs, success=False,
+               detail="%s not run: players are on, it was updated meanwhile, or the account that asked is no longer "
+                      "active or allowed" % ref)
 
 
 def _run_one(app, user, ref):

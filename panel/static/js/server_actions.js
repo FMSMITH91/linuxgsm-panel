@@ -72,13 +72,11 @@ function showActionOutput(title, text, ok) {
     + '<div class="card-body sv-card-scroll">'
     + '<pre class="sv-output-pre">' + escapeHtml(text) + '</pre>'
     + '</div></div>';
-  function close(){ ov.remove(); document.removeEventListener('keydown', onEsc); }
-  function onEsc(e){ if (e.key === 'Escape') close(); }
   ov.addEventListener('click', function(ev){
     if (ev.target === ov || (ev.target.closest && ev.target.closest('[data-close]'))) close();
   });
-  document.addEventListener('keydown', onEsc);
   document.body.appendChild(ov);
+  var close = window.dialogShell(ov, function(){ close(); }, ov.querySelector('[data-close]'));
 }
 
 function serverAction(action, btn, confirmFirst, showOutput) {
@@ -199,7 +197,7 @@ function actionPlayersDialog(action, n, btn) {
   card.appendChild(body);
   ov.appendChild(card);
   document.body.appendChild(ov);
-  function close(){ ov.remove(); }
+  var close = window.dialogShell(ov, function(){ close(); }, cancel);
   now.onclick = function(){ close(); _doServerAction(action, btn); };
   wait.onclick = function(){
     close();
@@ -210,7 +208,7 @@ function actionPlayersDialog(action, n, btn) {
         if (d.success) { showPendingBanner(action); }
       }).catch(function(){ toast(t(stop ? 'Could not queue the stop' : 'Could not queue the restart'), 'danger'); });
   };
-  cancel.onclick = close;
+  cancel.onclick = function(){ close(); };
   ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
 }
 

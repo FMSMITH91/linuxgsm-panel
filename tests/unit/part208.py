@@ -130,7 +130,7 @@ def _stub_module208():
         _S208.calls.append(("admin", port, user, pw))
         return _S208.ans["admin"], dict(_S208.ans.get("admin_vars") or {})
 
-    def create(remote, hostdb, name, pw, maxconn):
+    def create(remote, hostdb, name, pw, maxconn, at=None):
         _S208.calls.append(("create", name, pw, maxconn))
         return _S208.ans["ok"]
 

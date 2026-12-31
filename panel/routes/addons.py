@@ -15,6 +15,7 @@ import json
 import re
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from flask import jsonify
@@ -174,6 +175,27 @@ def claim_job(gs_id, addon_id, kind):
         return {"kind": "other"}
     _JOBS[(gs_id, addon_id)] = {"running": True, "why": "", "tail": "", "kind": kind}
     return None
+
+
+@contextmanager
+def claimed_job(gs_id, addon_id):
+    """The steps between a job's claim and its worker's start: when one fails, the claim is given back.
+
+    The worker ends its own job; one that never started (its audit row refused, no thread) would leave the add-on
+    busy until the panel restarts.
+    """
+    try:
+        yield
+    except BaseException:
+        with _JOBS_LOCK:
+            _JOBS.pop((gs_id, addon_id), None)
+        raise
+
+
+def b3_changed(gs_id, addon_id):
+    """A job of the add-on ended: a B3 may use the offline country database now, so its monthly refresh asks again."""
+    if addon_id == _ad.B3:
+        _geo_refresh.forget(gs_id)
 
 
 def _other_job_excludes(gs_id, addon_id, kind):
@@ -650,6 +672,7 @@ def _install_worker(app, gs_id, born, plan_args, who):
         except Exception:
             why = _log_and_generic("add-on install failed")
         finally:
+            b3_changed(gs_id, addon_id)
             with _JOBS_LOCK:
                 _JOBS[(gs_id, addon_id)] = {"running": False, "why": why, "tail": tail}
 
@@ -681,13 +704,14 @@ def _install_answer(app, gs, addon_id):
         job = claim_job(gs.id, addon_id, "install")
     if job is not None:
         return _say(409, busy_sentence(job))
-    r = db.session.get(GameDatabase, db_id) if db_id is not None else None
-    log_action(current_user, "addon_install", target=gs.name, server=gs,
-               detail="%s: started%s%s%s" % (addon_id, ", database %s" % r.name if r is not None else "",
-                                             ", geolocation %s" % geolocation if geolocation != _ad.GEO_OFF else "",
-                                             _EULA_AUDIT if addon_id == _ad.BLUEMAP else ""))
-    threading.Thread(target=_install_worker, daemon=True,
-                     args=(app, gs.id, row_birth(gs), (addon_id, db_id, geolocation), current_user.username)).start()
+    with claimed_job(gs.id, addon_id):
+        r = db.session.get(GameDatabase, db_id) if db_id is not None else None
+        log_action(current_user, "addon_install", target=gs.name, server=gs,
+                   detail="%s: started%s%s%s" % (addon_id, ", database %s" % r.name if r is not None else "",
+                                                 ", geolocation %s" % geolocation if geolocation != _ad.GEO_OFF else "",
+                                                 _EULA_AUDIT if addon_id == _ad.BLUEMAP else ""))
+        threading.Thread(target=_install_worker, daemon=True,
+                         args=(app, gs.id, row_birth(gs), (addon_id, db_id, geolocation), current_user.username)).start()
     return jsonify({"success": True, "started": True, "message": i18n.tr(_STARTED)}), 202
 
 
@@ -741,7 +765,7 @@ def _start_said(gs_id, addon_id, why, tail):
     A watch that saw the add-on stop because the card's Stop asked for it (VPS round E, O-E2) is not a failure.
     """
     with _JOBS_LOCK:
-        stopped = why == _START_DIED and (_JOBS.get((gs_id, addon_id)) or {}).get("stopped")
+        stopped = why in ("", _START_DIED) and (_JOBS.get((gs_id, addon_id)) or {}).get("stopped")
     if stopped:
         return "", "", "stopped from the card during the start's watch"
     return why, tail, "done" if not why else "failed: %s" % why
@@ -773,8 +797,9 @@ def _start_answer(app, gs, addon_id):
         job = claim_job(gs.id, addon_id, "start")
     if job is not None:
         return _say(409, busy_sentence(job))
-    threading.Thread(target=_start_worker, daemon=True,
-                     args=(app, gs.id, row_birth(gs), addon_id, current_user.username)).start()
+    with claimed_job(gs.id, addon_id):
+        threading.Thread(target=_start_worker, daemon=True,
+                         args=(app, gs.id, row_birth(gs), addon_id, current_user.username)).start()
     return jsonify({"success": True, "started": True, "message": i18n.tr(_STARTING)}), 202
 
 

@@ -648,7 +648,7 @@ function checkUpdates(){
         else el.innerHTML='<span class="text-warning"><i class="bi bi-exclamation-triangle"></i> '  // nosemgrep
           + "Couldn't read the package list — apt may be busy. Try again in a minute.</span>";
         setInstallUpdatesState('unknown'); return; }
-      renderUpdates(d, '');
+      renderUpdates(d, d.note||'');
       if(window.osUpdatesNagCheck) window.osUpdatesNagCheck();   // the banner reflects this too
     })
     .catch(function(){ el.textContent='Check failed'; setInstallUpdatesState('unknown'); });

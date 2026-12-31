@@ -549,7 +549,7 @@ check("game config form: form_for builds nothing for a read that found no file",
                                     {"rel": None, "content": "a=1", "exists": True})] == [None] * 4)
 
 # ── 7. the page script in node ──────────────────────────────────────────────────────────────────
-with open(_os176.path.join(_root, "panel", "static", "js", "server_files.js"), encoding="utf-8") as _fh176:
+with open(_os176.path.join(_root, "panel", "static", "js", "server_game_config.js"), encoding="utf-8") as _fh176:
     _page176 = _fh176.read()
 _cut176 = _page176[_page176.index("var _gcfForm=null"):_page176.index("// After the raw editor saved")]
 _dom176 = r"""

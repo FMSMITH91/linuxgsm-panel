@@ -506,7 +506,7 @@ def _plugins269():
     _p9_patch(_mdr269._mr, "resolve", lambda pid, ver: ({"plan": {"filename": "Foo-2.jar"}, "title": "Foo",
                                                        "version_number": "2", "version_id": "V2"}, None))
     _p9_patch(_mdr269._mr, "download", lambda plan: (b"PK", None))
-    _p9_patch(_mdr269, "mc_version", lambda gs: "1.21.4")
+    _p9_patch(_mdr269, "mc_version", lambda gs, unread=None: "1.21.4")
     _p9_patch_sm("upload_file", lambda *a, **k: (False, "Invalid filename"))
     c = _p9_client(P9_ADMIN)
     try:

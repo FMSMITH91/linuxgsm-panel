@@ -10,6 +10,147 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2026.12.31] — 2026-12-31
+
+### Changed
+
+- **Files changed during a website restore are no longer lost.** The Files tab and SFTP refuse changes while a
+  site is being restored, set up or updated, instead of saving something that is then replaced.
+- **Folder downloads name what they had to leave out.** Files the server's account can't read are listed in a
+  note inside the archive, and no longer end the download on other hosts.
+- **Stop is respected while the panel is working on a server.** A server you stop during a host reboot's
+  restore stays stopped; while a wipe, update or restore has it down, Stop says that it will be started again.
+- **Hosts are protected while a wipe, update or restore runs.** Deleting a host, or rebooting the panel's own,
+  waits until that work is finished.
+- **Prepare & Secure tells you what it could not do and who can still use SSH.** Failed package steps are
+  named in the result. When it turns on a firewall that was off, it says which addresses can still reach SSH,
+  and it keeps your own fail2ban file and outgoing rules.
+- **The Firewall page warns when a rule does not do what you expect.** It tells you when a block above still
+  drops a port you opened for one address, and when opening a port removed its rate limit.
+- **A question before unsaved edits are dropped.** Opening another file or closing the editor asks first when
+  the open file has changes that were not saved.
+- **Dialogs and file lists work from the keyboard.** Every dialog keeps the focus inside, closes on Escape and
+  gives the focus back; files, folders and copy targets are real buttons.
+
+### Fixed
+
+- **Taking a website offline or removing a domain tells you when the host did not take it.** The page keeps
+  showing the website online, or the domain, until the change is really made.
+- **Removing a WordPress site's primary domain moves WordPress to the next one first.** Visitors are no longer
+  sent to the removed address.
+- **A website that did not come back after an update or a restore shows as failed.** The page says why, and a
+  restore no longer starts when the website could not be stopped.
+- **A DNS check that got no answer changes nothing.** A website stays online when the DNS servers or its host
+  do not reply.
+- **A web proxy allow list the host did not take is applied again.** Before, it waited until the list changed
+  the next time.
+- **A raised disk limit counts at once.** A website is no longer stopped for a limit you had just raised.
+- **Deleting a website names the folder that could not be deleted.** Before, the answer said everything was
+  removed.
+- **Large website backups can be restored.** A website with tens of thousands of files got backups that a
+  restore refused. They are now checked and restored whole, and Back up now says so when a backup could not be
+  restored.
+- **An interrupted website backup or restore cleans up after itself.** What it left no longer takes up the
+  site's disk, and if the host stops answering during a restore the page says so and names the safety backup.
+- **Uploads to busy websites no longer fail with "Couldn't measure how much disk this website uses".** A file
+  the site deleted during the measurement no longer counts as an error.
+- **Files with Windows line endings save on every host.** A host that prints a warning with each command made
+  such saves fail.
+- **A database change the host did not answer is checked again.** The panel no longer says that nothing
+  changed when it does not know, and a host that did not answer is no longer said to have no Tailscale
+  address.
+- **A restore that lost its connection starts the server again.** If the server was running before the
+  restore, the panel starts it once the restore has settled, and alerts you when it cannot.
+- **Scheduled wipes are not lost or run on a guess.** Saving an unchanged schedule keeps a wipe that is due,
+  and a wipe waits when the panel cannot read whether the server is running.
+- **A reboot that was not sent is reported.** The History and a notice say so, also on a host with no servers
+  running.
+- **Removing a large server no longer looks like a failure.** The panel waits longer, and says when the host
+  has not finished.
+- **A failed add-on update is put back whole.** When an automatic update of an add-on fails, its connections
+  to a remote database or a geolocation service are restored with it. The card says it was put back, and an
+  update that changed nothing says so.
+- **A stopped add-on stays stopped.** An add-on you stop on its card no longer starts again when the host
+  reboots or when it is updated. An add-on stopped before this version needs one Start and Stop first.
+- **An add-on whose install fails is no longer shown as installed.** When its image cannot be downloaded or
+  built, nothing is left behind and Install can be pressed again.
+- **Add-on updates wait for a host that does not answer.** If a server's add-ons cannot be read during the
+  nightly window, the panel tries again until the window ends, and the history says so.
+- **A renewed HTTPS certificate is always loaded.** If the panel cannot restart to load a renewed Let's
+  Encrypt certificate, it keeps trying and sends an alert.
+- **Scheduled tasks with unusual characters can be read again.** One odd character in a server's scheduled
+  tasks or in the update log no longer hides the whole list.
+- **System updates no longer say "up to date" when the check failed.** If a host cannot refresh its package
+  lists, the panel says so instead of reporting nothing to install, and an update run from old lists is not
+  shown as finished.
+- **A branch switch that did not take effect no longer changes which updates you are offered.** The panel
+  follows its previous branch again.
+- **A panel update finishes its check, or rolls back, even when your SSH session drops.** A restore or
+  database repair started during an install is refused with a clear message.
+- **System updates on Ubuntu 24.04 and later no longer restart the panel's own update job half-way.** The
+  installer adds a small needrestart setting for it, and uninstalling removes it.
+- **A panel restore on a per-user install is all or nothing.** If one file cannot be put in place, the panel
+  comes back as it was.
+- **A daily panel backup cut off by a restart is taken again.** It no longer counts as that day's backup or
+  appears in the list.
+- **"Notify when empty" waits for a running server.** A server that is only stopped or restarting no longer
+  sets it off.
+- **A host that goes down right after a reboot is reported.** It could stay silent when it had answered only
+  briefly.
+- **Long alert messages arrive whole on Discord and ntfy.** The last alerts of a long message could be cut
+  off.
+- **Slow outside services no longer hold up update and certificate checks.** Every such download now has a
+  time limit.
+- **Forms keep what you typed.** A refused save, a list read again or a slow answer no longer clears or mixes
+  up what is being filled in on the websites, databases, files, add-ons and web proxy pages.
+- **The same scheduled task is not added twice.** Pressing Add task twice, or sending the same task at the
+  same time again, is refused.
+- **Error messages stay and say what happened.** Password checks, Ubuntu Pro changes and website logs now say
+  when the panel or the host did not answer.
+- **A fix is offered with its release note.** An update that was signed first and described later is now
+  offered.
+- **Passwords with a $ in them reach the game as typed.** Saving such a password on the Config tab could give
+  the game only part of it. The tab now also names any password that is already cut short, so you can type it
+  again.
+- **The Config tab keeps comments and reads settings as LinuxGSM does.** A comment after a value is no longer
+  taken as part of it, and a save that would break a setting written over several lines is refused with the
+  reason.
+- **One game server can no longer hold up update checks for the others.** A check that never finishes is now
+  ended at its time limit.
+- **Usage history keeps recording when a game reports an impossible player count.** Such a count is shown as
+  unknown.
+- **Plugins are not installed when the Minecraft version could not be read.** The panel says so instead of
+  picking a build that may not fit your server.
+- **Project Zomboid Workshop saves no longer undo another change to the same file.** If the lists changed
+  after you opened the page, you are asked to reload it first.
+- **A download from a host that went offline ends within about a minute.** It used to hang for much longer.
+- **Stop on a website holds through host restarts, updates and restores.** A stopped website no longer comes
+  back when its host restarts, or when an update or a restore was running as you pressed Stop.
+
+### Security
+
+- **A new website always gets an account of its own.** After a restored backup or a reinstall, a new website
+  no longer gets the number of one still on the host. The web proxy check lists accounts that belong to no
+  website here.
+- **Uploaded zips are checked more strictly.** Very long tables of contents and unusual compression are
+  refused early, and a password-protected zip now gets a clear message.
+- **SFTP folders of websites with the same name carry the site's number.** A saved sync job can no longer
+  reach another site when one is deleted; jobs that use such a shared name need the new folder name.
+- **Downloading a database dump is written to the audit log.** The row names the database and the size.
+- **Queued actions check permissions again when they run.** Stop, restart, update and reboot "when empty", and
+  Update everything safe, are dropped and noted in the History when the account that asked is no longer active
+  or allowed.
+- **Blocked visitors are recorded after a host is set up again.** The audit log no longer misses bans on a
+  host whose web proxy was reinstalled.
+- **Migrate to Tailscale SSH says that it closes public SSH.** The dialog says it before, and the result tells
+  you whether public SSH is really closed.
+- **Restoring a panel backup signs everyone out.** Sign-ins ended since the backup stay ended, and the message
+  says which passwords and keys are in force afterwards.
+- **A settings file that cannot be read no longer loosens the panel.** Until it is corrected, staff need 2FA
+  and the panel listens only on its own host or its Tailscale address.
+- **The debug report hides more website addresses.** Addresses with endings such as .sh or .md are now removed
+  too.
+
 ## [2026.12.26] — 2026-12-26
 
 ### Changed

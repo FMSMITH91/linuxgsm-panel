@@ -1,0 +1,10 @@
+{
+  "Discard": "Abandonner",
+  "Discard unsaved changes?": "Abandonner les modifications non enregistrées ?",
+  "Saved. What you typed since then is not saved yet.": "Enregistré. Ce que vous avez saisi depuis n'est pas encore enregistré.",
+  "That task is already scheduled at the same time.": "Cette tâche est déjà planifiée à la même heure.",
+  "The log could not be read.": "Le journal n'a pas pu être lu.",
+  "The open file has changes that were not saved.": "Le fichier ouvert contient des modifications qui n'ont pas été enregistrées.",
+  "The panel did not answer. Try again.": "Le panneau n'a pas répondu. Réessayez.",
+  "Web proxy": "Proxy web"
+}

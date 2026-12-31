@@ -556,7 +556,7 @@ def _link352():
     _p9_patch(_nt352, "send_telegram", lambda *a: (True, ""))
     _p9_patch(_pa352, "_put", lambda item: None)
     _tl352.reset()
-    box.append({"update_id": 900, "message": {"text": "/start " + _tl352.new_code(uid), "chat": {"id": 8, "type": "private"}}})
+    box.append({"update_id": 900, "message": {"text": "/start " + _tl352.new_code(uid, 0), "chat": {"id": 8, "type": "private"}}})
     r = _p9_json(_p9_client(uid).post("/account/telegram/check"))
     eq("telegram link: a code sent after 230 other unread messages is found, one page after the other",
        (r.get("linked"), asked), (True, [None, 200, 300]))
@@ -569,9 +569,7 @@ def _link352():
 
 def _long_page352():
     body = _json352.dumps({"ok": True, "result": [{"update_id": i, "message": {"text": "\u00e9" * 4096}} for i in range(100)]})
-    resp = type("_R352", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: False,
-                              "read": lambda s, n=-1: body.encode()[:n]})
-    _p9_patch(_nt352, "_OPENER", _NS352(open=lambda req, timeout=0: resp()))
+    _p9_patch(_nt352, "_OPENER", _NS352(open=lambda req, timeout=0: _io352.BytesIO(body.encode())))
     eq("telegram: a full page of the longest messages is read whole (it is over 2 MB as Telegram writes it)",
        (len(body) > 2_000_000, len(_nt352.telegram_get_updates(_TOKEN352, timeout=0) or [])), (True, 100))
 
@@ -599,9 +597,9 @@ def _packing352():
            (ok, hops, os.path.getsize(path) > 0), (True, [("_pack_archive", 0)], True))
         del hops[:]
         refusal = _bk352.upload_refusal(path)
-        eq("panel backup: reading it back as an upload is not refused for its shape, and SQLite's whole-file check is handed "
-           "to a worker thread", (hops, "looks invalid" in str(refusal[0]) or "Could not read" in str(refusal[0])),
-           ([("_integrity_rows", 0)], False))
+        eq("panel backup: reading it back as an upload is not refused for its shape, and its reads and SQLite's "
+           "whole-file check are handed to a worker thread", (hops, "looks invalid" in str(refusal[0]) or "Could not read" in str(refusal[0])),
+           ([(f, 0) for f in ("_upload_bomb_refusal", "_archive_members_refusal", "_copy_archive_db", "_integrity_rows")], False))
         _bomb352(tmp)
     finally:
         _shutil352.rmtree(tmp, ignore_errors=True)

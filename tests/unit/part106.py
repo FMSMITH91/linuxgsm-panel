@@ -241,7 +241,7 @@ check("GMod install box: it says a copy only a panel game server holds is downlo
 _SF106 = _read106("panel", "static", "js", "server_files.js")
 _name106r = "Raw config editor: a re-read under the operator's typing"
 _outr106 = _js106(_name106r, (
-    "var serverId = 1; function _tr(s){ return s; }\n"
+    "var serverId = 1; function _tr(s){ return s; } document.querySelectorAll = () => [];\n"
     "let sent = [];\n"
     "const reply = d => { global.fetch = (u, o) => { sent.push(o && o.body ? JSON.parse(o.body) : null);\n"
     "  return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(d)}); }; };\n"
@@ -250,13 +250,14 @@ _outr106 = _js106(_name106r, (
     "  set(v){ this._v = String(v).replace(/\\r\\n?/g, '\\n'); }});\n"), _SF106, (
     "var _r26c_rawRead", "var _r29j_rawShown", "function _r29j_rawText(", "function _lg264PlayersHtml(",
     "function _lg264Tf2Html(", "function _lgcPzWarnShow(", "function loadConfig(", "function refreshRawConfig(",
-    "function _r26c_rawStale(", "function _r29j_rawBehind(", "function saveRaw("), (
+    "function _r26c_rawStale(", "function _r29j_rawBehind(", "function saveRaw(",
+    "function _cfgTyped(", "function _cfgRetype(", "function _rawFill("), (
     "  const out = {}, ta = document.getElementById('cfg-raw'), msg = document.getElementById('cfg-raw-msg');\n"
     "  const save = async () => { sent = []; reply({success: true}); saveRaw(); await settle();\n"
     "    return sent.filter(Boolean).map(b => b.raw); };\n"
     "  const run = async (focus, typed, after, first) => {\n"
     "    msg.textContent = ''; msg.className = '';\n"
-    "    reply({groups: [], raw: first || 'a=1\\n'}); loadConfig(); await settle();\n"
+    "    _r29j_rawShown = null; reply({groups: [], raw: first || 'a=1\\n'}); loadConfig(); await settle();\n"
     "    document.activeElement = focus ? ta : null;\n"
     "    if (typed) ta.value = 'a=1\\nb=9\\n';\n"
     "    reply({groups: [], raw: after}); refreshRawConfig(); await settle();\n"
@@ -273,7 +274,7 @@ _outr106 = _js106(_name106r, (
     "  out.crTypedSame = await run(true, true, 'a=1\\r\\n', 'a=1\\r\\n');\n"
     # a box a re-read refilled (unfocused) from a CR file, then focused untouched for the next re-read
     "  msg.textContent = ''; msg.className = '';\n"
-    "  reply({groups: [], raw: 'a=1\\n'}); loadConfig(); await settle();\n"
+    "  _r29j_rawShown = null; reply({groups: [], raw: 'a=1\\n'}); loadConfig(); await settle();\n"
     "  reply({groups: [], raw: 'a=2\\r\\n'}); refreshRawConfig(); await settle();\n"
     "  document.activeElement = ta; reply({groups: [], raw: 'a=3\\r\\n'}); refreshRawConfig(); await settle();\n"
     "  out.crTwice = {text: ta.value, posted: await save(), msg: msg.className}; document.activeElement = null;\n"

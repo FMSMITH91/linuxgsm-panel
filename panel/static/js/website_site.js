@@ -215,7 +215,8 @@
   function backupText(when) { return when || (when === '' ? WS.T('None yet') : ''); }
   window.wsLoadLogs = function () {
     WS.get(WS.R.act(ID, 'logs')).then(function (d) {
-      WS.el('ws-logs').textContent = (d && d.lines && d.lines.length) ? d.lines.join('\n') : WS.T('No log lines yet.');
+      var none = d && d.success ? WS.T('No log lines yet.') : (d && d.message) || WS.T('The log could not be read.');
+      WS.el('ws-logs').textContent = (d && d.lines && d.lines.length) ? d.lines.join('\n') : none;
     });
   };
 

@@ -48,6 +48,12 @@ def _working353(steps):
     return [s for s in steps if "run:" in s and "id: scope" not in s and "::warning" not in s]
 
 
+def _fits353(work, block):
+    """Whether every working step has a limit of its own, all of them together inside the job's."""
+    limits = [_minutes353(s, 8) for s in work]
+    return all(limits) and sum(sum(m) for m in limits) < _minutes353(block, 4)[0]
+
+
 def _warns353(name, job, ids, value):
     """(ids of the job's working steps, those that only warn, its steps' time fits the job's, the warning printed)."""
     block = _code29(_job29(_wf29(name), job))
@@ -56,7 +62,7 @@ def _warns353(name, job, ids, value):
     soft = [s for s in work if "\n        continue-on-error: %s\n" % value in s]
     say = "".join([s for s in steps if "::warning" in s][:1])
     out = _run29(["bash", "-c", _runbody29(say)]).stdout
-    return (_step_ids353(work), _step_ids353(soft), sum(_minutes353("".join(work), 8)) < _minutes353(block, 4)[0],
+    return (_step_ids353(work), _step_ids353(soft), _fits353(work, block),
             out.startswith("::warning title=") and [i for i in ids if i not in say and "steps.*.outcome" not in say] == [])
 
 
@@ -67,7 +73,7 @@ def _s353_schedules():
        "`failure` on main's newest commit, which holds back every panel's update)", jobs, [])
     for name, job, ids, value in _OUTSIDE353:
         eq("scheduled checks (%s): each step that judges an outside source warns instead of failing the job's check, "
-           "ends before the job would time out, and the run says so in a warning" % name,
+           "has a limit that ends it before the job would time out, and the run says so in a warning" % name,
            _warns353(name, job, ids, value), (ids, ids, True, True))
     code = _code29(_wf29("addon-images.yml"))
     check("scheduled checks (addon-images.yml): a pull request's scan, and a push's to `catalog`, still fails its "
@@ -336,11 +342,11 @@ def _s353_review_lines():
     old = {"sites": {"presets": {"x": ["1.0.0.0/24", "2.0.0.0/24"]}, "cert": "a" * 300, "steps": [{"type": "a"}]}}
     new = {"sites": {"presets": {"x": ["2.0.0.0/24", "3.0.0.0/24"]}, "cert": "b" * 300, "steps": [{"type": "\x1b[2K"}]}}
     got = ac.changes(old, new)
-    eq("sign-catalog (review): every value that differs is a line of printable ASCII: what a list lost and gained, a "
-       "long value's length and SHA-256, and an escape sequence written out, never sent to the terminal",
-       (len(got), "removed 1.0.0.0/24; added 3.0.0.0/24" in got[1], "(300 characters, sha256 " in got[0],
-        got[2], ac.changes(old, old)),
-       (3, True, True, '  sites.steps.0.type: a -> "\\u001b[2K"', []))
+    text = "\n".join(got)
+    eq("sign-catalog (review): every value that differs is shown in printable ASCII: what a list lost and gained, a "
+       "long value in full, and an escape sequence written out, never sent to the terminal",
+       ("removed 1.0.0.0/24; added 3.0.0.0/24" in text, "b" * 300 in text, got[-1], ac.changes(old, old)),
+       (True, True, '  sites.steps.0.type: a -> "\\u001b[2K"', []))
 
 
 # ── 3. a release that follows an unsigned commit ────────────────────────────────────────────────

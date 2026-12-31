@@ -1,0 +1,14 @@
+{
+  "The host already has a website account of the name this website would get, with another website's files in it, so nothing was installed and nothing there was changed. Delete this website here, then add it again.": "El host ya tiene una cuenta de sitio web con el nombre que tendría este, con los archivos de otro sitio web, así que no se instaló nada y allí no se cambió nada. Elimina este sitio web aquí y vuelve a añadirlo.",
+  "The host's website accounts could not be read, so nothing was made. Check the host, then try again.": "No se pudieron leer las cuentas de sitios web del host, así que no se creó nada. Comprueba el host y vuelve a intentarlo.",
+  "Website accounts on this host that no website here has: {names}. Each may hold the files of a website this panel no longer knows. The panel never deletes them by itself.": "Cuentas de sitios web en este host que no tiene ningún sitio web de aquí: {names}. Cada una puede contener los archivos de un sitio web que este panel ya no conoce. El panel nunca las elimina por sí mismo.",
+  "This website is being stopped right now. Try again when that has finished.": "Este sitio web se está deteniendo ahora mismo. Vuelve a intentarlo cuando haya terminado.",
+  "The website is still online: the web proxy did not take the change.": "El sitio web sigue en línea: el proxy web no aplicó el cambio.",
+  "The domain was not removed: the web proxy did not take the change.": "El dominio no se eliminó: el proxy web no aplicó el cambio.",
+  "The website could not be stopped, so nothing was restored. {why}": "No se pudo detener el sitio web, así que no se restauró nada. {why}",
+  "The website did not start again: {why}": "El sitio web no volvió a iniciarse: {why}",
+  "The DNS servers did not answer, so nothing was checked or changed. Check again in a few minutes.": "Los servidores DNS no respondieron, así que no se comprobó ni se cambió nada. Vuelve a comprobarlo en unos minutos.",
+  "The website's host did not answer, so its addresses could not be compared and nothing was changed. Try again.": "El host del sitio web no respondió, así que no se pudieron comparar sus direcciones y no se cambió nada. Vuelve a intentarlo.",
+  "The web proxy with the page cache is already being built on this host. It is installed when that build is done.": "El proxy web con la caché de páginas ya se está compilando en este host. Se instala cuando termine esa compilación.",
+  "The website and its account were removed, but its folder {folder} could not be deleted from the host. Its files are still there: delete that folder on the host yourself.": "Se eliminaron el sitio web y su cuenta, pero no se pudo eliminar del host su carpeta {folder}. Sus archivos siguen allí: elimina tú mismo esa carpeta en el host."
+}

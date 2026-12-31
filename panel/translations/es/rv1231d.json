@@ -1,0 +1,4 @@
+{
+  "The signed add-on catalog has expired, and this add-on doesn't run the version it names. Refresh the catalog and update the add-on first, then apply its settings.": "El catálogo firmado de complementos ha caducado y este complemento no ejecuta la versión que indica. Actualice primero el catálogo y el complemento, y después aplique sus ajustes.",
+  "The update failed, so the add-on was put back on its previous version.": "La actualización falló, así que el complemento se ha devuelto a su versión anterior."
+}

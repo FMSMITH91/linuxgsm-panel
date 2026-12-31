@@ -331,7 +331,8 @@ def _build_all(builds, images_dir, work, results):
     for b, args in builds.items():
         tag, tar = "localhost/addon-scan-%s:ci" % b.replace("@", "-"), "build-%s.tar" % b.replace("@", "-")
         d = os.path.join(images_dir, build_folder(b))
-        if (_run(["docker", "build", "--quiet", "-t", tag, *build_arg_flags(args), "-f", os.path.join(d, "Containerfile"), d])
+        # --no-cache: an older run's `apt-get upgrade` layer would be scanned in place of what a host builds today.
+        if (_run(["docker", "build", "--quiet", "--no-cache", "-t", tag, *build_arg_flags(args), "-f", os.path.join(d, "Containerfile"), d])
                 or _run(["docker", "save", "-o", os.path.join(work, tar), tag])):
             results.append((b + " (built)", "could not be built or saved"))
             continue

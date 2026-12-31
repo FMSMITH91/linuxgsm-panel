@@ -324,7 +324,8 @@ class _Resp57:
         self.body = body
 
     def read(self, n=-1):
-        return self.body
+        out, self.body = (self.body, b"") if n is None or n < 0 else (self.body[:n], self.body[n:])
+        return out
 
     def __enter__(self):
         return self

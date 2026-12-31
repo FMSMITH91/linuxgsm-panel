@@ -1078,3 +1078,65 @@ e00cc287 A failed update rolls back more reliably.
 9a895b1c The uninstaller warns about hosted websites.
 e3724cf2 "Keep access logs (days)" now decides how long a website's access logs are kept.
 b5d390ad Deleting a host says that its websites stay online.
+b75cac96 Files changed during a website restore are no longer lost.
+f675d31f Folder downloads name what they had to leave out.
+49be07bc Stop is respected while the panel is working on a server.
+bd64c903 Hosts are protected while a wipe, update or restore runs.
+4a09ac3a Prepare & Secure tells you what it could not do and who can still use SSH.
+89d32577 The Firewall page warns when a rule does not do what you expect.
+725d64ba A question before unsaved edits are dropped.
+fa9e6662 Dialogs and file lists work from the keyboard.
+76abe3bc Taking a website offline or removing a domain tells you when the host did not take it.
+4c82f394 Removing a WordPress site's primary domain moves WordPress to the next one first.
+f73f1251 A website that did not come back after an update or a restore shows as failed.
+893ebb60 A DNS check that got no answer changes nothing.
+98306ae6 A web proxy allow list the host did not take is applied again.
+70079f29 A raised disk limit counts at once.
+d513847e Deleting a website names the folder that could not be deleted.
+a0d2a7ff Large website backups can be restored.
+520c619a An interrupted website backup or restore cleans up after itself.
+4221033b Uploads to busy websites no longer fail with "Couldn't measure how much disk this website uses".
+f662f041 Files with Windows line endings save on every host.
+0b5ccedf A database change the host did not answer is checked again.
+04835ae2 A restore that lost its connection starts the server again.
+196db444 Scheduled wipes are not lost or run on a guess.
+0c0fb73f A reboot that was not sent is reported.
+4caf09db Removing a large server no longer looks like a failure.
+827094a9 A failed add-on update is put back whole.
+5cf9346d A stopped add-on stays stopped.
+5158db8e An add-on whose install fails is no longer shown as installed.
+b92f2665 Add-on updates wait for a host that does not answer.
+ffd19adf A renewed HTTPS certificate is always loaded.
+a45de869 Scheduled tasks with unusual characters can be read again.
+d1d765f4 System updates no longer say "up to date" when the check failed.
+f1c76f77 A branch switch that did not take effect no longer changes which updates you are offered.
+6e0d748c A panel update finishes its check, or rolls back, even when your SSH session drops.
+6356099f System updates on Ubuntu 24.04 and later no longer restart the panel's own update job half-way.
+4d2db6b4 A panel restore on a per-user install is all or nothing.
+798c09f6 A daily panel backup cut off by a restart is taken again.
+78fdbca4 "Notify when empty" waits for a running server.
+8ce93b02 A host that goes down right after a reboot is reported.
+b0aa1b48 Long alert messages arrive whole on Discord and ntfy.
+0ee097dd Slow outside services no longer hold up update and certificate checks.
+ebc2623e Forms keep what you typed.
+0e0804fa The same scheduled task is not added twice.
+1a555e93 Error messages stay and say what happened.
+55efa623 A fix is offered with its release note.
+5c6c4ab7 Passwords with a $ in them reach the game as typed.
+44e8d7b3 The Config tab keeps comments and reads settings as LinuxGSM does.
+b63bfec4 One game server can no longer hold up update checks for the others.
+a772700e Usage history keeps recording when a game reports an impossible player count.
+bb76d11d Plugins are not installed when the Minecraft version could not be read.
+598a5f13 Project Zomboid Workshop saves no longer undo another change to the same file.
+eea63df0 A download from a host that went offline ends within about a minute.
+db859a5f A new website always gets an account of its own.
+29162ed4 Uploaded zips are checked more strictly.
+99b33c18 SFTP folders of websites with the same name carry the site's number.
+497509b3 Downloading a database dump is written to the audit log.
+cc9b55bb Queued actions check permissions again when they run.
+dad17539 Blocked visitors are recorded after a host is set up again.
+c0520064 Migrate to Tailscale SSH says that it closes public SSH.
+3c2a0a65 Restoring a panel backup signs everyone out.
+5288437e A settings file that cannot be read no longer loosens the panel.
+e8c57264 The debug report hides more website addresses.
+5e4aaff3 Stop on a website holds through host restarts, updates and restores.

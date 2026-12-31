@@ -971,9 +971,9 @@ eq("run: an archive that would not unpack into the staging folder restores nothi
     "could not be unpacked into a staging folder" in _w190["stage_fail"][3]),
    (["vet", "stop", "backup", "restore", "start"], True, True))
 eq("run: a restore whose answer was lost keeps the server held and asks the recovery script until it settles: "
-   "no start, the outcome named, the record gone",
+   "then the server that ran before is started, the outcome named, the record gone",
    (_w190["lost"][0], "answer was lost" in _w190["lost"][3], "undone" in _w190["lost"][3], bool(_held_after190["lost"])),
-   (["vet", "stop", "backup", "restore", "recover"], True, True, False))
+   (["vet", "stop", "backup", "restore", "recover", "start"], True, True, False))
 eq("run: every outcome writes an audit row", _p9_audit_count("game_backup_restore") - _n_audit190, 10)
 
 # ── 5. while it runs, the server is held ────────────────────────────────────────────────────────

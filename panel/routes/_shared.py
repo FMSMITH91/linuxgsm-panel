@@ -37,7 +37,7 @@ from panel.security.auth import (RESTART_SERVER, START_SERVER, STOP_SERVER, UPDA
 from panel.services import (notifications)
 from panel.services import console_secrets as _console_secrets
 from panel.routes import console_rest as _console_rest
-from panel.services import lgsm_players as _lgp
+from panel.services import lgsm_players as _lgp, queued_work as _queued
 import threading
 import time
 from app import (_apply_whitelist_everywhere, _autoblock_hosts, _log, _prune_jobs,
@@ -1350,6 +1350,16 @@ def _backup_in_progress(sid):
     return bool((_bst and _bst.get("running")) or _button_backup_running(sid))
 
 
+def _settle_idle(gs):
+    """Clear the queued stop or restart of `gs`, read as stopped; not of one a job has down and starts again."""
+    from panel.services import stopped_servers as _stopped
+    if _stopped.comes_back(gs):
+        return                  # what was queued still counts once it runs again
+    _queued_action_failures.pop(gs.id, None)
+    gs.restart_pending = gs.stop_pending = False
+    db.session.commit()
+
+
 def _settle_queued_action(app, gs):
     """Clear a queued stop/restart whose server is stopped; run it once the server is online and empty."""
     # distinguish_unresponsive, because this loop is deciding whether there is
@@ -1368,9 +1378,7 @@ def _settle_queued_action(app, gs):
         _gur.settle_queued(app, gs, decision)       # "Update when empty": stopped or empty, it runs now
         return
     if decision == "idle":
-        _queued_action_failures.pop(gs.id, None)
-        gs.restart_pending = gs.stop_pending = False
-        db.session.commit()
+        _settle_idle(gs)
     elif decision == "restart":
         # Registered for the run, then the wipe and the backups asked again: the status and player
         # reads above take seconds, and _r37b_queued_ready asked before them. A wipe waits on this
@@ -1384,7 +1392,8 @@ def _settle_queued_action(app, gs):
             if (_r39a_wipe_running(gs.id) or _backup_in_progress(gs.id) or uninstall_running(gs.id)
                     or "action" in r36j_route_jobs(gs.id)):
                 return          # stays queued for the next tick
-            _run_queued_action(app, gs)
+            if not _queued.drop_refused_power(app, gs):     # the person who queued it may still do it
+                _run_queued_action(app, gs)
     # 'pending' (players on / unknown): leave the flags, retry next tick
 
 

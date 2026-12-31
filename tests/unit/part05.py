@@ -1956,7 +1956,7 @@ check("secrets: a verb with no secret passes no stdin to the remote transport",
 # The transports carry it. Local: a real shell, with `cat` as the command, so what comes back IS
 # what reached its stdin. The paramiko path, with a recording client: written, then EOF, in that
 # order. The ssh CLI path, with Popen swapped for `cat`, so the stdin it pipes comes back out.
-_sec_t_saved = (_sm_core.is_local_server, _sm_core.get_connection, _sm_core._drain_exec,
+_sec_t_saved = (_sm_core.is_local_server, _sm_core.get_connection, _sm_core._drain._drain_exec,
                 _sm_core.subprocess, _sm_core._resolve_ts_host, _sm_core._ssh_mux_opts,
                 _sm_core._ssh_connect_timeout)
 try:
@@ -1989,7 +1989,7 @@ try:
             return _SecIn(), NS(channel=None), NS(channel=None)
 
     _sm_core.get_connection = lambda s: _SecClient()
-    _sm_core._drain_exec = lambda ch, **k: (b"", b"", 0, False)
+    _sm_core._drain._drain_exec = lambda ch, **k: (b"", b"", 0, False)
     _sec_srv = NS(auth_method="key", sudo_enabled=True, port=22, username="u", host="h")
     _sm_core.run_command(_sec_srv, "cat > /dev/null", sudo=True, stdin_text="s3cret-on-stdin\n")
     check("secrets: the paramiko transport writes stdin_text, THEN sends EOF",
@@ -2025,7 +2025,7 @@ try:
     check("secrets: ...and without it ssh still gets /dev/null, never the panel's stdin",
           _sec_cli0 == ("", "", 0) and _sec_order[0][2] == _sub.DEVNULL, repr((_sec_cli0, _sec_order)))
 finally:
-    (_sm_core.is_local_server, _sm_core.get_connection, _sm_core._drain_exec,
+    (_sm_core.is_local_server, _sm_core.get_connection, _sm_core._drain._drain_exec,
      _sm_core.subprocess, _sm_core._resolve_ts_host, _sm_core._ssh_mux_opts,
      _sm_core._ssh_connect_timeout) = _sec_t_saved
 
@@ -4846,7 +4846,7 @@ _REMOTE_EXPECTED = {
     ("service-restart", ("ssh",)): "systemctl restart ssh 2>&1",
     ("service-enable-now", ("fail2ban",)): "systemctl enable --now fail2ban 2>&1",
     ("service-disable-now", ("cups",)): "systemctl disable --now cups 2>&1",
-    ("apt-update", ()): "apt-get update -qq 2>&1",
+    ("apt-update", ()): "apt-get update -qq -o APT::Update::Error-Mode=any 2>&1",
     ("apt-autoremove", ()): "apt-get autoremove -y 2>&1",
     ("apt-install", ("curl",)):
         "DEBIAN_FRONTEND=noninteractive apt-get install -y curl 2>&1",

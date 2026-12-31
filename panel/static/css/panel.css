@@ -2742,6 +2742,17 @@ details.card:not([open]) > .uid-summary-card{ border-bottom:0; }
   max-width: 22rem !important;
 }
 
+/* A button that reads as the text it holds: a name to open, a value to copy. */
+.btn-plain {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: inherit;
+}
+
 /* A file browser row's name: as typed, spaces kept. */
 .fb-row-name {
   font-size: .85rem !important;

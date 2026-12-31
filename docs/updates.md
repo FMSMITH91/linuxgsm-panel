@@ -8,7 +8,7 @@
 | Host system | Each host's OS packages, security ones counted apart | Services may restart; a kernel update needs a reboot | Security packages, where the host has automatic security updates on (the host's page says) |
 | Game servers | A newer build of the game itself (a Steam build, a Minecraft release...), as LinuxGSM's `check-update` last read it: the installed and the available build, the Steam branch and the game's SteamDB history | Players are kicked: the server restarts (about as long as its last update took); nothing while the server is stopped | The nightly window, when automatic updates are on for it (the default depends on the game, below) and no players are on; a scheduled task of the server's that runs `update` instead, when its crontab has one |
 | LinuxGSM | A server whose LinuxGSM is behind its latest release, with that release's notes | None: players stay on | A scheduled task of the server's that runs `update-lgsm`, when its crontab has one (the row says when, as the server's Scheduled tasks card last read it); otherwise press **Update now**, or add the task on that card. |
-| Add-ons | An add-on whose image differs from the signed catalog's | The add-on restarts (about a minute); players stay on | The nightly window |
+| Add-ons | An add-on whose image differs from the newest pinned one (the signed catalog's, or its publisher's) | The add-on restarts (about a minute); players stay on | The nightly window |
 | Websites | A site with a newer image or new server settings from the panel (the row says what they change) | A few seconds offline; a few minutes first when its new image is built on the host | The nightly window |
 
 Each row opens with what kind of update it is and what it updates, in bold ("Game update: PaperMC", "LinuxGSM
@@ -24,7 +24,8 @@ old tab or bookmark, it shows "You're up to date" instead. The pages that had th
 with a link here.
 
 **Update everything safe now** updates, one at a time, every listed item that kicks no player and needs no reboot:
-websites, add-ons on servers with no players on, and LinuxGSM. It asks for your password first. When nothing listed
+websites, add-ons on servers with no players on, and LinuxGSM. It asks for your password first. Before each item it
+checks again that your account may still update it and that no players are on; one that fails is skipped. When nothing listed
 is yours to run (a customer's sites, say), the button stays greyed with the reason beside it: nothing to update,
 an item that kicks players or needs a reboot, a host's packages or the panel's update (they can restart services or
 need a reboot, so their Update now opens their own page), or items their administrators or the nightly window update.
@@ -75,7 +76,8 @@ empty, so it is not updated a second time once players leave.
 
 **Update when empty** queues the update on the server: the same sweep that runs *Restart when empty* runs it once
 the server has no players (or is stopped). The row then says it is queued, before any scheduled task or window.
-**Don't wait** takes it off the queue.
+**Don't wait** takes it off the queue. An update, a stop or a restart queued by someone whose account has since been
+switched off, or who lost the permission or the server, is dropped instead of run, and the history says so.
 
 **Automatic game updates** run in the nightly window, one server at a time, only with no players on (an unknown
 count on a running server waits too); otherwise the next night. With **Back up first at night** on, the panel stops a
@@ -114,8 +116,14 @@ Automatic updates are **on** for every website and add-on by default; a game's d
   game whose server has players on waits too. The history says so, and the row then says it updates by itself the next
   night.
 - **A failed update is undone.** A website is installed again from the image it ran before (still on the host), and
-  an add-on gets back the settings record and unit it had and is started again. You get the **Automatic update
-  failed** alert (Notifications), and the history says what happened. The next window tries again.
+  an add-on gets back the settings record and units it had (its relays to a database or a geolocation service
+  included) and is started again. When the update failed before it changed anything (its image could not be
+  downloaded), the item is left as it is, and the alert says so. You get the **Automatic update failed** alert
+  (Notifications), and the history says what happened. The next window tries again.
+- **A stopped item stays stopped.** A website somebody stopped, or an add-on that is not running, is updated
+  without being started.
+- **A host that does not answer is asked again.** When a server's add-ons cannot be read, every pass until the window
+  ends reads them again, and the history says so once.
 - **Security updates always go in.** When the signed catalog marks an image as a security update, it installs in the
   next window even for an item whose automatic updates are off. The row is marked *Security update*.
 - **Off is allowed, with a warning.** Each website, add-on and game row has an *Automatic updates* switch (for whoever

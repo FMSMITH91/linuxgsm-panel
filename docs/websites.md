@@ -51,6 +51,13 @@ stops while a site is still being set up (a restart in the first seconds of an a
 site cannot finish: the next time the Websites page is read it shows as failed, saying to delete it and add
 it again. The delete removes whatever part of it reached the host.
 
+Each site has an account of its own on the host, `ws` and a number. After a panel backup is restored, or the panel is
+installed again on a machine that kept its websites, the host can hold accounts of websites this panel no longer lists.
+A new site gets a number above all of them, is refused when an account of its name is there all the same, and never
+installs into, stops or removes one it did not make. Deleting a site removes its account and folder; when the host could
+not delete the folder, the answer names it. On the Websites page, **Check the web proxy** names the accounts
+that belong to no website here; the panel never deletes them by itself.
+
 ## Installing an app
 
 Choose **Install an app**, pick the app, and enter its domain and the app's admin username and email.
@@ -62,7 +69,7 @@ so). The panel then:
 1. creates the site's account and container, and the app's database (a scoped user with a generated
    password, stored encrypted, the same way as the [Databases](permissions.md#the-databases-manager)
    page makes one);
-2. downloads the app's pinned release from the signed catalog and checks its SHA-256 before unpacking;
+2. downloads the app's pinned release (the signed catalog's, or a newer one from its publisher) and checks its SHA-256 before unpacking;
 3. writes the app's settings (WordPress gets fresh secret keys) and runs its installer inside the
    container, before the site is public. SMF and MyBB have no command-line installer, so the panel walks
    their install pages over the site's own local address, then removes their `install` folder: a
@@ -98,8 +105,8 @@ installed site, account, database or container is left behind. The dialog then s
 and that nothing was left on the host, with **Try again**, which brings the form back as you filled it in
 (the password field empty). If a step cannot be undone (a database
 server that does not answer, say), the dialog marks that step **Not undone** and says what is left; the
-site stays in the list, and deleting it tries again. New app versions arrive through the
-signed catalog, like add-on updates: see [New app versions](#new-app-versions).
+site stays in the list, and deleting it tries again. New app versions come from their
+publishers or the signed catalog, like add-on updates: see [New app versions](#new-app-versions).
 
 ### Forgot the admin password
 
@@ -340,6 +347,8 @@ answers are all inside one CDN's published networks (Cloudflare's or Fastly's to
 allow-list presets) is shown as **going through** that CDN and is served too: see
 [Behind a CDN](#behind-a-cdn). Answers split between two CDNs, or any other answer, are "points elsewhere",
 and the web proxy does not serve that domain until a check finds it pointing here.
+A check that got no answer (the DNS servers, or a host asked for its addresses, did not reply) changes nothing: the
+domain keeps its last result, a site online stays served, and the page says to check again.
 When a check finds a domain of a site that is already online pointing here for the first time, the web
 proxy is updated at once and the site answers on it; nothing has to be taken offline and back.
 
@@ -412,7 +421,12 @@ said nothing, the usual one (ports 80 and 443 do not reach the host), instead of
 **Make primary** decides which name the web proxy lists first. On a WordPress site it first sets
 WordPress's own address (WordPress Address and Site Address, its home and siteurl options) to the new
 domain, with WordPress's own code in the site's running container. If that cannot be done (the site is
-stopped, say), the primary domain stays as it was and the answer says why.
+stopped, say), the primary domain stays as it was and the answer says why. Removing the primary domain of a
+WordPress site that has others does the same first, with the next domain that is served; if WordPress's address cannot
+be changed, the domain is not removed.
+
+A domain is removed, and a site taken offline, only when the host's web proxy took the change: otherwise the page
+keeps the domain, or shows the site as online still, and says why. Press it again to try again.
 
 ### A website in a folder of a domain
 
@@ -598,7 +612,8 @@ delete records. Cloudflare is the first; another DNS provider can be added besid
 The **Files** tab is a file manager for the site's folder: browse, edit, upload, rename, delete, and
 **Upload archive and extract** (zip or tar.gz). An archive is checked before anything is unpacked:
 nothing may land outside the site's folder, links and device files are refused, and the unpacked size
-is capped, as is how far it may expand (200 times its size, which no real site's files reach). One archive is
+is capped, as is how far it may expand (200 times its size, which no real site's files reach). A zip must be the
+ordinary kind: stored or Deflate, without a password, at most 20,000 entries. One archive is
 unpacked at a time; a second waits half a minute, then is asked to try again. The host's kernel holds every change to that folder too (Landlock, on in Ubuntu's own kernels; a host
 without it is refused). The same folder appears in the panel's [SFTP service](sftp.md#websites) for users who may
 change the site's files: one file sent through the page may be at most 50 MB, so bigger files go through
@@ -667,7 +682,7 @@ same way.
 ## Node.js apps
 
 A Node.js app gets an **App** tab: the Node.js version (only versions Node.js still supports), the
-install and build command (`npm ci --omit=dev` by default), the start command (`npm start`), the port the
+install and build command (`npm ci --omit=dev && npm run build --if-present` by default: the packages, then the app's own `build` script when it has one), the start command (`npm start`), the port the
 app listens on, and environment variables. Variables are stored encrypted and never shown again; leave a
 saved one empty to keep it.
 
@@ -731,10 +746,14 @@ the page cache yet, rather than calling it off.
 
 **Backups** holds the site's files and its databases, kept on the host as the site's own account (the
 newest 7 by default). Restoring stops the site, takes a safety backup first, then puts the files and
-databases back, and starts the site again only if it was running. The backup you restore is never removed to make
+databases back, and starts the site again only if it was running and nobody pressed Stop meanwhile. A site that cannot
+be stopped is not restored, and one that does not start again shows as failed with the reason. The backup you restore is never removed to make
 room for the safety one. A database added after that backup was made keeps its data, and the answer names it. Links
 inside the site's folder (a Node.js site's `node_modules/.bin`) are backed up and restored; a link that leads out of it
-or uses an absolute path is left out of the backup, and **Back up now** names it. The Overview shows when the newest
+or uses an absolute path is left out of the backup, and **Back up now** names it. A backup is checked when it is made,
+the way a restore checks it: one that could not be restored (more than a million files, or one that can't be read back)
+says so then. If the host stops answering during a restore, the page says that it doesn't know which files are there and
+names the safety backup. The Overview shows when the newest
 backup was taken. The **Database** tab creates the site's databases (named `ws<site>_<name>`) and shows
 their connection settings on request, which is written to the audit log. Every stored password the panel shows
 (a database's, the object cache's, a game server's database on its Databases tab) is a row of dots until you press
@@ -754,9 +773,16 @@ full internet access ask for your panel password again when you signed in a whil
 password again after**), as the firewall and a game server's delete do.
 
 One thing at a time: while a site is being set up, updated, backed up, restored from a backup or deleted, another of
-those on the same site (a second click, another tab, the nightly window), **Start**, **Restart**, **Put it online**
+those on the same site (a second click, another tab, the nightly window), **Start**, **Restart**, **Put it online**,
+a new domain, a database's Reset password
 and a Save on its tabs are refused with what is running, and a Delete pressed twice removes the site once. **Stop**
-always works.
+always works, and holds: an Update or a restore that runs at that moment does not start the site again.
+Changing the site's files (on the Files tab or over SFTP) is refused too while the site is being set up,
+updated, changed, restored or deleted, because such a change could be lost; reading them goes on, and a backup stops nothing.
+
+If the host stops answering while a database is created or its password is changed, the panel asks again. What it still
+can't tell it says: add the database again with the same name (the panel takes over the one it made), or reset the
+password again.
 
 A database's Reset password, Delete, the backup's dump and a restore's load wait for each other too, and showing a
 database's password is refused while its password is being changed.
@@ -767,7 +793,7 @@ it the panel says how many seconds to wait, and records the refusal once.
 
 ## Updates and settings
 
-When the signed catalog has a newer image for a site (a security rebuild), or the panel changed the files it
+When there is a newer image for a site (from its publisher, or in the signed catalog), or the panel changed the files it
 writes for a site (its web server's settings, for example), the site's Overview offers **Update**, which installs
 it again from that image and restarts it (a few seconds offline; building a PHP image can take a few minutes
 first). Its files, databases, settings and secrets stay. A site installed before the panel recorded these is
@@ -785,7 +811,10 @@ keeps the values the site had, so what you see is what runs; press Save again to
 
 A stopped site stays stopped through all of this: an Update (yours or the nightly one), a new limit, a PHP version or
 the object cache writes its new files and image, and it runs with them once you press **Start**. Only **Start**,
-**Restart** and an app's **Save and rebuild** or **Build** start a stopped site.
+**Restart** and an app's **Save and rebuild** or **Build** start a stopped site. It stays stopped when its host restarts
+too: Stop leaves a small file beside each of the site's systemd units that keeps them from starting, and Start removes
+it. A site stopped before the panel did this gets it at the next disk check (within the hour); one that runs although the
+page says stopped is stopped again, which the History shows.
 
 ## Access logs
 
