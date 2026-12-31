@@ -22,6 +22,8 @@ name: SonarCloud open issues (main)
 #   naming it, on any KNOWN_ACCEPTED issue not among them: the positive control that the reads
 #   returned main's issues at all, which still holds when nothing is open (and the prompt to update
 #   KNOWN_ACCEPTED once one is reopened or fixed). A KNOWN_OPEN issue that is missing fails too.
+#   SonarCloud not answering, or not analysing in time, is a warning: it says nothing about the commit,
+#   and a failed check on main's newest commit holds back every panel's update. The daily run asks again.
 #   Daily, and on demand: judge whatever commit SonarCloud analysed last, which catches a rule
 #   rollout that comes with no commit. The schedule never waits on a commit SonarCloud may not
 #   analyse again.
