@@ -30,8 +30,10 @@ another Minecraft version than the record's: the update then fetches that versio
 again (BlueMap's release notes ask for that).
 """
 import json
+import re
 import threading
 from datetime import datetime, timezone
+from secrets import token_hex
 
 from flask import jsonify
 from flask_login import current_user
@@ -54,10 +56,37 @@ _NO_READ = "Couldn't read the add-on's settings on the host: it did not answer."
 # A settings change writes the catalog's image into the unit but builds nothing: with an update pending,
 # that image is not on the host, so the restart would fail and the add-on stay down until Update.
 _UPDATE_FIRST = "Update the add-on first, then apply its settings."
+# The signed catalog has expired: its image may never have been on the host, and Update is not offered.
+_EXPIRED = ("The signed add-on catalog has expired, and this add-on doesn't run the version it names. Refresh the "
+            "catalog and update the add-on first, then apply its settings.")
+_PUT_BACK = "The update failed, so the add-on was put back on its previous version."
 _STARTED = {"settings": "Applying the settings: B3 checks them first, then reloads its plugins or restarts.",
             "update": "Updating the add-on. Downloading or building its image takes a few minutes."}
 # Ports the read asks for: the add-on's page when it has none recorded, a database relay, the geolocators.
 _PORTS_ASKED = 2 + len(_ad.B3_GEOLOCATORS)
+
+
+# An image as the panel writes it in a record: a name with its tag or digest (it goes into the unit's text).
+_IMAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}")
+
+
+def _other_image(addon_id, meta):
+    """Whether the installed add-on's record names another image than the pins in use."""
+    return (meta.get("image") or "") != _ad.CATALOG[addon_id]["image"]
+
+
+def _expired(addon_id):
+    """Whether the add-on's pins come from a signed catalog that has expired."""
+    return bool(_ad.PIN_SOURCES[addon_id].get("expired"))
+
+
+def _kept_image(addon_id, meta, kind):
+    """The installed image, for an update that must not change it; "" for one to the catalog's, or a settings change.
+
+    An expired catalog offers no version, but a game's new Minecraft version or a new month of the country database
+    still offers an update: that one keeps the image the add-on runs.
+    """
+    return str(meta["image"]) if kind == "update" and _other_image(addon_id, meta) and _expired(addon_id) else ""
 
 
 def update_reason(addon_id, meta, month=None):
@@ -69,8 +98,7 @@ def update_reason(addon_id, meta, month=None):
     "geoip" only while Settings -> Outside services lets the panel download DB-IP's database: with it
     off, that update could fetch nothing, so it is not offered (the card says the switch is off).
     """
-    if ((meta.get("image") or "") != _ad.CATALOG[addon_id]["image"]
-            and not _ad.PIN_SOURCES[addon_id].get("expired")):
+    if _other_image(addon_id, meta) and not _expired(addon_id):
         return "image"
     if (addon_id == _ad.B3 and _ad.geo_mode(meta.get("geolocation")) == _ad.GEO_OFFLINE
             and str(meta.get("geoip") or "") < (month or _geoip.month_now()) and _geoip.download_allowed()):
@@ -173,8 +201,11 @@ def _reach_port(gs, meta, p):
     return port or known
 
 
-def _unit(gs, addon_id, p, meta, geo, own=False):
-    """(unit text, relay units, Network=, the page's port) for the add-on as it is set now (`own`: B3's own plugins)."""
+def _unit(gs, addon_id, p, meta, geo, own=False, image=""):
+    """(unit text, relay units, Network=, the page's port) for the add-on as it is set now.
+
+    `own`: B3's own plugins; `image`: the image to keep instead of the catalog's (_kept_image).
+    """
     r, host, port = _db_of(gs, meta)
     web, free = _web_and_free(addon_id, meta, p["ports"])
     relay_list = _ad.relays(addon_id, host, port, geo, free)
@@ -184,6 +215,8 @@ def _unit(gs, addon_id, p, meta, geo, own=False):
     from panel.routes import addons as _ra   # it imports this module: read at call time
     unit = _ad.quadlet(gs.short_name, addon_id, _ra.game_reads(gs, addon_id, p), net, web, relay_list, p["ids"],
                        own_plugins=own)
+    if image:
+        unit = unit.replace("\nImage=%s\n" % _ad.CATALOG[addon_id]["image"], "\nImage=%s\n" % image, 1)
     return unit, _ad.relay_units(addon_id, relay_list), net, web
 
 
@@ -235,7 +268,7 @@ def _geoip_for(gs, addon_id, rec, geo, kind):
 def _unit_refusal(gs, p, addon_id="", kind=""):
     """Why the unit can't be written now ("" when it can): installed, the install's checks on the log and ids.
 
-    For a settings change, also no new image pending (_settings_refusal).
+    Also none while the image to run would be one the host lacks (_image_refusal).
 
     Without them a change wrote `Volume=:/gamelog:ro` (the log not found) or a unit with no
     User=/Group= (no ids), and the restart left the add-on down with only "didn't start".
@@ -244,18 +277,54 @@ def _unit_refusal(gs, p, addon_id="", kind=""):
     if p["meta"] is None:
         return _NOT_INSTALLED
     if "world" in p:
-        return _bm.again(_ra.world_refusal(p, 0))     # the page's port is the recorded one
+        # The page's port is the recorded one.
+        return _bm.again(_ra.world_refusal(p, 0)) or _image_refusal(addon_id, p["meta"], kind)
     return (_ra.change_log_refusal(gs, p) or (_ra._NO_IDS if p["ids"] is None else "")
-            or _settings_refusal(addon_id, p["meta"], kind))
+            or _image_refusal(addon_id, p["meta"], kind))
 
 
-def _settings_refusal(addon_id, meta, kind):
-    """Why a settings change waits ("" when it doesn't): a new image is pending, which only Update builds."""
-    return _UPDATE_FIRST if kind == "settings" and update_reason(addon_id, meta) == "image" else ""
+def _image_refusal(addon_id, meta, kind):
+    """Why a change waits for its image ("" when it doesn't).
+
+    A settings change writes the catalog's image into the unit: with another one installed that image is not on
+    the host, whether Update would fetch it now or the catalog has expired. An update under an expired catalog
+    keeps the recorded image, so the record must name one.
+    """
+    if not kind or not _other_image(addon_id, meta):
+        return ""
+    if kind == "settings":
+        return _EXPIRED if _expired(addon_id) else _UPDATE_FIRST
+    return _EXPIRED if _expired(addon_id) and not _IMAGE_RE.fullmatch(str(meta.get("image") or "")) else ""
 
 
-def _change_steps(gs, addon_id, who, kind, choice=None):
-    """A settings change or an update: ("", "") when the add-on runs again, else (why, log tail)."""
+class Undo:
+    """An update nobody watches (the nightly window, Update everything safe now), and how a failed one is put back.
+
+    `run` names the update on the host: the copies it kept are put back only when they are this update's own
+    (addons.rollback_sh). `sent` is whether its shell was sent, so the host may be changed; `outcome`, after a
+    failure, what became of the add-on: "back", "same" (nothing was changed) or "" (not put back).
+    """
+
+    def __init__(self, put_back):
+        """`put_back(gs, addon_id, run)` runs the rollback and answers one of the outcomes."""
+        self.run, self.sent, self.outcome, self._put_back = token_hex(8), False, "", put_back
+
+    def failed(self, gs, addon_id):
+        """Put the add-on back after its update failed, its job still held: the sentence that replaces why, or ""."""
+        self.outcome = self._put_back(gs, addon_id, self.run) if self.sent else "same"
+        return _PUT_BACK if self.outcome == "back" else ""
+
+
+def _change_how(kind, meta, kept, undo):
+    """reconfigure_sh's `how` for the image, the copies a rollback needs and an add-on that is not running."""
+    build = kind == "update" and not kept
+    return {"rebuild": build, "old_image": "" if kept else meta.get("image", ""), "unattended": undo is not None,
+            # an unattended update keeps the record and units it replaces (rollback_sh)
+            "keep_prev": undo.run if kind == "update" and undo is not None else ""}
+
+
+def _change_steps(gs, addon_id, who, kind, choice=None, undo=None):
+    """A settings change or an update: ("", "") when the add-on is changed (and runs again), else (why, log tail)."""
     got = _read(gs, addon_id)
     if got is None:
         return _NO_READ, ""
@@ -266,20 +335,22 @@ def _change_steps(gs, addon_id, who, kind, choice=None):
         return why, ""
     now = _settings_now(addon_id, meta, b3ini, choice)
     geo, own = now[0], now[2] and addon_id == _ad.B3
-    rec = dict(meta, **_record(addon_id, now, meta, kind))
-    (extra, after), why = _fetches(gs, addon_id, p, rec, (geo, kind, meta))
+    kept = _kept_image(addon_id, meta, kind)
+    rec = dict(meta, **_record(addon_id, now, meta, kind, kept))
+    steps, why = _fetches(gs, addon_id, p, rec, (geo, kind, meta))
     if why:
         return why, ""
     new_ini, files = _b3_files(b3ini, geoini, now) if addon_id == _ad.B3 else (None, {})
-    if kind == "update":
-        files.update(_ad.build_files(addon_id))
-    unit, units, net, web = _unit(gs, addon_id, p, meta, geo, own)
+    image = _change_how(kind, meta, kept, undo)
+    files.update(_ad.build_files(addon_id) if image["rebuild"] else {})
+    unit, units, net, web = _unit(gs, addon_id, p, meta, geo, own, kept)
     rec.update(network=net, port=web, changed_by=who)
-    how = {"rebuild": kind == "update", "settings": new_ini is not None, "extra": extra, "after": after,
-           "old_image": meta.get("image", ""), "dirs": [_ad.B3_OWN_PLUGINS] if own else [],
-           "keep_prev": kind == "update"}       # an update keeps the record and unit it replaces (rollback_sh)
+    how = dict(image, settings=new_ini is not None,
+               dirs=[_ad.B3_OWN_PLUGINS] if own else [], **steps)
     how.update(_b3_apply_steps(gs, p, meta, (kind, now, new_ini, files.get(_ad.B3_GEO_INI)), who))
     sh = _ad.reconfigure_sh(gs.short_name, addon_id, unit, json.dumps(rec) + "\n", files, units, how)
+    if undo is not None:
+        undo.sent = True
     out, _err, rc = _sm.shell_as_game_user(gs.remote, gs.short_name, sh, timeout=_ad.INSTALL_TIMEOUT,
                                            selfname=gs.lgsm_name, stdin_text=new_ini)
     return _outcome(out or "", rc, _secrets(gs, meta, p, b3ini), "check" in how)
@@ -316,58 +387,80 @@ def _b3_apply_steps(gs, p, meta, change, who):
 def _fetches(gs, addon_id, p, rec, how):
     """What a change fetches first: an offline B3's country database, BlueMap's client file.
 
-    -> ((shell before the image, shell after the record), why not). `how` is (geolocation mode, kind of
-    change, the add-on's record before it). The shells are BlueMap's (_client); empty for the others.
+    -> (reconfigure_sh's shells {"extra", "after", "tidy"}, why not). `how` is (geolocation mode, kind of
+    change, the add-on's record before it). The shells are BlueMap's (_client); none for the others.
     """
     why = _geoip_for(gs, addon_id, rec, how[0], how[1])
-    return (("", ""), why) if why else _client(gs, addon_id, p, rec, how[2])
+    return ({}, why) if why else _client(gs, addon_id, p, rec, how[2])
 
 
 def _client(gs, addon_id, p, rec, meta):
-    """The client file BlueMap needs for the version the game runs now: ((fetch, tidy-up), why not or "").
+    """The client file BlueMap needs for the version the game runs now: (its shells, why not or "").
 
-    Sets rec["mc_version"]. The fetch runs before the image; the tidy-up (other versions' jars and, after a
-    new image, web/index.html, so the new BlueMap writes its own page) runs only once the image and the
-    record are in place: before them, a failed pull left the running BlueMap without the jar of the version
-    its unit still names, and without its page. (("", ""), "") for an add-on that reads no world.
+    Sets rec["mc_version"]. "extra", the fetch, runs before the image. "after", once the image and the record are
+    in place: with a new image web/index.html goes, so the new BlueMap writes its own page as it starts. "tidy",
+    once it has stayed up: other versions' jars go. Earlier, a failed update left the BlueMap that was put back
+    without the jar of the version its unit names. ({}, "") for an add-on that reads no world.
     """
     if "world" not in p:
-        return ("", ""), ""
+        return {}, ""
     from panel.routes import addons as _ra   # it imports this module: read at call time
     version = p["world"]["version"]
     url, sha1, why = _bm.client_download(version)
     if why:
-        return ("", ""), why
+        return {}, why
     rec["mc_version"] = version
-    fresh = (meta.get("image") or "") != _ad.CATALOG[addon_id]["image"]
-    return (_ra.client_step(gs, addon_id, version, (url, sha1), tidy=False),
-            _bm.client_tidy_sh(_ad.addon_dir(gs.short_name, addon_id), version, fresh)), ""
+    d, fresh = _ad.addon_dir(gs.short_name, addon_id), (rec.get("image") or "") != (meta.get("image") or "")
+    return {"extra": _ra.client_step(gs, addon_id, version, (url, sha1), tidy=False),
+            "after": _bm.fresh_page_sh(d) if fresh else "", "tidy": _bm.client_tidy_sh(d, version)}, ""
 
 
-def _record(addon_id, now, meta, kind):
-    """The record's fields a change sets: the catalog's image after an update, B3's settings (`now`), who and when."""
+def _record(addon_id, now, meta, kind, kept=""):
+    """The record's fields a change sets: the catalog's image after an update, B3's settings (`now`), who and when.
+
+    With `kept` (_kept_image), the update leaves the image, version and commit the record names.
+    """
     from panel.routes import addons as _ra
     geo, plugins, own = now[:3]
     rec = _ra.record(addon_id, geo, plugins, meta.get("geoip", ""), own) if kind == "update" else (
         {"geolocation": geo, "plugins": list(plugins), "own_plugins": own} if addon_id == _ad.B3 else {})
+    if kept:
+        rec = {k: v for k, v in rec.items() if k not in ("image", "version", "commit")}
     rec["changed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return rec
 
 
-def _worker(app, gs_id, born, addon_id, who, kind, choice):
-    """Run one change in a thread, record how it went on the job, and audit it."""
+def _put_back(undo, gs_id, born, addon_id, why):
+    """Why, for the card, after a failed update `undo` stands for was put back (or could not be). Never raises."""
+    try:
+        gs = claim_row(GameServer, gs_id, born)
+        return (undo.failed(gs, addon_id) if gs is not None else "") or why
+    except Exception:  # noqa: BLE001 - the update's own failure is what is said
+        _log_and_generic("add-on rollback")
+        return why
+
+
+def _worker(app, gs_id, born, addon_id, who, kind, choice, undo=None):
+    """Run one change in a thread, record how it went on the job, and audit it.
+
+    A failed update with an `undo` (Undo) is put back before the job ends, so nothing else starts, updates or
+    removes the add-on meanwhile, and the card says what it runs now.
+    """
     from panel.routes import addons as _ra
     with app.app_context():
         why, tail = "", ""
         try:
             gs = claim_row(GameServer, gs_id, born)
             if gs is not None:
-                why, tail = _change_steps(gs, addon_id, who, kind, choice)
+                why, tail = _change_steps(gs, addon_id, who, kind, choice, undo)
                 log_action(None, "addon_update" if kind == "update" else "addon_settings", target=gs.name, actor=who, server=gs, success=not why,
                            detail="%s %s" % (addon_id, ("done" if not why else "not done: %s" % why)))
         except Exception:
             why = _log_and_generic("add-on %s failed" % kind)
         finally:
+            if why and undo is not None:
+                why = _put_back(undo, gs_id, born, addon_id, why)
+            _ra.b3_changed(gs_id, addon_id)
             with _ra._JOBS_LOCK:
                 _ra._JOBS[(gs_id, addon_id)] = {"running": False, "why": why, "tail": tail, "kind": kind}
 
@@ -397,9 +490,10 @@ def start(app, gs, addon_id, kind):
     if job is not None:
         return _ra._say(409, _ra.busy_sentence(job))
     _aw.revoke_server(gs.id, addon_id)      # the add-on restarts: its page's links end (addon_web.revoke_server)
-    log_action(current_user, "addon_update" if kind == "update" else "addon_settings", target=gs.name, server=gs,
-               detail="%s: started%s" % (addon_id, _choice_words(choice)))
-    threading.Thread(target=_worker, daemon=True,
-                     args=(app, gs.id, row_birth(gs), addon_id, current_user.username, kind, choice)).start()
+    with _ra.claimed_job(gs.id, addon_id):
+        log_action(current_user, "addon_update" if kind == "update" else "addon_settings", target=gs.name, server=gs,
+                   detail="%s: started%s" % (addon_id, _choice_words(choice)))
+        threading.Thread(target=_worker, daemon=True,
+                         args=(app, gs.id, row_birth(gs), addon_id, current_user.username, kind, choice)).start()
     return jsonify({"success": True, "started": True, "message": i18n.tr(_STARTED[kind])}), 202
 
