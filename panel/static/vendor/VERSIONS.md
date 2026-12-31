@@ -33,8 +33,8 @@ manifest for scanners: Dependabot alerts and the dependency audit (osv-scanner i
 - The lockfile also lists engine.io-client's Node-only dependencies (`ws`, `xmlhttprequest-ssl`,
   `debug`), which the browser bundle leaves out: an advisory against one of those is a false alarm
   here. One is still pinned past it in `overrides` so the scanners stay quiet without a dismissal:
-  `ws` 8.23.0 (GHSA-37g9-w4hg-h9qr; engine.io-client 6.6.x asks for ~8.21.0, and the browser bundle has
-  no `ws` either way).
+  `ws` 8.23.4 (GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w and earlier ones; engine.io-client 6.6.x asks for
+  ~8.21.0, and the browser bundle has no `ws` either way).
 
 Unit checks (`tests/unit/part06.py`, `tests/unit/part37.py`) hold all of this together: every file
 is listed and matches its sha256, its banner states the version in the table and in `package.json`,
