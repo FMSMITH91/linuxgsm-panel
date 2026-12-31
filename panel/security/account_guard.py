@@ -189,11 +189,28 @@ def twofa_required(user):
     # MFA for all users). A customer group's members reach other people's hosting.
     if current_app.config.get("WEBSITES_CUSTOMER_2FA", True) and _in_customer_group(user):
         return True
-    if not current_app.config.get("REQUIRE_2FA"):
+    if not _staff_2fa_required():
         return False
     # A superadmin's permissions are all of them (get_user_permissions), so this covers superadmins.
     from panel.security.auth import MANAGE_GROUPS, MANAGE_USERS, USE_TERMINAL, get_user_permissions
     return bool(get_user_permissions(user) & {USE_TERMINAL, MANAGE_USERS, MANAGE_GROUPS})
+
+
+def _staff_2fa_required():
+    """Whether "Require 2FA" is on; on while config.json has not been read since the panel started.
+
+    The setting is read once, at the start. A start on a file that does not read left it off for the
+    life of the process (OWASP Authorization Cheat Sheet, "Deny by Default"). Read here until it does.
+    """
+    want = current_app.config.get("REQUIRE_2FA", False)
+    if want is None:
+        from panel.core.config import is_unreadable, load_config
+        cfg = load_config()
+        if is_unreadable(cfg):
+            _log.warning("config.json could not be read, so two-factor sign-in is required of staff until it can be")
+            return True
+        want = current_app.config["REQUIRE_2FA"] = bool(cfg.get("require_2fa"))
+    return bool(want)
 
 
 def _in_customer_group(user):

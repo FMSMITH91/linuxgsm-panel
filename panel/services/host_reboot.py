@@ -44,7 +44,7 @@ from panel.services import queued_work as _queued, reboot_after as _after, reboo
 from panel.core.config import _r15a_cfg_int, load_config
 from panel.core.panel_state import (_expected_offline, _full_backup_lock,
                                     _host_reboots, _hr_lock, _install_jobs, _install_lock,
-                                    _reboot_awaiting, _reboot_when_empty, _rwe_lock,
+                                    _answered_since, _reboot_awaiting, _reboot_when_empty, _rwe_lock,
                                     live_actions as _q_live_actions, r36j_route_jobs,
                                     register_remote_state)
 from panel.db.models import GameServer, RemoteServer, db, row_label
@@ -1978,7 +1978,7 @@ def _new_boot(remote, recs, meta, ident, now):
         # work (another host's starts) can take minutes, and it would put the boot too early and
         # make "within" false. The read is a moment before this, so this is never too early.
         _mark_all(recs, boot_seen=max(sent, time.time() - float(ident.get("uptime") or 0)))
-        _reboot_awaiting[remote.id] = {"sent": sent, "back": now}
+        _answered_since(remote.id, sent, now)
         _rbhold_remark_unplanned(remote.id)
     up = float(ident.get("uptime") or 0)
     if not ((up >= SETTLE_UPTIME and ident.get("state") != "starting") or up >= SETTLE_UPTIME_MAX):
@@ -2249,7 +2249,7 @@ def _bare_job_step(remote, job, now):
 def _bare_answered(remote, job, ident, now, sent):
     """(text, ok) once the bare job has an answer, else None."""
     if job.get("boot") and ident["boot"] != job["boot"]:
-        _reboot_awaiting[remote.id] = {"sent": sent, "back": now}
+        _answered_since(remote.id, sent, now)
         _rbhold_remark_unplanned(remote.id)
         # From the uptime as read just now, not the tick's `now` (see _new_boot).
         boot = time.time() - float(ident.get("uptime") or 0)

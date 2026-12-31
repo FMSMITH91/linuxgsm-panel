@@ -4,7 +4,7 @@ Back to the [README](README.md). Installing and updating: [install.md](install.m
 
 ## Configuration
 
-Stored in `data/config.json` after the setup wizard. Key settings:
+Stored in `data/config.json` after the setup wizard. If the panel starts while the file is there but cannot be read (a slip in a hand edit), it listens only on 127.0.0.1 or its Tailscale address and asks staff for 2FA; correct the file and restart the panel. Key settings:
 
 | Setting | Default | Description |
 |---------|---------|-------------|

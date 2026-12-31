@@ -32,6 +32,7 @@ import urllib.request
 
 from panel import REPO_ROOT as _ROOT
 from panel.core import outside_services as _outside
+from panel.core.http_read import read_capped
 
 _log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ INDEX_URL = "https://linuxgsm.com/servers/"
 _HOST = "linuxgsm.com"
 _UPLOADS = "/wp-content/uploads/"
 _TIMEOUT = 8
+_DEADLINE = 30                 # one whole answer, however slowly it is sent
 _INDEX_CAP = 3 * 1024 * 1024
 ICON_CAP = 256 * 1024
 _INDEX_MAX_AGE = 7 * 24 * 3600
@@ -97,7 +99,7 @@ def _cmpd_http_get(url, cap):
         with opener.open(req, timeout=_TIMEOUT) as resp:  # nosec B310 - https linuxgsm.com only, checked above
             if getattr(resp, "status", 200) != 200:
                 return None, None, "HTTP %s" % resp.status
-            body = resp.read(cap + 1)
+            body = read_capped(resp, cap, _DEADLINE)
             ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
     except Exception as e:  # noqa: BLE001 - every failure is "no icon", never a raise to the page
         return None, None, e.__class__.__name__

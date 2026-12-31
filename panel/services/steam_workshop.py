@@ -22,9 +22,11 @@ import urllib.parse
 import urllib.request
 
 from panel.core import outside_services as _outside
+from panel.core.http_read import read_capped
 
 _WSC_BASE = "https://api.steampowered.com/ISteamRemoteStorage/"
 _WSC_METHODS = ("GetPublishedFileDetails", "GetCollectionDetails")
+_WSC_DEADLINE = 30             # one whole answer, however slowly it is sent
 _WSC_TIMEOUT = 10
 _WSC_CAP = 2 * 1024 * 1024
 _WSC_BATCH = 100
@@ -133,7 +135,7 @@ def _wsc_http_post(method, form):
         with opener.open(req, timeout=_WSC_TIMEOUT) as resp:  # nosec B310 - a fixed https Steam URL
             if getattr(resp, "status", 200) != 200:
                 return None, "HTTP %s" % resp.status
-            body = resp.read(_WSC_CAP + 1)
+            body = read_capped(resp, _WSC_CAP, _WSC_DEADLINE)
     except Exception as e:  # noqa: BLE001 - every failure is "Steam could not be reached"
         return None, e.__class__.__name__
     if len(body) > _WSC_CAP:

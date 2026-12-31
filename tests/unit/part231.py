@@ -108,8 +108,9 @@ class _Resp231:
         return False
 
     def read(self, n=-1):
-        """The body, at most `n` bytes."""
-        return self.body[:n] if n and n > 0 else self.body
+        """The next `n` bytes of the body, or what is left of it."""
+        out, self.body = (self.body[:n], self.body[n:]) if n and n > 0 else (self.body, b"")
+        return out
 
 
 def _capture231():

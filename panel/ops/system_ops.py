@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 from panel.core import i18n, outside_services as _outside, terminal, whats_new
+from panel.core.http_read import read_capped
 from panel.core.validation import canonical_ip, canonical_ip_or_network, ip_address_or_none
 import threading
 import time
@@ -1986,6 +1987,10 @@ def _ci_scheduled_suites(slug, sha, seen):
                      and isinstance(r.get("check_suite_id"), int))
 
 
+# One page of 100 check runs or workflow runs is under 2 MB.
+_CI_ANSWER_MAX = 16 * 1024 * 1024
+
+
 def _ci_get_json(path, seen):
     """The anonymous JSON answer of api.github.com/<path>; its rate-limit headers go in `seen`."""
     req = urllib.request.Request("https://api.github.com/" + path, headers={
@@ -1995,7 +2000,10 @@ def _ci_get_json(path, seen):
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- a fixed https://api.github.com URL
     with urllib.request.urlopen(req, timeout=8) as resp:  # nosec B310 - fixed https host
         _ci_note_rate(resp, seen)
-        return json.loads(resp.read().decode("utf-8"))
+        body = read_capped(resp, _CI_ANSWER_MAX, 30)
+    if len(body) > _CI_ANSWER_MAX:
+        raise ValueError("the answer is larger than any GitHub gives here")
+    return json.loads(body.decode("utf-8"))
 
 
 def _ci_fetch_page(slug, sha, page, seen):

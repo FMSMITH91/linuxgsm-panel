@@ -116,6 +116,8 @@ jobs:
               'panel/core/stdin_chunks.py'
               # The outside-services switches (ssh_manager/_core imports them).
               'panel/core/outside_services.py'
+              # An outside answer's body, read within a deadline (system_ops and notifications import it).
+              'panel/core/http_read.py'
               # The measured hub's lag, the logins an SSH client was opened with and the alerts' second try, which
               # the modules above import.
               'panel/core/runtime_stats.py'

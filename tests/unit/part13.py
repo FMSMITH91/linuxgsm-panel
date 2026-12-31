@@ -128,7 +128,8 @@ class _Resp10:
         return self._code
 
     def read(self, n=-1):
-        return self._body
+        out, self._body = (self._body, b"") if n is None or n < 0 else (self._body[:n], self._body[n:])
+        return out
 
     def __enter__(self):
         return self

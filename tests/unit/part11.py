@@ -1836,8 +1836,9 @@ try:
         def __init__(self, body):
             self._b, self.status = body.encode(), 200
 
-        def read(self, _n=None):
-            return self._b
+        def read(self, n=-1):
+            out, self._b = (self._b, b"") if n is None or n < 0 else (self._b[:n], self._b[n:])
+            return out
 
         def __enter__(self):
             return self

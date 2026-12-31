@@ -27,6 +27,7 @@ import urllib.parse
 # Imported for the restore's privileged step only. system_ops does not import
 # backup, so this direction is safe.
 from panel.core import i18n
+from panel.ops import restore_signins
 from panel.ops.system_ops import _helper_present, _is_system_service, _run_verb
 import time
 
@@ -531,6 +532,26 @@ def _claim_archive_name(kind, passphrase):
     return None, None
 
 
+# An archive is packed under a dot-name no listing matches and takes its claimed name once whole. A
+# process killed while packing used to leave a cut-short archive under the final name: the newest
+# "daily", so no other was taken for a day.
+_PARTIAL_GLOB = ".packing-*.part"
+_PARTIAL_STALE = 6 * 3600
+
+
+def _sweep_partials(now=None):
+    """Remove what a backup cut off while packing left: its partial file, and its claimed, empty name."""
+    now = time.time() if now is None else now
+    empties = (p for p in BACKUP_DIR.glob(_GLOB) if _NAME_RE.match(p.name))
+    for path in [*BACKUP_DIR.glob(_PARTIAL_GLOB), *empties]:
+        try:
+            st = path.stat()
+            if now - st.st_mtime > _PARTIAL_STALE and (st.st_size == 0 or path.name.startswith(".")):
+                path.unlink()
+        except OSError:
+            continue
+
+
 def _write_archive(tmp, dest, passphrase):
     """Stage the members in the temp dir `tmp` and write the archive to the claimed `dest`.
 
@@ -548,7 +569,12 @@ def _write_archive(tmp, dest, passphrase):
                             (CRED_KEY_FILE, "cred_key")):
             if os.path.exists(src):
                 shutil.copy2(src, os.path.join(tmp, member))
-    run_off_hub(_pack_archive, tmp, dest, passphrase)
+    partial = BACKUP_DIR / (".packing-%s.part" % os.path.basename(str(dest)))
+    try:
+        run_off_hub(_pack_archive, tmp, partial, passphrase)
+        os.replace(str(partial), str(dest))
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _pack_archive(tmp, dest, passphrase):
@@ -566,6 +592,9 @@ def _pack_archive(tmp, dest, passphrase):
         _encrypt_archive(staged, str(dest), passphrase)
     else:
         os.chmod(dest, 0o600)
+    # On the disk before it takes its name, so a host going down cannot leave the name on half a file.
+    with open(str(dest), "rb") as packed:
+        os.fsync(packed.fileno())
 
 
 def list_backups():
@@ -579,6 +608,8 @@ def list_backups():
             st = p.stat()
         except OSError:
             continue
+        if not st.st_size:
+            continue            # a name claimed by a backup still packing, or cut off while it was
         enc = is_encrypted_backup(p.name)
         tail = p.name.rsplit("-", 1)[-1]
         kind = tail[:-len(".tar.gz" + (ENC_SUFFIX if enc else ""))]
@@ -637,6 +668,7 @@ def daily_backup_tick():
     cfg = load_config()
     if not cfg.get("backup_enabled", True):
         return False
+    _sweep_partials()
     dailies = [b for b in list_backups() if b["kind"] == "daily"]
     newest = dailies[0]["created"] if dailies else 0
     at = _sched.backup_at()
@@ -794,7 +826,7 @@ def _restore_backup_locked(name, passphrase=None, skip_safety_backup=False):
         # Validate the archive up front (members only, no path escapes) before we touch anything:
         # its shape header by header first (_upload_bomb_refusal), which bounds what the reads
         # after it unpack, for a decrypted archive as for a plain one.
-        refusal = _upload_bomb_refusal(src, _restore_unpack_bound()) or _archive_members_refusal(src)
+        refusal = _shape_refusal(src, _restore_unpack_bound())
         if refusal:
             return False, refusal
 
@@ -878,7 +910,9 @@ def _archive_members_refusal(src):
 # path from the browser.
 UPLOAD_MAX = 512 * 1024 * 1024        # an encrypted archive is decrypted whole in memory at restore
 UPLOAD_CHUNK = 4 * 1024 * 1024
-_UPLOAD_RATIO, _UPLOAD_SLACK = 100, 256 * 1024 * 1024      # a decompression bomb's bound
+# What an uploaded archive may unpack to: this many times its size, plus the slack. A panel database
+# packs to about a third to a tenth of its size.
+_UPLOAD_RATIO, _UPLOAD_SLACK = 20, 256 * 1024 * 1024
 _UPLOAD_PART = re.compile(r"[0-9a-f]{32}")
 _UPLOAD_STALE = 2 * 3600
 
@@ -979,6 +1013,16 @@ class _ArchiveMember(tarfile.TarInfo):
         raise tarfile.ReadError("a sparse member")
 
 
+def _shape_refusal(path, bound=None):
+    """Why the plain tar.gz at `path` is not a panel backup by its headers, or "" when it is.
+
+    Reading a header unpacks everything before it, seconds of work on a large archive, so both reads
+    run on a worker thread (run_off_hub) and the panel keeps answering.
+    """
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
+    return run_off_hub(_upload_bomb_refusal, path, bound) or run_off_hub(_archive_members_refusal, path)
+
+
 def _upload_bomb_refusal(path, bound=None):
     """Why the plain tar.gz at `path` is not shaped like a panel backup, read one header at a time, or "".
 
@@ -1036,7 +1080,7 @@ def upload_refusal(path):
         parse = _parse_enc_header2 if head.startswith(_ENC_MAGIC2) else _parse_enc_header
         refusal, params, _token = parse(head)
         return (refusal or "", True) if params is None else ("", True)
-    return (_upload_bomb_refusal(path) or _archive_members_refusal(path) or _restore_db_refusal(path)), False
+    return (_shape_refusal(path) or _restore_db_refusal(path)), False
 
 
 def upload_finish(uid, size):
@@ -1375,25 +1419,34 @@ def _restore_bad_rows(db_path, fernet):
         con.close()
 
 
+def _copy_archive_db(src, db_copy):
+    """Unpack archive `src`'s panel.db to `db_copy`. -> (whether it was, a refusal or "", its key's reader)."""
+    with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
+        names = tar.getnames()
+        if "panel.db" not in names:
+            return False, "", None
+        member = tar.getmember("panel.db")
+        if not member.isfile():
+            return False, "Backup archive looks invalid.", None
+        fernet = _restore_fernet(tar, names)
+        with tar.extractfile(member) as fsrc, open(db_copy, "wb") as fdst:
+            shutil.copyfileobj(fsrc, fdst)
+    return True, "", fernet
+
+
 def _restore_db_refusal(src):
     """Why the database inside archive `src` must not be restored, or "" when it may be.
 
     Read from a private temp copy, never in place: nothing about the live install is touched until
     this has answered, and a refusal leaves no trace but the log line naming the rows.
     """
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
     tmpd = tempfile.mkdtemp(prefix="lgsm-bk-chk-")
     try:
-        with tarfile.open(src, "r:gz", tarinfo=_ArchiveMember) as tar:
-            names = tar.getnames()
-            if "panel.db" not in names:
-                return ""        # nothing replaces panel.db, so the live rows stay as they are
-            member = tar.getmember("panel.db")
-            if not member.isfile():
-                return "Backup archive looks invalid."
-            fernet = _restore_fernet(tar, names)
-            db_copy = os.path.join(tmpd, "panel.db")
-            with tar.extractfile(member) as fsrc, open(db_copy, "wb") as fdst:
-                shutil.copyfileobj(fsrc, fdst)
+        db_copy = os.path.join(tmpd, "panel.db")
+        found, refusal, fernet = run_off_hub(_copy_archive_db, src, db_copy)
+        if not found:
+            return refusal      # "": nothing replaces panel.db, so the live rows stay as they are
         bad, shape_problem = _restore_bad_rows(db_copy, fernet)
     except sqlite3.Error as e:
         _log.warning("restore refused: the backup's panel.db could not be read (%s)", e)
@@ -1473,7 +1526,8 @@ def _restore_validated(src, name, skip_safety_backup=False, operator_passphrase=
     # no path argument — root copying "whatever is in the directory you name" over the panel's keys
     # would let a caller stage a directory it cannot read and have root hand its contents back — so
     # both sides agree on this one location instead.
-    stage = _stage_archive(src)
+    from panel.security.auth import run_off_hub   # lazy: auth pulls in the models and Flask
+    stage = run_off_hub(_stage_archive, src)
     if stage is None:
         return False, "Could not extract the backup."
 
@@ -1512,7 +1566,8 @@ def _take_safety_copy(operator_passphrase):
 def _stage_archive(src):
     """Extract `src`'s members into the fixed staging directory; return its path, or None.
 
-    None when the extraction failed, and the staging directory is removed again.
+    The logins in the staged database are ended (ops/restore_signins). None when either failed, and
+    the staging directory is removed again.
     """
     stage = os.path.join(str(DATA_DIR), ".restore-stage")
     shutil.rmtree(stage, ignore_errors=True)
@@ -1522,6 +1577,7 @@ def _stage_archive(src):
             for m in tar.getmembers():
                 if m.name in _MEMBERS and m.isfile():
                     tar.extract(m, stage)   # names already whitelisted: _archive_members_refusal
+        restore_signins.end_restored(stage, str(DB_PATH), str(SECRET_FILE))
     except Exception:
         _log.exception("backup extract failed")
         shutil.rmtree(stage, ignore_errors=True)
@@ -1567,8 +1623,15 @@ def _restore_started_msg(name, safety, typed_passphrase=False):
     """What the operator is told (an i18n.Sentence, one whole sentence per case).
 
     It names the safety copy, because that archive IS their way back and it is the only place its
-    name appears — the panel is about to restart.
+    name appears — the panel is about to restart. Then whose sign-ins are in force after it.
     """
+    return i18n.Sentence("{started} Everyone has to sign in again. Accounts, passwords and two-factor sign-in go "
+                         "back to the backup's date, and API tokens and SFTP keys can too: change or remove any "
+                         "you had replaced since then.", started=_restore_started(name, safety, typed_passphrase))
+
+
+def _restore_started(name, safety, typed_passphrase):
+    """The first part of _restore_started_msg: which backup, and where the previous data is."""
     if safety and is_encrypted_backup(safety):
         # The restore may replace the configured passphrase with the archive's own, so the
         # operator needs to know which one opens this copy: the one they had BEFORE it, or — when
@@ -1587,6 +1650,45 @@ def _restore_started_msg(name, safety, typed_passphrase=False):
                          "pre-restore safety copy was made.", name=name)
 
 
+# All of the staged members or none, as the helper's _r40_place_as_set does it. A `cp` that failed over a
+# live file left it cut short, or a new panel.db beside the old cred_key. The stage is on the live files'
+# own file system, so `mv` is a rename; each live file keeps a second name until the set is in place.
+_SWAP_FUNCTIONS = """\
+keep() {
+  [ -e "$2" ] || return 0
+  ln "$2" "$2.before-restore" || cp -p "$2" "$2.before-restore" || { rm -f "$2.before-restore"; return 1; }
+}
+undo() {
+  if [ -e "$2.before-restore" ]; then mv -f "$2.before-restore" "$2"
+  elif [ ! -e "$1" ]; then rm -f "$2"; fi
+}"""
+
+
+def _staged_pairs(stage):
+    """The members the backup had, as (staged file, live file) pairs."""
+    return [(os.path.join(stage, member), str(target))
+            for member, target in (("panel.db", DB_PATH), ("config.json", CONFIG_FILE),
+                                   ("secret_key", SECRET_FILE), ("cred_key", CRED_KEY_FILE))
+            if os.path.exists(os.path.join(stage, member))]
+
+
+def _swap_script_lines(stage):
+    """The restore script's lines that put the staged members in place, all of them or none."""
+    pairs = _staged_pairs(stage)
+    if not pairs:
+        return []
+    args = ["%s %s" % (_sh(srcf), _sh(target)) for srcf, target in pairs]
+    drop_kept = "rm -f " + " ".join(_sh(target + ".before-restore") for _srcf, target in pairs)
+    # Every live file is kept before the first is replaced, so an undo always has what it needs.
+    steps = [drop_kept, *("chmod 600 " + _sh(srcf) for srcf, _target in pairs),
+             *("keep " + a for a in args), *("mv -f " + a for a in args)]
+    lines = [_SWAP_FUNCTIONS, "if " + " && ".join(steps) + "; then", "  true"]
+    if os.path.exists(os.path.join(stage, "panel.db")):
+        # Only with the database replaced: until then they hold the live one's latest commits.
+        lines.append("  rm -f %s %s" % (_sh(str(DB_PATH) + "-wal"), _sh(str(DB_PATH) + "-shm")))
+    return [*lines, "else", *("  undo " + a for a in args), "fi", drop_kept]
+
+
 def _legacy_restore_dispatch(stage, name, safety="", typed_passphrase=False):
     """Restore without the helper's verb: write a script and run it under systemd-run.
 
@@ -1598,13 +1700,8 @@ def _legacy_restore_dispatch(stage, name, safety="", typed_passphrase=False):
     ufl = "--user " if os.path.exists(os.path.expanduser("~/.config/systemd/user/linuxgsm-panel.service")) else ""
     lines = ["#!/bin/bash", "sleep 1",
              "systemctl %sstop linuxgsm-panel.service || true" % ufl, "sleep 1"]
-    for member, target in (("panel.db", DB_PATH), ("config.json", CONFIG_FILE),
-                           ("secret_key", SECRET_FILE), ("cred_key", CRED_KEY_FILE)):
-        srcf = os.path.join(stage, member)
-        if os.path.exists(srcf):
-            lines.append('cp -f %s %s || true' % (_sh(srcf), _sh(str(target))))
+    lines += _swap_script_lines(stage)
     lines += [
-        'rm -f %s %s' % (_sh(str(DB_PATH) + "-wal"), _sh(str(DB_PATH) + "-shm")),
         "systemctl %sstart linuxgsm-panel.service || true" % ufl,
         'rm -rf %s' % _sh(stage),
     ]

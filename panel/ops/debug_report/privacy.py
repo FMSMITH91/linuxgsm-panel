@@ -111,7 +111,9 @@ _HOST_WORDS = frozenset(word for host in _OPEN_HOSTS for word in host.split(".")
     "stats", "store", "support", "video"))
 _DOMAIN_RX = r"(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,63})(?!\.?[\w-])"
 _UNDER_DOMAIN_RE = re.compile(r"(?<![\w.-])(?:[A-Za-z0-9_-]{1,63}\.){1,8}(?=\[(?:other-)?domain-\d+\])")
-_URL_HOST_RE = re.compile(r"(?<=://)" + _DOMAIN_RX)
+# What stands after "://" is a host whatever its ending (.sh, .md and .py are top-level domains), written
+# in any alphabet.
+_URL_HOST_RE = re.compile(r"(?<=://)(?:\w(?:[\w-]{0,61}\w)?\.){1,8}(?:xn--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,63})(?!\.?[\w-])")
 _BARE_DOMAIN_RE = re.compile(r"(?<![\w./@<>\]-])" + _DOMAIN_RX)
 # A line about a website or the web proxy, past its logger's own dotted name: any domain there is a site's.
 _SITE_LINE_RE = re.compile(r"(?i)^(.*?\b(?:website|web proxy|page cache|allow list|caddy)s?\b)([^\n]*)", re.M)
@@ -854,15 +856,18 @@ def _account_at(st, found):
 
 def _site_domains(text, st):
     """The host of every URL outside _OPEN_HOSTS, and every domain on a website's line, as [domain]."""
-    def _sub(m):
+    def _host(m):
         host = m.group(0).lower()
-        if host.rsplit(".", 1)[-1] in _FILE_ENDS or any(host == h or host.endswith("." + h) for h in _OPEN_HOSTS):
+        if any(host == h or host.endswith("." + h) for h in _OPEN_HOSTS):
             return m.group(0)
         st.hit("domain-shape", host)
         return "[domain]"
+
+    def _bare(m):
+        return m.group(0) if m.group(0).lower().rsplit(".", 1)[-1] in _FILE_ENDS else _host(m)
     if "://" in text:
-        text = _URL_HOST_RE.sub(_sub, text)
-    return _SITE_LINE_RE.sub(lambda m: m.group(1) + _BARE_DOMAIN_RE.sub(_sub, m.group(2)), text)
+        text = _URL_HOST_RE.sub(_host, text)
+    return _SITE_LINE_RE.sub(lambda m: m.group(1) + _BARE_DOMAIN_RE.sub(_bare, m.group(2)), text)
 
 
 def _generic(text, st, found=None):

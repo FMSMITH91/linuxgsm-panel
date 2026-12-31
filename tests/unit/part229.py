@@ -38,18 +38,18 @@ def _user229(name):
 
 def _codes229():
     _tl229.reset()
-    c = _tl229.new_code(9001, now=1000)
+    c = _tl229.new_code(9001, 3, now=1000)
     first = _tl229.claim(c, 555, "private", now=1001)
     again = _tl229.claim(c, 555, "private", now=1002)
-    c2 = _tl229.new_code(9001, now=1003)
+    c2 = _tl229.new_code(9001, 3, now=1003)
     group = _tl229.claim(c2, -100555, "group", now=1004)
     late = _tl229.claim(c2, 555, "private", now=1003 + _tl229.CODE_TTL + 1)
     _tl229.reset()
-    many = [_tl229.new_code(9002, now=2000 + i) is not None for i in range(_tl229.CODES_MAX + 1)]
+    many = [_tl229.new_code(9002, 0, now=2000 + i) is not None for i in range(_tl229.CODES_MAX + 1)]
     _tl229.reset()
     eq("telegram link: a code is claimed once, from a private chat, before it expires; an account gets "
        "CODES_MAX codes per CODE_TTL", (first, again, group, late, many),
-       (9001, None, None, None, [True] * _tl229.CODES_MAX + [False]))
+       ((9001, 3), None, None, None, [True] * _tl229.CODES_MAX + [False]))
     eq("telegram link: '/start <code>' and '/start@bot <code>' carry the code; nothing else does",
        [_tl229.start_payload(t) for t in ("/start abc", "/start@PanelBot abc", "/start", "/status abc", "/start a b")],
        ["abc", "abc", "", "", ""])
@@ -120,7 +120,7 @@ def _bot229():
     _tl229.reset()
     sent = []
     _stub_api229(sent, [])
-    code = _tl229.new_code(uid)
+    code = _tl229.new_code(uid, 0)
     grp = {"update_id": 5, "message": {"text": "/start " + code, "chat": {"id": -100777, "type": "group"},
                                        "from": {"id": 777}}}
     _tgb229._tg_handle(_p9, _TOKEN229, "999", "PanelBot", grp)

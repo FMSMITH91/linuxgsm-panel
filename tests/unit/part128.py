@@ -252,8 +252,9 @@ class _Resp128:
     def __init__(self, body):
         self._b = body.encode()
 
-    def read(self):
-        return self._b
+    def read(self, n=-1):
+        out, self._b = (self._b, b"") if n is None or n < 0 else (self._b[:n], self._b[n:])
+        return out
 
     def __enter__(self):
         return self
