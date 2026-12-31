@@ -90,7 +90,8 @@ _pzjs180 = _node173("workshop card r41w: a Mod ID with brackets is added and pos
 if _pzjs180 is not None:
     check("workshop card r41w: the card adds a Mod ID with brackets, a quote and a plus, and posts it beside the "
           "one already in the ini",
-          _pzjs180.get("posts") == [{"items": ["111"], "mods": [_gun180, "Bob's (B42)+[x]"]}],
+          _pzjs180.get("posts") == [{"items": ["111"], "mods": [_gun180, "Bob's (B42)+[x]"],
+                                       "was": {"items": ["111"], "mods": [_gun180]}}],
           repr(_pzjs180))
 
 # ── 2. the game config form ─────────────────────────────────────────────────────────────────────

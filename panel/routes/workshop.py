@@ -38,6 +38,7 @@ from flask_login import current_user, login_required
 from panel.core import i18n, outside_services as _outside
 from panel.core.http import _json_body, _log_and_generic, _unreachable
 from panel.ops import ssh_manager as _sm
+from panel.ops.ssh_manager import _core as _smc
 from panel.routes._shared import _r20b_audit_on_raise, _r42r_audit_after
 from panel.security.auth import _fpm_can_edit, _fpm_can_view, get_game, log_action, server_access_required
 from panel.services import steam_workshop as _ws
@@ -73,6 +74,8 @@ BAD_MOD_ID = ("A Mod ID is 1 to 100 characters with no ; or =, line break or con
 MOD_TOO_MANY = "A list holds at most 200 Mod IDs."
 PZ_NO_INI = ("Zomboid/Server/{name}.ini is not there yet. Project Zomboid writes it the first time the "
              "server starts; start it once, then add Workshop items here.")
+WSC_CHANGED = ("The lists on the server changed after this page loaded them, so nothing was saved. Reload the "
+               "page and make your change again.")
 _WSC_SAVED = "Saved."
 
 
@@ -339,11 +342,26 @@ def _wsc_save_pz(gs, data):
     items, mods, why = _wsc_pz_lists(data)
     if why:
         return _wsc_refuse(gs, "WorkshopItems/Mods", why)
+    # Read, compare and write under the lock the file editor's and the settings form's saves take, so
+    # neither lands between the two and is undone.
+    with _smc.lgc_config_lock(gs.remote, gs.short_name, gs.lgsm_name):
+        return _wsc_save_pz_locked(gs, items, mods, data.get("was"))
+
+
+def _wsc_save_pz_locked(gs, items, mods, was):
+    """_wsc_save_pz's read and write; refused when the lists are no longer `was`, the ones the page loaded.
+
+    `was`: {"items": [...], "mods": [...]} as the read route gave them; None (a script that does not send it)
+    is not compared.
+    """
     rel = pz_ini_rel(gs)
     content, err = _sm.read_file(gs.remote, gs.short_name, rel)
     if err:
         why = i18n.Sentence(PZ_NO_INI, name=gs.lgsm_name) if err == _WSC_NO_FILE else err
         return _wsc_refuse(gs, "WorkshopItems/Mods", why, 409)
+    now = {"items": [i for i in ini_list(content, "WorkshopItems") if _ws.valid_id(i)], "mods": ini_list(content, "Mods")}
+    if was is not None and was != now:
+        return _wsc_refuse(gs, "WorkshopItems/Mods", WSC_CHANGED, 409)
     detail = "%s; %s" % (_wsc_change("WorkshopItems", ini_list(content, "WorkshopItems"), items),
                          _wsc_change("Mods", ini_list(content, "Mods"), mods))
     new = ini_set(content, {"WorkshopItems": ";".join(items), "Mods": ";".join(mods)})
