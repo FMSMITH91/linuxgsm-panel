@@ -112,8 +112,7 @@
     renderGuard(p.guard || {});
   }
   // ── blocked visitors: the host's numbers, OWASP's words beside them (from the server), a note outside them ──
-  var GUARD_FIELDS = {login: 'wp-guard-login', scan: 'wp-guard-scan', findtime: 'wp-guard-findtime',
-    bantime: 'wp-guard-bantime', maxtime: 'wp-guard-maxtime'};
+  var GUARD_FIELDS = {login: 'wp-guard-login', scan: 'wp-guard-scan', findtime: 'wp-guard-findtime', bantime: 'wp-guard-bantime', maxtime: 'wp-guard-maxtime'};
   function renderGuard(g) {
     if (!WS.el('wp-guard')) return;
     fill('wp-guard-on', g.enabled !== false);
