@@ -337,6 +337,26 @@ def _fwb_open_note(remote, port, proto, family):
         return None
 
 
+def _r1231_quiet(read, *args):
+    """A firewall read around a change, or None when it fails: the change itself is not turned into an error."""
+    try:
+        return read(*args)
+    except Exception:
+        _log_and_generic("firewall read around a rule change failed")
+        return None
+
+
+def _r1231_limit_lost(before, remote, *rule):
+    """What an open must add when it replaced a rate limit (ufw rewrites a rule that differs only in its action)."""
+    if not before:
+        return None
+    after = _r1231_quiet(_fw_rules.r1231_rate_limits, remote, *rule)
+    if after is None or not before - after:
+        return None
+    return i18n.Sentence("This port was rate limited: opening it replaced that rule, so the limit is gone. Use Rate-limit "
+                         "to put it back.")
+
+
 def _register_firewall_rules(app):
     """Firewall: open, allow-from, limit, close and delete rules."""
     @app.route("/api/remote/<int:remote_id>/firewall/open", methods=["POST"])
@@ -360,6 +380,8 @@ def _register_firewall_rules(app):
         # The family in the row too, validated: a v6-only open read the same in the trail as one for
         # both families, and a v6-only rule beside the host's SSH rule is what the delete guard weighs.
         a_family = family if family in _fw_rules.FWA_FAMILIES else _FWA_AUDIT_NOT_A_VALUE
+        limited = (_r1231_quiet(_fw_rules.r1231_rate_limits, remote, a_port, a_proto, family)
+                   if str(a_port).isdecimal() else None)
         # A call that RAISES (a direct-SSH host that is down) is audited too: _r20b_audit_on_raise.
         with _r20b_audit_on_raise("remote_port_open", target=f"{remote.name}:{a_port}/{a_proto}",
                                   detail=a_family, remote=remote):
@@ -367,7 +389,8 @@ def _register_firewall_rules(app):
         log_action(current_user, "remote_port_open", target=f"{remote.name}:{a_port}/{a_proto}",
                    detail=a_family, success=success, remote=remote)
         if success:
-            msg = i18n.Sentences(msg, _fwb_open_note(remote, a_port, a_proto, family))
+            msg = i18n.Sentences(msg, _fwb_open_note(remote, a_port, a_proto, family),
+                                 _r1231_limit_lost(limited, remote, a_port, a_proto, family))
         return jsonify({"success": success, "message": i18n.tr(msg)})
 
     @app.route("/api/remote/<int:remote_id>/firewall/allow-from", methods=["POST"])
@@ -403,6 +426,9 @@ def _register_firewall_rules(app):
                    target=f"{remote.name}:{a_port}/{a_proto}",
                    detail="from %s" % _fw_audit_source(source),
                    success=success, remote=remote)
+        if success and on:
+            msg = i18n.Sentences(msg, _r1231_quiet(_fw_rules.r1231_source_shadow_note, remote,
+                                                   _fw_audit_source(source), a_port, a_proto))
         return jsonify({"success": success, "message": i18n.tr(msg)})
 
     @app.route("/api/remote/<int:remote_id>/firewall/limit", methods=["POST"])
@@ -1187,6 +1213,9 @@ def _register_os_update_checks(app):
         # date" for a host nobody managed to ask.
         _os_update_note(remote, result, born)
         return jsonify({"ok": bool(result.get("ok")), "count": result["count"],
+                        # Lists that could not be refreshed: why nothing is known, or a note beside what is listed.
+                        "code": "lists_stale" if result.get("refreshed") is False else "",
+                        "message": i18n.tr(result.get("message") or ""), "note": i18n.tr(result.get("note") or ""),
                         "packages": result["packages"],
                         # Held back by apt (phased rollout, or kept back): listed apart, never counted.
                         "deferred": result.get("deferred") or [],

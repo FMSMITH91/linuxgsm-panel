@@ -2262,7 +2262,7 @@ def remote_os_check_updates(server):
     host. A caller that takes that for "nothing waiting" will re-announce the same package list the
     next time the check succeeds. The filtering greps this pipeline used to end with are gone for
     the same reason — grep exits 1 when a clean host matches nothing, so its status masked apt's."""
-    _core.run_privileged(server, "apt-update", [], timeout=60, merge_stderr=False)
+    stale = _core.run_privileged(server, "apt-update", [], timeout=60, merge_stderr=False)[2] != 0
     # C.UTF-8 and no LANGUAGE, as the verb above runs: apt translates "[upgradable from: …]", and
     # parse_upgradable reads the English words (see system_ops.os_update_available).
     # sudo=False: the package lists are world-readable, as every read #436 moved off sudo.
@@ -2285,7 +2285,8 @@ def remote_os_check_updates(server):
                              exc_info=True)
             return "", -1
         return p_out, p_rc
-    return system_ops.r27p_updates_result(out, rc, _probe)
+    result = system_ops.r27p_updates_result(out, rc, _probe)
+    return system_ops.r1231_unrefreshed(result) if stale and result["ok"] else result
 
 
 def remote_os_run_updates(server):
@@ -2721,6 +2722,130 @@ def _r11a_step_failed(note, not_done, res, what):
     return True
 
 
+def _r1231_with(message, more):
+    """`message` alone, or followed by the sentences of `more`."""
+    return i18n.Sentences(message, *more) if more else message
+
+
+def _bootstrap_packages(server, install_lgsm_deps, install_fail2ban, say):
+    """Bootstrap steps 1 to 3: apt settled, lists, full upgrade, autoremove, essential packages.
+
+    `say` is the run's (emit, note, not_done). Each step's exit code is read: with apt locked by a first
+    boot, an unreachable mirror or a half-configured dpkg nothing was updated or installed, and the job
+    still ended "complete". Returns whether the updates went in.
+    """
+    emit, note, not_done = say
+    emit("Waiting for package manager to be free")
+    if not _core._wait_for_dpkg_lock(server, timeout=180):
+        note("The package manager could not be seen to be free; going on, and apt's own answers are read below.")
+
+    emit("Updating package lists (apt update)")
+    lists = _core.run_privileged(server, "apt-update", [], timeout=180)
+    _r11a_step_failed(note, not_done, lists,
+                      i18n.Sentence("the package lists could not be refreshed, so updates may be missing"))
+
+    emit("Full-upgrading all packages (apt full-upgrade — may take several minutes)")
+    res = _core.run_privileged(server, "apt-full-upgrade", [], timeout=1800)
+    upgraded = not _r11a_step_failed(note, not_done, res, i18n.Sentence("the package updates were not installed"))
+    if upgraded:
+        note(_core._last_lines(res[0], 8) or "OK")
+
+    emit("Removing unused packages (autoremove)")
+    _r11a_step_failed(note, not_done, _core.run_privileged(server, "apt-autoremove", [], timeout=180),
+                      i18n.Sentence("the unused packages were not removed"))
+
+    # Essential packages (jq parses gamedig's JSON output).
+    emit("Installing essential packages")
+    pkgs = ("curl wget git ufw tmux htop net-tools unzip jq ca-certificates "
+            "software-properties-common unattended-upgrades apt-listchanges")
+    if install_lgsm_deps:
+        # LinuxGSM base dependencies (32-bit libs for SteamCMD, etc.)
+        pkgs += " python3 python3-pip bc lib32gcc-s1 lib32stdc++6 libsdl2-2.0-0:i386"
+    if install_fail2ban:
+        pkgs += " fail2ban"
+    # Three verbs that only prepare the install below (a Debian host has no "universe" to add), so its
+    # answer is the step's.
+    _core.run_privileged(server, "dpkg-add-arch", ["i386"], timeout=120, merge_stderr=False)
+    _core.run_privileged(server, "apt-add-repo", ["universe"], timeout=120, merge_stderr=False)
+    _core.run_privileged(server, "apt-update", [], timeout=120, merge_stderr=False)
+    res = _core.run_privileged(server, "apt-install", pkgs.split(), timeout=600)
+    if not _r11a_step_failed(note, not_done, res, i18n.Sentence("the essential packages were not installed")):
+        note(_core._last_lines(res[0], 6) or "OK")
+    return upgraded and lists[2] == 0
+
+
+# A jail.local the panel wrote (its port line may have been moved since), whatever the host's fail2ban has beside it.
+_BOOTSTRAP_JAIL = "[DEFAULT]\nbantime = 1h\nfindtime = 10m\nmaxretry = 5\n\n[sshd]\nenabled = true\nport = %s\n"
+_BOOTSTRAP_JAIL_RE = re.compile(re.escape(_BOOTSTRAP_JAIL.strip()).replace("%s", r"[a-z0-9,]+"))
+_JAIL_LOCAL_READ = ("if [ -e {f} ]; then cat {f}; else echo LGSM-NO-JAIL-LOCAL; fi").format(f=_priv.F2B_JAIL_LOCAL)
+
+
+def _bootstrap_own_jail_local(server):
+    """Why the host's /etc/fail2ban/jail.local must be left alone, or None: it has none, or the panel wrote it."""
+    out, _, rc = _core.run_command(server, _JAIL_LOCAL_READ, timeout=10)
+    text = (out or "").strip()
+    if rc != 0:
+        return i18n.Sentence("Whether this host has its own /etc/fail2ban/jail.local could not be read, so none was "
+                             "written.")
+    if text in ("", "LGSM-NO-JAIL-LOCAL") or _BOOTSTRAP_JAIL_RE.fullmatch(text):
+        return None
+    return i18n.Sentence("This host has its own /etc/fail2ban/jail.local; it was kept as it is.")
+
+
+def _bootstrap_f2b_sshd_jail(server):
+    """fail2ban's answer about its sshd jail, given the time a restart takes to bring it up."""
+    deadline = time.time() + _F2B_JAIL_SETTLE_S
+    while True:
+        res = _core.run_privileged(server, "f2b-status-jail", ["sshd"], timeout=10)
+        if res[2] == 0 or time.time() >= deadline:
+            return res
+        time.sleep(1)
+
+
+def _bootstrap_fail2ban(server, ssh_ports, note, not_done):
+    """Bootstrap step 10: the panel's jail.local where the host has none of its own, fail2ban on, the whitelist.
+
+    An operator's own jail.local (jails, ignoreip, ban times) was replaced without a word. It is kept now,
+    and the sshd jail is asked for instead.
+    """
+    kept = _bootstrap_own_jail_local(server)
+    # The ports sshd answers on, not 22: this file is also where change_ssh_port keeps
+    # `port = <new>,<old>`, and writing 22 over it pointed every ban at a port nothing served.
+    steps = [] if kept else [(lambda: _core.write_root_file(
+        server, "fail2ban-jail-local", _BOOTSTRAP_JAIL % ",".join(ssh_ports), timeout=15),
+        i18n.Sentence("its jail could not be written"))]
+    steps += [(lambda: _core.run_privileged(server, "service-enable-now", ["fail2ban"], timeout=20),
+               i18n.Sentence("it could not be started")),
+              (lambda: _core.run_privileged(server, "service-restart", ["fail2ban"], timeout=20),
+               i18n.Sentence("it could not be restarted"))]
+    if kept:
+        note(kept)
+        steps.append((lambda: _bootstrap_f2b_sshd_jail(server), i18n.Sentence("its sshd jail is not running")))
+    # Each read, and the first that fails is the step's answer: a fail2ban whose package install
+    # failed got its jail written, `enable --now` failed, and the job said SSH was protected.
+    for call, what in steps:
+        if _r11a_step_failed(note, not_done, call(), i18n.Sentence("fail2ban is not protecting SSH: {what}", what=what)):
+            return
+    _bootstrap_whitelist(server, not_done, note)
+
+
+def _bootstrap_whitelist(server, not_done, note):
+    """Push the panel's security whitelist to the fail2ban just set up, so a listed address is never banned here.
+
+    The whitelist was only sent at panel start and on an edit, so a host prepared in between could ban it.
+    """
+    from panel.core.config import is_unreadable, load_config
+    cfg = load_config()
+    if is_unreadable(cfg):
+        note("The panel's configuration could not be read, so its whitelist was not sent to this host's fail2ban.")
+        return
+    listed = list(cfg.get("security_whitelist", []) or [])
+    if listed:
+        ok, why = remote_set_fail2ban_ignoreip(server, listed)
+        _r11a_step_failed(note, not_done, ("", why, 0 if ok else 1),
+                          i18n.Sentence("the panel's whitelist did not reach this host's fail2ban"))
+
+
 def _sshd_hardening_to_write(server, hardening, note):
     """(the (key, value) pairs of `hardening` to write, those to check afterwards).
 
@@ -2816,37 +2941,13 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
             except Exception:
                 _core._log.debug("note: ignored non-fatal error", exc_info=True)
 
-    # ── 1. Wait for cloud-init / apt to settle ──
-    emit("Waiting for package manager to be free")
-    _core._wait_for_dpkg_lock(server, timeout=180)
+    # Steps that ran and FAILED, by their exit codes: each is "finished, but", never "complete".
+    # The timezone, swap and fail2ban steps discarded their tuples and logged success — a typo'd
+    # timezone, a full disk, a fail2ban that never installed all read "VPS bootstrap complete".
+    not_done = []
 
-    # ── 2. Update apt cache + full upgrade ──
-    emit("Updating package lists (apt update)")
-    _core.run_privileged(server, "apt-update", [], timeout=180)
-
-    emit("Full-upgrading all packages (apt full-upgrade — may take several minutes)")
-    out, _, _ = _core.run_privileged(server, "apt-full-upgrade", [], timeout=1800)
-    out = _core._last_lines(out, 8)
-    note(out or "OK")
-
-    emit("Removing unused packages (autoremove)")
-    _core.run_privileged(server, "apt-autoremove", [], timeout=180)
-
-    # ── 3. Install essential packages (jq parses gamedig's JSON output) ──
-    emit("Installing essential packages")
-    pkgs = ("curl wget git ufw tmux htop net-tools unzip jq ca-certificates "
-            "software-properties-common unattended-upgrades apt-listchanges")
-    if install_lgsm_deps:
-        # LinuxGSM base dependencies (32-bit libs for SteamCMD, etc.)
-        pkgs += " python3 python3-pip bc lib32gcc-s1 lib32stdc++6 libsdl2-2.0-0:i386"
-    if install_fail2ban:
-        pkgs += " fail2ban"
-    # Three statements joined with ';' in one root shell — three verbs now.
-    _core.run_privileged(server, "dpkg-add-arch", ["i386"], timeout=120, merge_stderr=False)
-    _core.run_privileged(server, "apt-add-repo", ["universe"], timeout=120, merge_stderr=False)
-    _core.run_privileged(server, "apt-update", [], timeout=120, merge_stderr=False)
-    out, _, _ = _core.run_privileged(server, "apt-install", pkgs.split(), timeout=600)
-    note(_core._last_lines(out, 6) or "OK")
+    # ── 1 to 3. apt settled, package lists, full upgrade, autoremove, essential packages ──
+    upgraded = _bootstrap_packages(server, install_lgsm_deps, install_fail2ban, (emit, note, not_done))
 
     # ── 3a. Node.js 18+ and npm, for gamedig (v5 needs Node >=18; Ubuntu 22.04's apt ships 12) ──
     emit("Installing Node.js LTS")
@@ -2860,8 +2961,9 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     # files it names are there.
     emit("Installing gamedig (game server query tool)")
     gd_out, gd_rc = install_gamedig(server)
-    note(_core._last_lines(gd_out, 3) or ("gamedig installed" if gd_rc == 0
-                                          else "gamedig could not be installed"))
+    if not _r11a_step_failed(note, not_done, (_core._last_lines(gd_out, 3), "", gd_rc),
+                             i18n.Sentence("gamedig, which reads player counts, was not installed")):
+        note(_core._last_lines(gd_out, 3) or "gamedig installed")
     if _write_node_tools_cron(server):
         note("weekly gamedig check scheduled (re-installs it from the pinned lockfile if it breaks)")
     else:
@@ -2879,11 +2981,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     if _au[2] == 0:
         _au = _core.run_privileged(server, "service-enable-now", ["unattended-upgrades"], timeout=30)
 
-    # Steps that ran and FAILED, by their exit codes: each is "finished, but", never "complete".
-    # The timezone, swap and fail2ban steps discarded their tuples and logged success — a typo'd
-    # timezone, a full disk, a fail2ban that never installed all read "VPS bootstrap complete".
-    # So did automatic security updates (above): neither the config write nor the enable was read.
-    not_done = []
+    # Read too: neither the config write nor the enable was.
     _r11a_step_failed(note, not_done, _au, i18n.Sentence("automatic security updates were not enabled"))
 
     # ── 4. Set timezone ──
@@ -2896,6 +2994,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     # ── 5. Configure UFW ──
     ufw_not_enabled = None
     ufw_enable_failed = ""
+    ssh_closed = []     # what the firewall step closed to other addresses, for the final message
     # The ports SSH answers on, read ONCE for both steps that name them (UFW here, fail2ban's jail
     # at step 10). Both said 22: a host whose sshd had been moved to 2222 had UFW switched on at
     # deny-incoming with only 22 let in — the panel's next connection, and the operator's, met a
@@ -2908,7 +3007,8 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
              i18n.Sentence("Configuring UFW firewall (deny incoming; SSH on port {ports} kept to the way it is "
                            "reached now)", ports=", ".join(ssh_ports)))
         with _core.ufw_lock(server):
-            ufw_not_enabled, ufw_enable_failed = _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh)
+            ufw_not_enabled, ufw_enable_failed = _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh,
+                                                                      ssh_closed)
 
     # ── 6. Basic SSH hardening ──
     emit("Hardening SSH configuration")
@@ -3019,25 +3119,7 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
     # ── 10. Configure fail2ban ──
     if install_fail2ban:
         emit("Configuring fail2ban (SSH brute-force protection)")
-        # The ports sshd answers on, not 22: this file is also where change_ssh_port keeps
-        # `port = <new>,<old>`, and writing 22 over it pointed every ban at a port nothing served.
-        jail_content = (
-            "[DEFAULT]\nbantime = 1h\nfindtime = 10m\nmaxretry = 5\n\n"
-            "[sshd]\nenabled = true\nport = %s\n" % ",".join(ssh_ports)
-        )
-        # Each read, and the first that fails is the step's answer: a fail2ban whose package
-        # install failed at step 3 got its jail written, `enable --now` failed, and the job said
-        # SSH brute-force protection was configured.
-        for _f2b_call, _f2b_what in (
-                (lambda: _core.write_root_file(server, "fail2ban-jail-local", jail_content,
-                                               timeout=15), i18n.Sentence("its jail could not be written")),
-                (lambda: _core.run_privileged(server, "service-enable-now", ["fail2ban"],
-                                              timeout=20), i18n.Sentence("it could not be started")),
-                (lambda: _core.run_privileged(server, "service-restart", ["fail2ban"],
-                                              timeout=20), i18n.Sentence("it could not be restarted"))):
-            if _r11a_step_failed(note, not_done, _f2b_call(),
-                                 i18n.Sentence("fail2ban is not protecting SSH: {what}", what=_f2b_what)):
-                break
+        _bootstrap_fail2ban(server, ssh_ports, note, not_done)
 
     # ── 11. Reboot ONLY if an update actually requires one, and NEVER out from under running game
     #        servers (a reboot would drop the players). We check /var/run/reboot-required and, before
@@ -3066,7 +3148,8 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
                  detail="The host did not answer the reboot-required check, so this was left "
                         "alone. Check it from the host's page.")
         elif not needs_reboot:
-            emit("No reboot needed", detail="Updates applied without requiring a reboot.")
+            emit("No reboot needed", detail="Updates applied without requiring a reboot." if upgraded else
+                 "No reboot is waiting on this host.")
         elif servers_running or not do_reboot:
             emit("Reboot required — skipped to protect running servers", status="reboot-required",
                  detail=("A kernel/library update needs a reboot. Reboot this host from its "
@@ -3122,21 +3205,21 @@ def remote_bootstrap_vps(server, set_timezone="UTC", enable_ufw=True, install_lg
             "Bootstrap finished, but the SSH hardening did not take effect: sshd still reports {settings}. "
             "Something sshd reads first overrides the edit — look in /etc/ssh/sshd_config.d (cloud images ship "
             "50-cloud-init.conf).", settings="; ".join("%s %s" % kv for kv in hardening_failed)),
-            i18n.Sentence("And {rest}", rest=ufw_msg) if ufw_msg else ""), "\n".join(log)
+            i18n.Sentence("And {rest}", rest=ufw_msg) if ufw_msg else "", *ssh_closed), "\n".join(log)
     if ufw_msg:
-        return False, i18n.Sentence("Bootstrap finished, but {rest}", rest=ufw_msg), "\n".join(log)
+        msg = _r1231_with(i18n.Sentence("Bootstrap finished, but {rest}", rest=ufw_msg), ssh_closed)
+        return False, msg, "\n".join(log)
     if progress:
         try:
             progress(total, total, "Bootstrap complete", "done")
         except Exception:
             _core._log.debug("remote_bootstrap_vps: ignored non-fatal error", exc_info=True)
-    if hardening_unverified:
-        return True, i18n.Sentence("VPS bootstrap complete ({step}/{total} steps), but the SSH hardening could "
-                                   "not be verified — sshd's effective configuration was unreadable. Check "
-                                   "`sshd -T` on the host for passwordauthentication.", step=step,
-                                   total=total), "\n".join(log)
-    return True, i18n.Sentence("VPS bootstrap complete ({step}/{total} steps).", step=step,
-                               total=total), "\n".join(log)
+    done = (i18n.Sentence("VPS bootstrap complete ({step}/{total} steps), but the SSH hardening could "
+                          "not be verified — sshd's effective configuration was unreadable. Check "
+                          "`sshd -T` on the host for passwordauthentication.", step=step, total=total)
+            if hardening_unverified else
+            i18n.Sentence("VPS bootstrap complete ({step}/{total} steps).", step=step, total=total))
+    return True, _r1231_with(done, ssh_closed), "\n".join(log)
 
 
 # ─── Remote Tailscale Bootstrap ─────────────────────────────
@@ -3419,11 +3502,12 @@ def remote_bootstrap_tailscale(server, auth_key="", enable_ssh=True, advertise_r
 
 
 def remote_migrate_to_tailscale(server, new_auth_method="tailscale", refuse=None):
-    """After Tailscale is bootstrapped on a remote, update the local RemoteServer
-    record to use Tailscale SSH instead of raw SSH. Also closes port 22 on UFW
-    since we've verified the tailscale0 interface is allowed.
-    This is done via the caller, not here, since we need the DB session.
-    Returns the new host IP/hostname to use.
+    """The address the panel should reach this host at over Tailscale SSH, once a login there worked.
+
+    Changes nothing on the host. The caller stores the row first and then closes public SSH
+    (r1231_migrated_public_ssh): closed first, a store that failed left the row on the old public
+    address with public SSH already shut.
+    Returns (new host, status) or (None, why).
     """
     status = remote_check_tailscale(server)
     if not status["running"]:
@@ -3437,8 +3521,8 @@ def remote_migrate_to_tailscale(server, new_auth_method="tailscale", refuse=None
     # way back, and the panel reported "Migrated to Tailscale SSH: <old host>".
     new_host = status["dns_name"] or (status["tailscale_ip"].split(", ")[0]
                                       if status["tailscale_ip"] else server.host)
-    # The caller's say on the address before anything on the host changes (the public port 22 rule
-    # is deleted below): `refuse(new_host)` -> why the record may not move there, or None. The
+    # The caller's say on the address before the login test, and before the caller stores it and
+    # closes public SSH: `refuse(new_host)` -> why the record may not move there, or None. The
     # route refuses an address another host row already uses (remotes.r36c_same_host_refusal).
     why = refuse(new_host) if refuse is not None else None
     if why:
@@ -3466,13 +3550,33 @@ def remote_migrate_to_tailscale(server, new_auth_method="tailscale", refuse=None
         return None, i18n.Sentence("Tailscale SSH did not work from here, so the migration stopped "
                                    "before changing anything: {why}", why=_login_msg)
 
-    # Verified: the tailnet really is a way in. NOW the public door can close.
+    # Verified: the tailnet really is a way in.
+    return new_host, status
+
+
+def r1231_migrated_public_ssh(server):
+    """Close public SSH on a host just moved to Tailscale SSH: (closed, the sentence saying what happened).
+
+    Never raises: the move is stored by now. The deletes' exit codes say nothing (ufw answers 0 for a
+    rule that was never there), so the host is asked afterwards, as Close public SSH asks it.
+    """
     try:
         _r15c_delete_port_22(server)
+        after = remote_public_ssh_status(server)
     except Exception:
-        _core._log.debug("Non-fatal — might already be removed", exc_info=True)
-
-    return new_host, status
+        _core._log.warning("closing public SSH after the Tailscale migration failed", exc_info=True)
+        after = {"unreachable": True}
+    if after.get("unreachable") or (after.get("active") and after.get("mode") not in ("off", "allow", "limit")):
+        return False, i18n.Sentence("Whether public SSH was closed could not be read: check it on this host's Network "
+                                    "tab.")
+    if not after.get("active"):
+        return False, i18n.Sentence("Public SSH was NOT closed: UFW is not active on this host.")
+    if after["mode"] != "off":
+        return False, i18n.Sentence("Public SSH was NOT closed: port {port} is still open through the firewall rule "
+                                    "`{rule}`. Remove or narrow it on this host's Network tab.",
+                                    port=after.get("rule_port") or "?", rule=after.get("rule") or "?")
+    return True, i18n.Sentence("Public SSH is closed on this host now: only devices on your tailnet, and addresses a "
+                               "firewall rule still names, can sign in over SSH.")
 
 
 def remote_tailscale_finalize(server):
@@ -6143,7 +6247,7 @@ def change_ssh_port(server, new_port, bind_addr=""):
 _SSH22_SHADOWING = (("ufw-delete-allow-app", ["OpenSSH"]), ("ufw-delete-allow-port", ["22"]))
 
 
-def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
+def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh, closed=None):
     """Bootstrap step 5, under the host's ufw lock -> (why UFW was left as it was, why switching it on failed).
 
     It ran `ufw limit <port>/tcp` for every SSH port, which adds the rule from Anywhere in both families:
@@ -6158,6 +6262,9 @@ def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
         (firewall._fwa_policy_refusal: SSH in every family it is reached in, the panel's connections, a
         family ufw would drop whole, a stored DENY above the limit), on the rules as they read afterwards.
     A refusal leaves the incoming policy and the switch as they were, and says so before the reboot.
+
+    `closed` gets the sentence the final message carries when UFW was OFF and is now on: every SSH port that
+    is not public was open to everyone until this step, and from now on only its rules' sources get in.
     """
     st, why = firewall._fwa_checked_settings(server)
     groups = firewall._fwa_rule_groups(server, st) if st is not None else None
@@ -6170,12 +6277,52 @@ def _r6g_bootstrap_ufw(server, ssh_ports, note, public_ssh):
     if why:
         return why, ""
     kept = [p for p in ssh_ports if p not in limit]
-    if kept:
+    return _r1231_keep_ssh_and_switch(server, st, groups, kept, note, closed)
+
+
+def _r1231_keep_ssh_and_switch(server, st, groups, kept, note, closed):
+    """The SSH ports `kept` as they are reached now, then the switch: _r6g_bootstrap_ufw's (left, failed)."""
+    was_off = not st.get("enabled")
+    if kept and not was_off:
         note(i18n.Sentence("SSH on port {ports} is not open to everyone now, so it was kept to the way it is reached "
                            "(the tailnet, one source or one interface): no public rule was added.",
                            ports=", ".join(kept)))
-        _r6g_session_rule(server, groups, kept, note)
-    return _r6g_bootstrap_switch(server, note)
+    source = _r6g_session_rule(server, groups, kept, note)
+    left, failed = _r6g_bootstrap_switch(server, note)
+    if kept and was_off and not (left or failed):
+        _r1231_tell_closed(_r1231_ssh_closed(server, groups, kept, source), note, closed)
+    return left, failed
+
+
+def _r1231_tell_closed(said, note, closed):
+    """Put the sentence in the job log and, where the caller collects them, in the final message."""
+    note(said)
+    if closed is not None:
+        closed.append(said)
+
+
+def _r1231_admitted(groups, ports):
+    """The sources and interfaces the rules let in to any of `ports`, as the firewall lists them."""
+    return [str(g.get("iface") or g.get("src") or g.get("scope")) for g in firewall._fwa_ordered(groups)
+            if g.get("action") in ("ALLOW", "LIMIT") and g.get("direction", "IN") == "IN"
+            and any(firewall._r14a_admits(g, int(p)) for p in ports)]
+
+
+def _r1231_ssh_closed(server, groups, kept, source):
+    """What switching UFW on did to SSH on `kept`, which no rule guarded while UFW was off, and who still gets in."""
+    who = _r1231_admitted(groups, kept)
+    if source:
+        who.append(source)
+    if getattr(server, "auth_method", "") == "tailscale":
+        who.append("Tailscale")
+    names = ", ".join(dict.fromkeys(who))
+    if not names:
+        return i18n.Sentence("UFW was off, so SSH on port {ports} was open to everyone. It is on now and no rule "
+                             "lets SSH in from outside: add your own address on this host's Network tab.",
+                             ports=", ".join(kept))
+    return i18n.Sentence("UFW was off, so SSH on port {ports} was open to everyone. From now on only {who} can reach "
+                         "it: to sign in from anywhere else, add your own address on this host's Network tab.",
+                         ports=", ".join(kept), who=names)
 
 
 def _r6g_public_ssh_ports(groups, ssh_ports, st):
@@ -6205,23 +6352,32 @@ def _r6g_bootstrap_limits(server, limit, note):
 
 
 def _r6g_session_rule(server, groups, kept, note):
-    """Let the panel's own SSH session in on its port from its own source, where no rule names them yet."""
+    """Let the panel's own SSH session in on its port from its own source, where no rule names them yet.
+
+    Returns the source a rule was added for, else None.
+    """
     conn = _r38a_session_conn(server) if _r26b_dials_after_bind(server) else None
     if conn is None or str(conn.dport) not in kept or conn.src is None:
-        return
+        return None
     src = str(conn.src)
     if any(not g.get("is_iface") and _r15a_src_key(g.get("src")) == _r15a_src_key(src)
            and _rule_covers(dict(g, scope="Any address"), int(conn.dport), "tcp") for g in groups):
-        return
+        return None
     _o, _e, rc = _core.run_privileged(server, "ufw-allow-from-port", [src, str(conn.dport), "tcp", "SSH panel"],
                                       timeout=15)
-    if rc == 0:
-        note(i18n.Sentence("Added a firewall rule letting SSH in on port {port} from {source} only, the address the "
-                           "panel connects from.", port=conn.dport, source=src))
+    if rc != 0:
+        return None
+    note(i18n.Sentence("Added a firewall rule letting SSH in on port {port} from {source} only, the address the "
+                       "panel connects from.", port=conn.dport, source=src))
+    return src
 
 
 def _r6g_bootstrap_switch(server, note):
-    """Default incoming deny, outgoing allow and UFW on, after the enable guard: (why left as it was, why it failed)."""
+    """Default incoming deny, outgoing allow and UFW on, after the enable guard: (why left as it was, why it failed).
+
+    An outgoing policy that already blocks is the operator's: kept on a running firewall. With UFW off it was not
+    in force, and switching it on would cut the host off mid-setup, so there it is set to allow and said.
+    """
     st, why = firewall._fwa_checked_settings(server)
     why = why or firewall._fwa_policy_refusal(server, "incoming", "deny", False, st)
     if why:
@@ -6229,7 +6385,14 @@ def _r6g_bootstrap_switch(server, note):
                            why=why))
         return why, ""
     dd = _core.run_privileged(server, "ufw-default", ["deny", "incoming"], timeout=15)
-    _core.run_privileged(server, "ufw-default", ["allow", "outgoing"], timeout=15)
+    blocks_out = st.get("outgoing") in ("deny", "reject")
+    if blocks_out and st.get("enabled"):
+        note(i18n.Sentence("Outgoing connections are blocked by default on this host; that was kept."))
+    else:
+        _out = _core.run_privileged(server, "ufw-default", ["allow", "outgoing"], timeout=15)
+        if blocks_out and _out[2] == 0:
+            note(i18n.Sentence("UFW's stored setting blocked outgoing connections by default. UFW was off, so that was "
+                               "not in force; it is set to allow now. Change it on this host's Network tab."))
     en = _core.run_privileged(server, "ufw-enable", [], timeout=15)
     # Worded apart: a failed default with `ufw enable` at 0 leaves UFW ON, so "the firewall was NOT
     # enabled" was false there; what failed is the incoming policy.

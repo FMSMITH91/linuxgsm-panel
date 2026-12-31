@@ -892,10 +892,10 @@ def _r34a_f2b_autostart(app):
             _log.debug("remote fail2ban whitelist sync failed", exc_info=True)
 
 
-def _apply_whitelist_to_remotes(app, unban_ip=None):
+def _apply_whitelist_to_remotes(app, unban_ip=None, only=None):
     """Push the whitelist into every remote host's fail2ban over SSH, so a whitelisted IP is never
     banned on a remote either (parity with the panel host). Best-effort and backgrounded — one SSH
-    round-trip per remote. Needs its own app context (runs from a background thread)."""
+    round-trip per remote (`only`: one remote's id). Needs its own app context (runs from a background thread)."""
     with app.app_context():
         _cfg = load_config()
         if is_unreadable(_cfg):
@@ -904,7 +904,7 @@ def _apply_whitelist_to_remotes(app, unban_ip=None):
             _log.warning("config.json could not be read; remote fail2ban whitelists left as they are")
             return
         wl = list(_cfg.get("security_whitelist", []) or [])
-        for remote in RemoteServer.query.filter_by(is_local=False).all():
+        for remote in RemoteServer.query.filter_by(is_local=False, **({} if only is None else {"id": only})).all():
             try:
                 ok, why = remote_set_fail2ban_ignoreip(remote, wl, unban_ip=unban_ip)
                 # Named when it did not take: the answer was dropped, so a host whose fail2ban

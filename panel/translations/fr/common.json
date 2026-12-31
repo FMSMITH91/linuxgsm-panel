@@ -596,7 +596,6 @@
   "Removed the old rule for {port}.": "Ancienne règle pour {port} supprimée.",
   "The old rule for {port} is still there ({why}).": "L'ancienne règle pour {port} est toujours là ({why}).",
   "The firewall could not be updated.": "Le pare-feu n'a pas pu être mis à jour.",
-  "Migrated to Tailscale SSH: {host}": "Migré vers Tailscale SSH : {host}",
   "Refused before any change: '{value}' isn't a timezone name (use one like Etc/UTC or America/New_York).": "Refusé avant toute modification : « {value} » n'est pas un nom de fuseau horaire (utilisez-en un comme Etc/UTC ou America/New_York).",
   "Refused before any change: '{value}' isn't a valid username (a letter or _, then letters, digits, . _ or -, at most 32 characters).": "Refusé avant toute modification : « {value} » n'est pas un nom d'utilisateur valide (une lettre ou _, puis lettres, chiffres, . _ ou -, 32 caractères au plus).",
   "These options must be true or false: {names}.": "Ces options doivent être true ou false : {names}.",
