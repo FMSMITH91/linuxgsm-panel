@@ -291,7 +291,7 @@ issue, scoped to the package (and, where it can be, the file) it is in, with its
 after which the scan fails again (OWASP Vulnerable Dependency Management Cheat Sheet, cases 2 and 5). For the
 websites:
 
-- **npm's bundled tar, in the Node.js images (until 2026-12-31).** CVE-2026-140118, CVE-2026-140119,
+- **npm's bundled tar, in the Node.js images (until 2027-01-07).** CVE-2026-140118, CVE-2026-140119,
   CVE-2026-140229, CVE-2026-140230, CVE-2026-140231, CVE-2026-140234, CVE-2026-140235, CVE-2026-140236,
   CVE-2026-140238, CVE-2026-140239, CVE-2026-140240, CVE-2026-140241, CVE-2026-140244, CVE-2026-140245,
   CVE-2026-140246, CVE-2026-140247, CVE-2026-140248, CVE-2026-140249, CVE-2026-140250, CVE-2026-140251 and
