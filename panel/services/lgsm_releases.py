@@ -19,6 +19,7 @@ import time
 import urllib.request
 
 from panel.core import outside_services as _outside
+from panel.core.http_read import read_capped
 from panel.services import lgsm_data
 
 _log = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ _log = logging.getLogger(__name__)
 RELEASES_PAGE = "https://github.com/GameServerManagers/LinuxGSM/releases"
 _API_URL = "https://api.github.com/repos/GameServerManagers/LinuxGSM/releases?per_page=20"
 _TIMEOUT = 10
+_DEADLINE = 60                 # the whole answer, however slowly it is sent
 _MAX_BYTES = 2 * 1024 * 1024
 _FRESH_SECONDS = 86400
 _RETRY_SECONDS = 3600
@@ -127,7 +129,7 @@ def _open(req):
     """GET `req` (the fixed _API_URL): the body, at most _MAX_BYTES. Raises on any failure."""
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- a fixed https://api.github.com URL
     with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:  # nosec B310 - fixed https host
-        return resp.read(_MAX_BYTES)
+        return read_capped(resp, _MAX_BYTES, _DEADLINE)
 
 
 def _fetch():

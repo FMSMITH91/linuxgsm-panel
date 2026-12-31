@@ -520,7 +520,8 @@ if _pz_js173 is not None:
     check("workshop card (pz): a Mod ID with ; is refused with the rule; a tapped one leaves the offers and both "
           "lists are posted",
           "no ; or =" in _pz_js173.get("badMod", "") and _pz_js173.get("foundAfter") == ["+ ModZ"]
-          and _pz_js173.get("posts") == [{"items": ["111"], "mods": ["\\ModB", "\\ModA"]}], repr(_pz_js173))
+          and _pz_js173.get("posts") == [{"items": ["111"], "mods": ["\\ModB", "\\ModA"],
+                                            "was": {"items": ["111"], "mods": ["\\ModB"]}}], repr(_pz_js173))
 
 _coll_steps173 = (
     "  out.info = els['wsc-coll-info'].textContent; out.value = els['wsc-coll'].value;\n"

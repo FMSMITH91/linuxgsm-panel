@@ -62,7 +62,8 @@ function fileIcon(name){
 }
 
 // ── Config tabs ──
-var gameCfgLoaded=false, gameCfgRel=null;
+var gameCfgLoaded=false;
+var gameCfgRel=null;
 // What the Raw editor holds: 'unread' until a read of the config filled it, 'ok' once one did,
 // 'stale' when a later re-read (after a settings save) failed. Its Save writes the box over the
 // instance .cfg byte for byte, so it is refused in the other two states: an unread box is "" (or
@@ -106,15 +107,15 @@ function fieldHtml(s){
   var docs = _cmpcDocsOk(s.docs) ? '<a class="cmpc-docs ms-auto" href="'+esc(s.docs)+'" target="_blank" rel="noopener noreferrer">'
     + '<i class="bi bi-book"></i> <span>Docs</span></a>' : '';
   return '<div class="col-12 col-sm-6 col-lg-4 col-xl-3 mb-1" data-cmpc-field data-cmpc-text="'+esc((s.key+' '+(s.heading||'')).toLowerCase())+'">'
-    + '<label class="form-label mb-1 d-flex align-items-center gap-1 w-100 fs-r70">'
+    + '<label for="cmpc-in-'+esc(s.key)+'" class="form-label mb-1 d-flex align-items-center gap-1 w-100 fs-r70">'
     + '<span class="fb-key" data-no-i18n>'+esc(s.key)+'</span>'
     + '<span class="badge cfg-set-badge fs-r55 '+lc+'" data-no-i18n>'+esc(s.layer_file||'')+'</span>'
     + docs + '</label>'
-    + '<input type="text" class="form-control form-control-sm" data-no-i18n data-key="'+esc(s.key)+'" data-orig="'+esc(s.value)+'" value="'+esc(s.value)+'"'
+    + '<input type="text" id="cmpc-in-'+esc(s.key)+'" class="form-control form-control-sm" data-no-i18n data-key="'+esc(s.key)+'" data-orig="'+esc(s.value)+'" value="'+esc(s.value)+'"'
     + (def!==''?' placeholder="'+esc(def)+'"':'') + (s.masked?' readonly':'') + '>'
     + (def!==''?'<div class="text-secondary text-truncate fs-r62">default: '
-        + '<code class="cfg-copy-default cursor-pointer" data-copy="'+esc(def)+'" '
-        + 'title="default: '+esc(def)+' — click to copy">'+esc(def)+'</code></div>':'')
+        + '<button type="button" class="btn-plain font-monospace cfg-copy-default" data-no-i18n data-copy="'+esc(def)+'" '
+        + 'title="default: '+esc(def)+' — click to copy">'+esc(def)+'</button></div>':'')
     + _cmpcHelpHtml(s)
     + '</div>';
 }
@@ -222,16 +223,45 @@ function _lg264Tf2Html(d){
 // Project Zomboid on LinuxGSM's CHANGE_ME admin password: the warning and its one-click fix. And
 // CS:GO's App ID note, only where the read says it applies.
 function _lgcPzWarnShow(d){
-  var pzw=document.getElementById('lgc-pz-admin');
+  var pzw=document.getElementById('lgc-pz-admin'), csw=document.getElementById('lgc-csgo-appid'), cbox=document.getElementById('cfg-cut-secrets');
   if(pzw) pzw.style.display = d.lgc_pz_default_admin ? '' : 'none';
-  var csw=document.getElementById('lgc-csgo-appid');
   if(csw) csw.style.display = d.lgc_csgo_appid_note ? '' : 'none';
+  // Passwords the game gets cut short: their names, never their values.
+  if(cbox){ document.getElementById('cfg-cut-secrets-keys').textContent=(d.cut_secrets||[]).join(', '); cbox.style.display=(d.cut_secrets||[]).length ? '' : 'none'; }
 }
-function loadConfig(){
+// The settings typed and not saved, {key: value}, and putting them back into the form drawn again.
+function _cfgTyped(){
+  var out={};
+  document.querySelectorAll('#cfg-groups [data-key]').forEach(function(i){
+    if(i.value !== i.getAttribute('data-orig')) out[i.getAttribute('data-key')]=i.value;
+  });
+  return out;
+}
+function _cfgRetype(typed){
+  document.querySelectorAll('#cfg-groups [data-key]').forEach(function(i){
+    var k=i.getAttribute('data-key');
+    if(typed.hasOwnProperty(k) && !i.readOnly) i.value=typed[k];
+  });
+}
+// The raw box from a read. `sent`: the text the save before this read sent, when there was one. What was typed since
+// stays in the box: on top of the text just saved it can be saved next; on older text it may not (behind).
+function _rawFill(raw, sent){
+  var ta=document.getElementById('cfg-raw'), msg=document.getElementById('cfg-raw-msg');
+  var base = sent===undefined ? _r29j_rawShown : sent;
+  if(base!==null && ta.value!==base){
+    if(sent===undefined){ if(_r29j_rawText(raw)!==_r29j_rawShown) _r29j_rawBehind(); return; }
+    _r29j_rawShown=_r29j_rawText(raw);
+    msg.textContent='✓ '+_tr('Saved. What you typed since then is not saved yet.'); msg.className='small ms-2 text-warning';
+  } else {
+    ta.value=raw; _r29j_rawShown=ta.value;
+  }
+  _r26c_rawRead='ok';
+}
+function loadConfig(sent){
   fetch(MOUNT+'/api/server/'+serverId+'/config').then(r=>r.json()).then(d=>{
     document.getElementById('cfg-loading').style.display='none';
     if(d.error){ document.getElementById('cfg-loading').style.display=''; document.getElementById('cfg-loading').innerHTML='<span class="text-danger">'+esc(d.error)+'</span>'; return; }  // nosemgrep
-    var g=document.getElementById('cfg-groups'); g.innerHTML='';
+    var typed=_cfgTyped(), g=document.getElementById('cfg-groups'); g.innerHTML='';
     var lgh = _lg264Tf2Html(d) + _lg264PlayersHtml(d.players);
     if(lgh) g.insertAdjacentHTML('beforeend', lgh);  // nosemgrep
     (d.groups||[]).forEach(function(grp, idx){
@@ -250,10 +280,8 @@ function loadConfig(){
     if(!(d.groups||[]).length && !(d.players && d.players.supported)) g.innerHTML='<div class="text-secondary small">No settings detected. Use the raw editor.</div>';
     document.getElementById('cfg-form').style.display='';
     _lgcPzWarnShow(d);
-    var ta=document.getElementById('cfg-raw');
-    ta.value = d.raw||'';
-    _r29j_rawShown = ta.value;
-    _r26c_rawRead='ok';
+    _cfgRetype(typed);
+    _rawFill(d.raw||'', sent);
     if(typeof _cmpcAfterLoad === 'function') _cmpcAfterLoad(d, g);
   }).catch(()=>{ document.getElementById('cfg-loading').innerHTML='<span class="text-danger">Failed to load config</span>'; });
 }
@@ -375,152 +403,10 @@ function loadGameCfg(){
     gameCfgRel=d.rel;
     document.getElementById('game-path').textContent=d.rel;
     document.getElementById('game-cfg').value=d.content||'';
-    _gcfShown=document.getElementById('game-cfg').value;
+    _gcfNoteShown();
     document.getElementById('game-wrap').style.display='';
     _gcfSet(d.form);
   }).catch(()=>{ document.getElementById('game-loading').innerHTML='<span class="text-danger">Failed to load game config</span>'; });
-}
-// ── Game config: the Form view (fields from panel/services/game_config_form.py) ──
-// _gcfForm is the form drawn; _gcfShown the text it and the raw box were filled from; _gcfOrig each
-// field's value as drawn, kept here rather than in a data- attribute so a secret's value is never
-// written into the page's markup. A secret's value reaches this page the way the raw editor's text
-// does (the same read, for the same people), and goes only into a password input's value property.
-var _gcfForm=null, _gcfShown=null, _gcfOrig={};
-function _gcfSet(form){
-  _gcfForm=form||null;
-  document.getElementById('gcf-switch').style.display=_gcfForm?'':'none';
-  if(!_gcfForm){ gcfView('raw'); return; }
-  _gcfDraw(_gcfForm);
-  gcfView(_gcfViewNow||'form');
-}
-var _gcfViewNow=null;
-function gcfView(which){
-  var form = which==='form' && !!_gcfForm;
-  _gcfViewNow = _gcfForm ? (form?'form':'raw') : _gcfViewNow;
-  _gcfPanes(form); _gcfDirtyNote(form && document.getElementById('game-cfg').value!==_gcfShown);
-}
-// Show one pane and press its button (the other pane hidden, its button released).
-function _gcfPanes(form){
-  [['gcf-form-pane', 'gcf-btn-form', form], ['gcf-raw-pane', 'gcf-btn-raw', !form]].forEach(function(p){
-    document.getElementById(p[0]).style.display = p[2] ? '' : 'none';
-    var b = document.getElementById(p[1]); b.setAttribute('aria-pressed', String(p[2])); b.classList.toggle('active', p[2]);
-  });
-}
-// The note shown on the form while the raw text holds edits the form does not show.
-function _gcfDirtyNote(dirty){
-  var note=document.getElementById('gcf-note'); note.style.display = dirty ? '' : 'none';
-  note.textContent = dirty ? 'The raw text has unsaved edits. The form shows the file as it was opened.' : '';
-}
-function _gcfDraw(form){
-  var box=document.getElementById('gcf-form');
-  box.replaceChildren(); _gcfOrig={};
-  form.groups.forEach(function(g){
-    if(g.name){
-      var h=document.createElement('div'); h.className='gcf-group'; h.setAttribute('data-no-i18n','');
-      h.textContent=g.name; box.appendChild(h);
-    }
-    g.fields.forEach(function(f){ box.appendChild(_gcfField(f)); });
-  });
-}
-function _gcfField(f){
-  var wrap=document.createElement('div'); wrap.className='gcf-field';
-  var id='gcf-f-'+f.id, input=document.createElement('input');
-  input.id=id; _gcfOrig[f.id]=f.value;
-  var label=document.createElement('label'); label.htmlFor=id; label.textContent=f.key;
-  label.setAttribute('data-no-i18n','');
-  if(f.kind==='bool'){
-    wrap.classList.add('form-check','form-switch');
-    input.type='checkbox'; input.className='form-check-input'; input.checked=(f.value===f.on);
-    label.className='form-check-label'; wrap.appendChild(input); wrap.appendChild(label);
-  } else {
-    label.className='form-label d-block'; wrap.appendChild(label);
-    input.className='form-control form-control-sm';
-    input.type = f.secret ? 'password' : (f.kind==='number' ? 'number' : 'text');
-    if(f.kind==='number') input.step='any';
-    if(f.secret) input.autocomplete='off';
-    input.spellcheck=false;
-    input.value=f.value;
-    if(f.secret){
-      var grp=document.createElement('div'); grp.className='input-group input-group-sm';
-      var eye=document.createElement('button'); eye.type='button'; eye.className='btn btn-outline-secondary';
-      eye.dataset.action='gcfReveal'; eye.dataset.args='["@self"]'; eye.dataset.field=String(f.id);
-      eye.title='Show'; eye.setAttribute('aria-label','Show'); eye.setAttribute('aria-pressed','false');
-      eye.appendChild(_icon('bi-eye'));
-      grp.appendChild(input); grp.appendChild(eye); wrap.appendChild(grp);
-    } else {
-      wrap.appendChild(input);
-    }
-  }
-  if(f.help){
-    var help=document.createElement('div'); help.className='gcf-help'; help.setAttribute('data-no-i18n','');
-    help.textContent=f.help; wrap.appendChild(help);
-  }
-  return wrap;
-}
-function gcfReveal(btn){
-  var input=document.getElementById('gcf-f-'+btn.dataset.field);
-  if(!input) return;
-  var show = input.type==='password';
-  input.type = show ? 'text' : 'password';
-  btn.title = show ? 'Hide' : 'Show'; btn.setAttribute('aria-label', btn.title);
-  btn.setAttribute('aria-pressed', show?'true':'false');
-  btn.replaceChildren(_icon(show?'bi-eye-slash':'bi-eye'));
-}
-// The changed fields only: {id: value as the file writes it}. A switch sends its own spelling back.
-function _gcfChanges(){
-  var out={}, any=false;
-  _gcfForm.groups.forEach(function(g){ g.fields.forEach(function(f){
-    var input=document.getElementById('gcf-f-'+f.id);
-    if(!input) return;
-    var v = f.kind==='bool' ? (input.checked?f.on:f.off) : input.value;
-    if(v!==_gcfOrig[f.id]){ out[f.id]=v; any=true; }
-  }); });
-  return any ? out : null;
-}
-function _gcfMsg(text, cls){ var m=document.getElementById('gcf-msg'); m.textContent=text; m.className='small ms-2 '+cls; }
-function saveGameForm(){
-  if(!_gcfForm || !gameCfgRel) return;
-  if(document.getElementById('game-cfg').value!==_gcfShown){
-    _gcfMsg('The raw text has unsaved edits. Save or undo them before saving the form.', 'text-danger');
-    return;
-  }
-  var changes=_gcfChanges();
-  if(!changes){ _gcfMsg('Nothing changed.', 'text-secondary'); return; }
-  _gcfMsg('Saving…', 'text-secondary');
-  fetch(MOUNT+'/api/server/'+serverId+'/game-config/form',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({path:gameCfgRel, hash:_gcfForm.hash, changes:changes})})
-    .then(r=>r.json()).then(function(d){
-      _gcfMsg((d.success?'✓ ':'✗ ')+(d.message||'Failed'), d.success?'text-success':'text-danger');
-      if(d.success && typeof d.content==='string'){ _gcfFill(d.content, d.form); }
-    })
-    .catch(function(){ _gcfMsg('✗ Failed', 'text-danger'); });
-}
-// The file as a save left it: the raw box and the form both rebuilt from that text.
-function _gcfFill(content, form){
-  document.getElementById('game-cfg').value=content;
-  _gcfShown=document.getElementById('game-cfg').value;
-  _gcfSet(form);
-}
-// After the raw editor saved: the file read again, so the form is built from the text now there.
-function _gcfReload(){
-  if(!gameCfgRel) return;
-  fetch(MOUNT+'/api/server/'+serverId+'/game-config/form?path='+encodeURIComponent(gameCfgRel))
-    .then(r=>r.json()).then(function(d){
-      if(d.success && typeof d.content==='string') _gcfFill(d.content, d.form);
-      else _gcfStale();
-    })
-    .catch(_gcfStale);
-}
-function _gcfStale(){
-  _gcfForm=null; document.getElementById('gcf-switch').style.display='none'; gcfView('raw');
-  _gcfShown=document.getElementById('game-cfg').value;
-}
-function saveGameCfg(){
-  if(!gameCfgRel) return;
-  var msg=document.getElementById('game-msg'); msg.textContent='Saving…'; msg.className='small ms-2 text-secondary';
-  fetch(MOUNT+'/api/server/'+serverId+'/file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:gameCfgRel,content:document.getElementById('game-cfg').value})})
-    .then(r=>r.json()).then(d=>{ msg.textContent=d.success?'✓ Saved — restart to apply.':'✗ '+(d.message||'Failed'); msg.className='small ms-2 '+(d.success?'text-success':'text-danger'); if(d.success) _gcfReload(); })
-    .catch(()=>{ msg.textContent='✗ Failed'; msg.className='small ms-2 text-danger'; });
 }
 function saveRaw(){
   var msg=document.getElementById('cfg-raw-msg');
@@ -533,9 +419,10 @@ function saveRaw(){
     msg.className='small ms-2 text-danger';
     return;
   }
+  var sent=document.getElementById('cfg-raw').value;
   msg.textContent='Saving…'; msg.className='small ms-2 text-secondary';
-  fetch(MOUNT+'/api/server/'+serverId+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw:document.getElementById('cfg-raw').value})})
-    .then(r=>r.json()).then(d=>{ msg.textContent=d.success?'✓ Saved':'✗ '+(d.message||'Failed'); msg.className='small ms-2 '+(d.success?'text-success':'text-danger'); if(d.success) loadConfig(); })
+  fetch(MOUNT+'/api/server/'+serverId+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw:sent})})
+    .then(r=>r.json()).then(d=>{ msg.textContent=d.success?'✓ Saved':'✗ '+(d.message||'Failed'); msg.className='small ms-2 '+(d.success?'text-success':'text-danger'); if(d.success) loadConfig(sent); })
     .catch(()=>{ msg.textContent='✗ Failed'; msg.className='small ms-2 text-danger'; });
 }
 
@@ -560,7 +447,8 @@ function mkRow(opts){
   row.className='list-group-item list-group-item-action d-flex justify-content-between align-items-center';
   row.style.cursor='pointer';
   row.dataset.path=opts.path; row.dataset.type=opts.type;
-  var left=document.createElement('span'); left.style.flex='1'; left.style.minWidth='0'; left.style.overflow='hidden'; left.style.textOverflow='ellipsis'; left.style.whiteSpace='nowrap';
+  // A real button: its click opens the row, from the keyboard too.
+  var left=document.createElement('button'); left.type='button'; left.className='btn-plain'; left.style.flex='1'; left.style.minWidth='0'; left.style.overflow='hidden'; left.style.textOverflow='ellipsis'; left.style.whiteSpace='nowrap';
   // white-space:pre: the name as it is, so "a  b.txt" does not read as "a b.txt" nor " lead.txt" as
   // "lead.txt" beside it. The row is one line anyway (nowrap, with an ellipsis).
   left.innerHTML=opts.icon+' <span class="fb-row-name" data-no-i18n>'+esc(opts.name)+'</span>';  // nosemgrep
@@ -685,27 +573,46 @@ function _r12c_markOpenFile(){
   document.querySelectorAll('#file-list .list-group-item.active').forEach(function(x){ x.classList.remove('active'); });
   if(curFile){ var open=document.querySelector('#file-list [data-path="'+CSS.escape(curFile)+'"]'); if(open) open.classList.add('active'); }
 }
+// The text the editor's box was filled with, or last saved: a box holding anything else has edits to lose.
+var _edShown = '';
+function _edEdited(){ return curFile!==null && document.getElementById('editor').value!==_edShown; }
 function openFile(path){
-  var seq = ++_openSeq;
+  if(_edEdited()) _r12c_markOpenFile();       // the click lit the other row: this file is still the open one
+  window.discardFirst(_edEdited(), function(){ _openRead(path); });
+}
+function _openRead(path){
+  var seq = ++_openSeq, was=document.getElementById('editor').value;
   document.getElementById('file-save-msg').textContent='';
   fetch(MOUNT+'/api/server/'+serverId+'/file?path='+encodeURIComponent(path)).then(r=>r.json()).then(d=>{
     if(seq !== _openSeq) return;
     if(d.error){ _r12c_markOpenFile(); if(window.toast) toast(d.error, 'danger'); return; }
-    curFile=path;
-    document.getElementById('editor-empty').style.display='none';
-    document.getElementById('editor-wrap').style.display='';
-    var _ep=document.getElementById('editor-path');
-    _ep.setAttribute('data-no-i18n','');   // the header must name the file being saved, not a translation of it
-    _ep.textContent=path;
-    // An instance's _default.cfg: LinuxGSM puts its own copy back on every run, and a save is refused.
-    var dw=document.getElementById('cmpc-default-warn');
-    if(dw) dw.style.display = new RegExp('^([.]/)*lgsm/config-lgsm/[^/]+/_default[.]cfg$').test(path) ? '' : 'none';
-    // U+FFFD stands for each byte that is not UTF-8 text; the server refuses a save that would write it over them.
-    document.getElementById('editor').value=d.content||''; if((d.content||'').indexOf('\ufffd')>=0) document.getElementById('file-save-msg').textContent=_tr('This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.');
-    syncGutter();
-    var edl=document.getElementById('editor-download');
-    if(edl) edl.href=MOUNT+'/server/'+serverId+'/download?path='+encodeURIComponent(path);
-  }).catch(function(){ if(seq === _openSeq) _r12c_markOpenFile(); });
+    // Typed into the file still open while this one was read: asked again, for those edits.
+    var typed=_edEdited() && document.getElementById('editor').value!==was;
+    if(typed) _r12c_markOpenFile();
+    window.discardFirst(typed, function(){ if(seq === _openSeq) _openShow(path, d); });
+  }).catch(function(){
+    if(seq !== _openSeq) return;
+    _r12c_markOpenFile();
+    if(window.toast) toast(_tr('The panel did not answer. Try again.'), 'danger');
+  });
+}
+function _openShow(path, d){
+  curFile=path;
+  _r12c_markOpenFile();
+  document.getElementById('editor-empty').style.display='none';
+  document.getElementById('editor-wrap').style.display='';
+  var _ep=document.getElementById('editor-path');
+  _ep.setAttribute('data-no-i18n','');   // the header must name the file being saved, not a translation of it
+  _ep.textContent=path;
+  // An instance's _default.cfg: LinuxGSM puts its own copy back on every run, and a save is refused.
+  var dw=document.getElementById('cmpc-default-warn');
+  if(dw) dw.style.display = new RegExp('^([.]/)*lgsm/config-lgsm/[^/]+/_default[.]cfg$').test(path) ? '' : 'none';
+  // U+FFFD stands for each byte that is not UTF-8 text; the server refuses a save that would write it over them.
+  document.getElementById('editor').value=d.content||''; _edShown=document.getElementById('editor').value;
+  if((d.content||'').indexOf('\ufffd')>=0) document.getElementById('file-save-msg').textContent=_tr('This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.');
+  syncGutter();
+  var edl=document.getElementById('editor-download');
+  if(edl) edl.href=MOUNT+'/server/'+serverId+'/download?path='+encodeURIComponent(path);
 }
 // ── Editor line numbers ───────────────────────────────────────────────────────────────────────
 // A textarea cannot draw its own line numbers, so a gutter sits beside it and is kept in step by
@@ -738,7 +645,9 @@ function syncGutter(){
   if (ta) ta.addEventListener('scroll', syncGutter);
 })();
 
-function closeEditor(){
+function closeEditor(){ window.discardFirst(_edEdited(), _closeEditor); }
+function _closeEditor(){
+  _openSeq++;          // a file still being read is not opened into the editor just closed
   curFile=null;
   document.getElementById('editor-wrap').style.display='none';
   document.getElementById('editor-empty').style.display='';
@@ -746,10 +655,17 @@ function closeEditor(){
 }
 function saveFile(){
   if(!curFile) return;
+  var path=curFile, sent=document.getElementById('editor').value, still=window.stillOn(function(){ return curFile; });
   var msg=document.getElementById('file-save-msg'); msg.textContent='Saving…'; msg.className='small text-secondary';
-  fetch(MOUNT+'/api/server/'+serverId+'/file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:curFile,content:document.getElementById('editor').value})})
-    .then(r=>r.json()).then(d=>{ msg.textContent=d.success?'✓ Saved':'✗ '+(d.message||'Failed'); msg.className='small '+(d.success?'text-success':'text-danger'); })
-    .catch(()=>{ msg.textContent='✗ Failed'; msg.className='small text-danger'; });
+  // Another file opened before the answer: said beside the page with this one's name.
+  function said(ok, text){
+    if(!still()){ if(window.toast) toast(path+': '+text, ok?'success':'danger'); return; }
+    msg.textContent=(ok?'✓ ':'✗ ')+text; msg.className='small '+(ok?'text-success':'text-danger');
+    if(ok) _edShown=sent;
+  }
+  fetch(MOUNT+'/api/server/'+serverId+'/file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:path,content:sent})})
+    .then(r=>r.json()).then(d=>said(!!d.success, d.success?_tr('Saved'):(d.message||_tr('Failed'))))
+    .catch(()=>said(false, _tr('Failed')));
 }
 // A folder download is a tar.gz built AS IT STREAMS, so nothing knows its size up front — not the
 // panel, not the browser's progress bar. Point serverfiles at a home connection and you have asked
@@ -819,7 +735,7 @@ function deletePath(path, isDir){
           if(!d.success){ if(window.toast) toast(d.message||'Delete failed','danger'); return; }
           // The open file, or one inside the deleted folder (as _followRename follows a renamed one):
           // left open, Save wrote it back and mkdir -p brought the deleted folder back with it.
-          if(curFile && (curFile===path || curFile.indexOf(path+'/')===0)) closeEditor();
+          if(curFile && (curFile===path || curFile.indexOf(path+'/')===0)) _closeEditor();
           browse(curDir);
         }).catch(()=>{ if(window.toast) toast('Delete failed','danger'); });
     }});
@@ -1564,25 +1480,32 @@ function loadCron(){
 }
 function saveCron(ev){
   ev.preventDefault();
+  if(!document.getElementById('cron-submit').disabled) _cronSend();
+  return false;
+}
+function _cronSend(){
   var sched=document.getElementById('cron-sched').value.trim();
   var cmd=document.getElementById('cron-cmd').value.trim();
   // Warn players first (server_schedule_chains.js): the action and warnings go as `chain` and the
   // panel composes the command, so the typed command is not sent.
   var chain = window.schChain ? window.schChain.body() : null;
-  if(!sched || (!cmd && !chain)){ cronMsg('Schedule and command are both required.','text-danger'); return false; }
+  if(!sched || (!cmd && !chain)){ cronMsg('Schedule and command are both required.','text-danger'); return; }
   var bad = chain ? window.schChain.problem(chain) : '';
-  if(bad){ cronMsg('✗ '+bad,'text-danger'); return false; }
+  if(bad){ cronMsg('✗ '+bad,'text-danger'); return; }
   var editing = cronEditRaw!==null;
   var url = MOUNT+'/api/server/'+serverId+'/cron'+(editing?'/update':'');
   var body = chain ? {schedule:sched, chain:chain} : {schedule:sched, command:cmd};
   if(editing) body.raw = cronEditRaw;
+  // One save at a time: a second Enter while the host answers would write the task a second time.
+  var btn=document.getElementById('cron-submit');
+  var free=function(){ btn.disabled=false; };
+  btn.disabled=true;
   cronMsg('Saving…','text-secondary');
   fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(r=>r.json()).then(d=>{
       if(d.success){ cronMsg(editing?'✓ Task updated':'✓ Task added','text-success'); cancelCronEdit(); loadCron(); }
       else cronMsg('✗ '+(d.message||'Failed'),'text-danger');
-    }).catch(()=>cronMsg('✗ Save failed','text-danger'));
-  return false;
+    }).catch(()=>cronMsg('✗ Save failed','text-danger')).then(free, free);
 }
 function cancelCronEdit(){
   cronEditRaw=null;

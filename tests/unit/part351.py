@@ -59,7 +59,7 @@ def _cut351(script, *heads):
 
 # The page's own guard, and a fetch whose answers wait for `reply(part of the address, answer)`: the first one still
 # waiting for it. `nth` answers a later one first.
-_HELD351 = _cut351("panel.js", "window.stillOn = ") + r"""
+_HELD351 = _cut351("panel.js", "window.stillOn = ", "window.discardFirst = ") + r"""
   const held = [], toasts = [];
   window.toast = function (m, how) { toasts.push([m, how]); };
   const hold = function () {

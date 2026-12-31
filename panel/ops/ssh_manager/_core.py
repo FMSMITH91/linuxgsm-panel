@@ -17,7 +17,7 @@ import subprocess  # nosec B404 - every call site below passes an argv LIST, nev
 import tempfile
 import threading
 import time
-from panel.ops.ssh_manager import _lazy
+from panel.ops.ssh_manager import _drain, _lazy
 paramiko = _lazy.LazyModule("paramiko")   # imported at first use: see _lazy
 from panel.core import outside_services as _outside
 from panel.core.config import decrypt_secret
@@ -67,8 +67,10 @@ def register_remote_cache(mapping):
     return mapping
 
 
-def forget_remote_caches(remote_id):
+def forget_remote_caches(remote_id, keep_locks=False):
     """Drop every per-remote memo for `remote_id`. Safe to call for an id nothing cached.
+
+    `keep_locks` leaves the locks some of the maps hold: the host is still there, and someone may hold one.
 
     TUPLE keys are handled as well as bare ids. Several of these memos are keyed by
     (remote id, port) or (remote id, user) — `m.pop(remote_id)` could never reach those, so
@@ -76,9 +78,8 @@ def forget_remote_caches(remote_id):
     worse than not registering it. A tuple containing the id is dropped; the worst a coincidence
     costs (a port that happens to equal a deleted host's id) is one re-read.
     """
-    for m in _remote_caches:
-        m.pop(remote_id, None)
-        for key in [k for k in list(m) if isinstance(k, tuple) and remote_id in k]:
+    for m, key in [(m, k) for m in _remote_caches for k in list(m) if remote_id in (k if isinstance(k, tuple) else (k,))]:
+        if not (keep_locks and hasattr(m.get(key), "acquire")):
             m.pop(key, None)
 
 
@@ -244,6 +245,10 @@ def _register_remote_invalidation():
                        for a in _CONN_IDENTITY_ATTRS + _CONN_AUTH_ATTRS):
                 return      # a rename or a stats-cache write must not churn the pool
             _conn_changes.note(target)      # before the closes, which yield
+            if any(state.attrs[a].history.has_changes() for a in ("host", "port")):
+                # Another machine may answer now: its release, hardware, Ubuntu Pro state and query address
+                # are read again, instead of the old one's for up to a day.
+                forget_remote_caches(target.id, keep_locks=True)
             # The key this ROW opened (correct even when host/user/port have just been rewritten),
             # and the key it spells NOW (the case where only the credential moved).
             _close_key(_remote_conn_keys.get(target.id))
@@ -1862,7 +1867,8 @@ def _run_via_ssh_cli(server, command, timeout=30, sudo=None, stdin_text=None):
 # local and Tailscale transports hold those same timeouts as WALL-CLOCK limits. A command whose
 # output goes to a file is silent by construction, which is why run_as_game_user(tee_log=True)
 # streams its log back while the action runs rather than `cat`ing it at the end.
-_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
+# (A command that never STOPS talking is bounded too: _drain._SHORT_READ_FLOOR says how.)
+_MAX_OUTPUT_BYTES = _drain.KEEP_BYTES
 _DRAIN_IDLE_FLOOR = 300
 
 # The same idle limit for a STREAMED download over paramiko (the backup and file-browser
@@ -1882,6 +1888,35 @@ class StreamFailed(IOError):
     server then drops the connection mid-body, and the browser reports a failed download. Ending
     the generator quietly instead is how a truncated file used to be saved under a 200.
     """
+
+
+# For a download read by the system ssh client: ssh gives up on a host that stops answering after a minute.
+# ConnectTimeout covers the dial only, so a host that lost power mid-download held its request, its green
+# thread and its ssh for the kernel's TCP keepalive, about two hours; STREAM_IDLE_TIMEOUT is paramiko's.
+STREAM_ALIVE_OPTS = ("-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4")
+# How long a download's reader gets to end by itself once its output is closed, and again after SIGTERM.
+_REAP_GRACE = 10
+
+
+def reap_reader(p):
+    """Close a download reader's stdout and reap it, ending it when it does not end by itself. -> its exit status."""
+    try:
+        p.stdout.close()
+    except Exception:  # nosec B110 - the pipe is already closed when the child exited
+        pass           # first; closing it twice is the normal path, not a failure.
+    for end in ("terminate", "kill"):
+        try:
+            return p.wait(timeout=_REAP_GRACE)
+        except (_real_subprocess.TimeoutExpired, subprocess.TimeoutExpired):
+            try:
+                getattr(p, end)()
+            except OSError:
+                _log.debug("could not end a download's reader", exc_info=True)
+    try:
+        return p.wait(timeout=_REAP_GRACE)
+    except (_real_subprocess.TimeoutExpired, subprocess.TimeoutExpired):
+        _log.warning("a download's reader did not end")
+        return None
 
 
 def stream_channel(out, chunk, what, ok=(0,)):
@@ -1976,65 +2011,6 @@ def exec_bounded(client, command, timeout, limit):
     return chan.makefile_stdin("wb", -1), chan.makefile("r", -1), chan.makefile_stderr("r", -1)
 
 
-def _drain_exec(chan, max_bytes=_MAX_OUTPUT_BYTES, idle_limit=None):
-    """Read stdout+stderr to EOF, then the exit status. Returns (out, err, rc, truncated).
-
-    `idle_limit` (seconds): give up when neither stream has moved and no exit status has arrived
-    for that long — close the channel and answer rc -1. None waits as long as the remote keeps the
-    channel open, which is what the loop did before it had a bound.
-    """
-    out, err = bytearray(), bytearray()
-    state = {"truncated": False}
-    chan.settimeout(0.0)          # non-blocking; we poll and yield rather than block on one stream
-    last_moved = time.monotonic()
-    while True:
-        state["moved"] = False
-        try:
-            _drain_ready(chan.recv_ready, chan.recv, out, max_bytes, state)
-            _drain_ready(chan.recv_stderr_ready, chan.recv_stderr, err, max_bytes, state)
-        except (socket.timeout, OSError):
-            pass                  # raced recv_ready(); the loop re-checks
-        if state["moved"]:
-            last_moved = time.monotonic()
-            continue
-        if chan.exit_status_ready() and not chan.recv_ready() and not chan.recv_stderr_ready():
-            break
-        if idle_limit is not None and time.monotonic() - last_moved > idle_limit:
-            return _drain_gave_up(chan, out, err, idle_limit, state["truncated"])
-        time.sleep(0.01)          # eventlet-patched, so this yields rather than burning the worker
-    return bytes(out), bytes(err), chan.recv_exit_status(), state["truncated"]
-
-
-def _drain_ready(ready, recv, buf, max_bytes, state):
-    """Read one stream of an exec channel into `buf` for as long as `ready()` says it has data.
-
-    Sets state["moved"] on any bytes and state["truncated"] once `buf` is full (the rest is read
-    and discarded), each as it happens — so a recv that raises part-way, which the caller catches,
-    still leaves what this pass had already seen.
-    """
-    while ready():
-        b = recv(65536)
-        if not b:
-            break
-        state["moved"] = True
-        if len(buf) < max_bytes:
-            buf += b[:max_bytes - len(buf)]
-        else:
-            state["truncated"] = True
-
-
-def _drain_gave_up(chan, out, err, idle_limit, truncated):
-    """Close a channel that went silent for `idle_limit` seconds; the rc -1 "timed out" answer."""
-    try:
-        chan.close()
-    except Exception:
-        _log.debug("could not close a silent exec channel", exc_info=True)
-    _log.warning("remote command sent nothing and no exit status for %ds; gave up",
-                 int(idle_limit))
-    msg = b"command timed out: no output and no exit status for %ds" % int(idle_limit)
-    return bytes(out), (bytes(err) + b"\n" + msg).lstrip(), -1, truncated
-
-
 def run_command(server, command, timeout=30, sudo=None, stdin_text=None):
     """Run a command on the remote server via SSH, or locally if it's the local machine.
 
@@ -2109,8 +2085,8 @@ def _run_via_paramiko(server, command, timeout, sudo, stdin_text):
             stdin.channel.shutdown_write()
         except Exception:
             _log.debug("could not shut down the exec channel's stdin", exc_info=True)
-        out_b, err_b, exit_code, truncated = _drain_exec(
-            stdout.channel, idle_limit=silence)
+        out_b, err_b, exit_code, truncated = _drain._drain_exec(
+            stdout.channel, max_bytes=_MAX_OUTPUT_BYTES, **_drain._limits(timeout, silence))
         out = out_b.decode("utf-8", errors="replace")
         err = err_b.decode("utf-8", errors="replace")
         if truncated:
@@ -2521,6 +2497,10 @@ def enrol_game_user(server, user):
     return None
 
 
+# The LinuxGSM actions that only read, so a caller's timeout is a real limit (_drain._short_read).
+_SHORT_READ_ACTIONS = frozenset(("check-update", "details"))
+
+
 def read_as_game_user(server, user, sh, timeout=30, selfname=None):
     """Run a READ-ONLY shell snippet as a game account, and return (out, err, rc).
 
@@ -2543,7 +2523,8 @@ def read_as_game_user(server, user, sh, timeout=30, selfname=None):
     root operation. `sh` is panel-built text, never user input; `user` is validated here for the
     reason run_as_game_user gives at length.
     """
-    return shell_as_game_user(server, user, sh, timeout=timeout, selfname=selfname)
+    with _drain._short_read():
+        return shell_as_game_user(server, user, sh, timeout=timeout, selfname=selfname)
 
 
 def run_as_game_user(server, user, action, timeout=30, selfname=None, answers=None,
@@ -2597,8 +2578,9 @@ def run_as_game_user(server, user, action, timeout=30, selfname=None, answers=No
     # `export`, not a `TERM=xterm cmd` prefix: with `answers` the command is a PIPELINE, and a
     # prefix would set TERM for printf and leave LinuxGSM emitting `tput: unknown terminal`.
     inner = f"cd /home/{_quote(user)} && export TERM=xterm && {body}"
-    return shell_as_game_user(server, user, inner, timeout=timeout, selfname=selfname,
-                              scope=action in SCOPED_LGSM_ACTIONS)
+    with _drain._short_read(action in _SHORT_READ_ACTIONS):
+        return shell_as_game_user(server, user, inner, timeout=timeout, selfname=selfname,
+                                  scope=action in SCOPED_LGSM_ACTIONS)
 
 
 def _lgsm_command_via_helper(verb_args, timeout):
@@ -3057,7 +3039,7 @@ def host_live_metrics(server, force=False):
 # Accounts are named from /etc/passwd; one not there is printed as its uid.
 _HOST_SS = ("ss -H -ltnue 2>/dev/null | awk 'BEGIN {while ((getline l < \"/etc/passwd\") > 0) {split(l, p, \":\"); "
             "u[p[3]] = p[1]}} {n = split($5, a, \":\"); o = \"\"; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) "
-            "{o = substr($i, 5); if (o in u) o = u[o]} if (!s[a[n] \" \" $1 \" \" o]++) print \"PORT\", a[n], $1, o} "
+            "{o = substr($i, 5); if (o in u) o = u[o]; break} if (!s[a[n] \" \" $1 \" \" o]++) print \"PORT\", a[n], $1, o} "
             "END {if (NR) print \"PORTS\", NR}'")
 
 
@@ -3319,7 +3301,8 @@ def _game_sample_cmd(short_name, game_port, game_type=None):
 # server's query socket on UDP 25565 beside a Minecraft server's TCP 25565) is not this game running: it made a
 # stopped server read as running, and the panel refused to start it. When no socket on those ports names an owner
 # (root's only, or an `ss` without -e), every one counts, as before; so does every one when the account is unknown.
-_OWN_PORT_AWK = ('{ o = ""; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) o = substr($i, 5); t++; '
+# Only the first uid: word is the owner: a cgroup's path is printed after it, and its name is an account's own choice.
+_OWN_PORT_AWK = ('{ o = ""; for (i = 6; i <= NF; i++) if ($i ~ /^uid:/) { o = substr($i, 5); break } t++; '
                  'if (o != "") k = 1; if (o == u) m++ } END { print "PORT", (u == "" || !k) ? t + 0 : m + 0 }')
 
 

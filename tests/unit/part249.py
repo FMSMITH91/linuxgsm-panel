@@ -53,6 +53,16 @@ def _cut249(src, head):
     return _cut47(src, head) if head in src else "/* MISSING %s */" % head
 
 
+def _shell249():
+    """panel.js's dialog shell, which every overlay it draws goes through."""
+    return "\n" + "\n".join(_cut249(_js249("panel.js"), h) for h in (
+        "function _cdFirst(", "window.dialogShell = function(", "function _dlgTab(")) + "\n"
+
+
+# panel.js's stillOn(read): whether what `read` gives is still what it gave.
+_STILL249 = _cut249(_js249("panel.js"), "window.stillOn = function(") + "\n"
+
+
 def _run249(name, prog):
     """Node's JSON answer for `prog`, or None after a named skip when node is missing."""
     out = _node47(prog)
@@ -188,7 +198,7 @@ _dbm249 = _run249(_name249, (
     "function reply(part, body){ const i = pend.findIndex(p => p.url.indexOf(part) >= 0);\n"
     "  if (i < 0) return false; pend.splice(i, 1)[0].res(answer(body)); return true; }\n"
     "let dialog = null; window.confirmDialog = o => { dialog = o; };\n"
-    + _DBM249 + "\n"
+    + _STILL249 + _DBM249 + "\n"
     "(async () => {\n"
     "  dbmOpen(5, 7, 'gs5_db', '127.0.0.1', 3306);\n"
     "  dbmLoadTables(); await settle();\n"
@@ -237,7 +247,7 @@ _cd249 = _run249(_name249, (
     _DOM249 + "global.escapeHtml = s => String(s); global.t = s => s;\n"
     + "".join(_cut249(_PANEL249, h) + "\n" for h in (
         "function _cdInputHtml(", "function _cdFillBody(", "function _cdGateConfirm(", "function _cdHost(",
-        "window.confirmDialog = function("))
+        "window.confirmDialog = function(")) + _shell249()
     + "const page = document.body.children;\n"
     "confirmDialog({title: 'x', requireText: 'gs5_db'});\n"
     "const plain = [page.length, page[0] && page[0].className];\n"

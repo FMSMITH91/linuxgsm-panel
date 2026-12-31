@@ -120,7 +120,7 @@ def _register_telegram_routes(app):
         bot = notifications.telegram_get_me(token)
         if not bot:
             return _json(False, i18n.tr("Couldn't reach Telegram. Try again in a moment."), 502)
-        code = telegram_link.new_code(current_user.id)
+        code = telegram_link.new_code(current_user.id, current_user.auth_epoch or 0)
         if code is None:
             return _json(False, i18n.tr("That's enough link codes for now. Try again in a few minutes."), 429)
         return _json(True, "", url="https://t.me/%s?start=%s" % (bot, code))

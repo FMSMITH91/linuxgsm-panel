@@ -136,6 +136,11 @@
     "bootstrap": "readonly",
     "io": "readonly",
     "Chart": "readonly",
-    "Terminal": "readonly"
+    "Terminal": "readonly",
+    "_gcfSet": "writable",
+    "_gcfNoteShown": "writable",
+    "_icon": "writable",
+    "gameCfgRel": "writable",
+    "_r29j_rawText": "writable"
   }
 }

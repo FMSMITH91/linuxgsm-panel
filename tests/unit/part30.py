@@ -60,6 +60,8 @@ _store_bodies30, _store_bad30 = [], []
 for _f30, _j30 in _producers30:
     _jt30 = _job29(_wf29(_f30), _j30)
     _st30 = _steps30(_jt30)
+    # The nightly jobs end with a step that only prints a warning (part360 drives it).
+    _st30 = _st30[:-1] if _st30 and _f30 == "cflite_nightly.yml" and "::warning" in _st30[-1][1] else _st30
     _names30 = [n for n, _s in _st30]
     if not _names30 or _names30[-1] != _STORE30:
         _store_bad30.append("%s/%s: last step is %r" % (_f30, _j30, _names30[-1:] or None))

@@ -2486,7 +2486,7 @@ try:
             return self._chunks.pop(0) if self._chunks else b""
         def close(self):
             pass
-        def wait(self):
+        def wait(self, timeout=None):
             return 0
 
     _argvs = []
@@ -2960,7 +2960,7 @@ _iw_window = _iw_seg("    _CODE_FETCHED=0", "trap _update_window_abort ERR EXIT"
 # the one install.sh actually sets, not one this harness helpfully sets for it…
 _iw_fetch = _iw_seg("    fetch_code\n", "_CODE_FETCHED=1")
 # …and the whole of [5/6], which is where the window is handed back to the health check.
-_iw_disarm = _iw_seg('    info "[5/6] Starting the service', "trap - ERR EXIT HUP INT TERM")
+_iw_disarm = _iw_seg('    info "[5/6] Starting the service', "trap '' HUP INT TERM")
 # The snapshot verifier, on its own, so the archives below can be fed to the real function…
 _iw_snapfn = ([ln.strip() for ln in _iw_src.splitlines()
                if ln.strip().startswith("snapshot_ok() {")] or [""])[0]
@@ -2992,6 +2992,7 @@ def _iw_run(scenario, panel_dir, backup, env=None):
         "fetch_code() { echo 'FETCH_CODE'; }",
         "ensure_service_tuning() { :; }",
         "ensure_system_tuning() { :; }",
+        "ensure_needrestart_rule() { :; }",
         "install_recovery_command() { :; }",
         "ensure_tree_modes() { :; }",
         # The unit is refreshed at [5/6] and put back by the trap's recovery; both write /etc.

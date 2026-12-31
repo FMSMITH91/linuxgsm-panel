@@ -200,7 +200,8 @@ change that file alone and pass the panels' own catalog check (`.github/workflow
 refuses, for everyone, a direct or force push, an unsigned commit and a pull request without both checks passed.
 `main`'s copy is the floor each panel ships. `tools/sign-catalog.sh` (run after a catalog pull request is merged, and by
 `tools/sign-release.sh` for every `main` commit it signs, which then opens the pull request that brings `main` into `catalog`)
-prints every value that differs from the published catalog before it asks for the confirmation, signs exactly
+prints every value that differs from the published catalog (of a long one, every line that changed) before it
+asks for the confirmation, signs exactly
 the commit it showed, and refuses an image, a download or a followed release that comes from another registry,
 site or repository than the published one until the signer names it (`--allow-source`). It
 signs it with the release key
@@ -242,7 +243,8 @@ attacker can reach. What it keeps true:
   two-factor sign-in by default.
 - Proxy, tunnel token and exposure settings are for superadmins. Secrets (the tunnel token, a site's
   proxy token, app environment variables, database passwords) are stored encrypted and never shown in
-  logs. Images, the web proxy and app releases are pinned in the signed add-on catalog.
+  logs. Images, the web proxy and app releases are pinned by digest or sha256, in the signed
+  add-on catalog or by the panel's own resolve of the publisher's release.
 
 ## Known trust-model limitation: the panel has root on its own host
 

@@ -346,6 +346,7 @@ def _rollback70(answers):
         _patch(_hr70, "_records", lambda rows: [(gs, d)])
         _patch(_hr70, "_act_one", lambda remote, g, row, now, rb: None)
         _patch(_hr70, "_set_rr", lambda g, row: None)
+        _patch(_hr70, "_still_planned", lambda g, row: True)     # no stored row here
         _patch(_hr70, "_finish", lambda remote, recs, now, rb: finished.append(now))
         with _p9.app_context():
             for now, ident in answers:
@@ -375,6 +376,7 @@ def _held70(detail, times):
         _patch(_hr70, "safe_start", lambda remote, g: ("wait", detail))
         _patch(_hr70, "_scope_ready", lambda remote, row, now: True)
         _patch(_hr70, "_set_rr", lambda g, row: None)
+        _patch(_hr70, "_still_planned", lambda g, row: True)     # no stored row here
         _patch(_hr70, "_finish", lambda remote, recs, now, rb: None)
         with _p9.app_context():
             for now in times:

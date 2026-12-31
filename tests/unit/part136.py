@@ -403,6 +403,7 @@ try:
     _p9_arm(who="part136")
     _p9_patch(_rv136, "remote_ufw_open_port", lambda r, *a, **k: (True, _i18n136.Sentence("Port {port} opened on remote",
                                                                                           port="27015")))
+    _p9_patch(_rv136, "_r1231_quiet", lambda *a: None)     # the rate limits before and after (part358)
     _p9_patch(_fw136, "fwb_open_shadow_note", lambda *a: _i18n136.Sentence("A block above it still drops {rules}: UFW "
                                                                            "takes the first rule that matches, so "
                                                                            "delete that block for the port to be "

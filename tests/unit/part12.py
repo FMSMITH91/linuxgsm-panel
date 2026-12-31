@@ -430,6 +430,9 @@ def _p9_arm(patch=None, who="part12"):
     patch = _p9_patch if patch is None else patch
     _no = "refused by %s's tripwire" % who
     patch(_p9_core, "get_connection", _p9_trip("paramiko", exc=ConnectionError(_no)))
+    # A new website asks its host which website accounts it has (routes/websites.host_accounts): none here.
+    from panel.ops.ssh_manager import websites as _websites
+    patch(_websites, "host_accounts", lambda remote: {"accounts": set(), "homes": set(), "ports": set()})
     # _run_local too: part05's no-sudo shim replaces it for the whole run, so a panel-host command
     # never reached _exec_local_shell under it, and the part's own check read clean while only the
     # suite-wide shim refused it (found integrating review 1012c: an unstubbed ufw open on the

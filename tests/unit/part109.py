@@ -50,13 +50,14 @@ _PEND109 = (
 _SF109 = _read106("panel", "static", "js", "server_files.js")
 _name109r = "Raw config editor: a settings save's re-read with the box unfocused"
 _outr109 = _js106(_name109r, (
-    "var serverId = 1; function _tr(s){ return s; }\n"
+    "var serverId = 1; function _tr(s){ return s; } document.querySelectorAll = () => [];\n"
     "let sent = [];\n"
     "const reply = d => { global.fetch = (u, o) => { sent.push(o && o.body ? JSON.parse(o.body) : null);\n"
     "  return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(d)}); }; };\n"), _SF109, (
     "var _r26c_rawRead", "var _r29j_rawShown", "function _r29j_rawText(", "function _lg264PlayersHtml(",
     "function _lg264Tf2Html(", "function _lgcPzWarnShow(", "function loadConfig(",
-    "function refreshRawConfig(", "function _r26c_rawStale(", "function _r29j_rawBehind(", "function saveRaw("), (
+    "function refreshRawConfig(", "function _r26c_rawStale(", "function _r29j_rawBehind(", "function saveRaw(",
+    "function _cfgTyped(", "function _cfgRetype(", "function _rawFill("), (
     "  const out = {}, ta = document.getElementById('cfg-raw'), msg = document.getElementById('cfg-raw-msg');\n"
     "  const save = async () => { sent = []; reply({success: true}); saveRaw(); await settle();\n"
     "    return sent.filter(Boolean).map(b => b.raw); };\n"

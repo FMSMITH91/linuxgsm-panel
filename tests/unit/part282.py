@@ -113,7 +113,7 @@ def _update_record282():
        [(failed[0], "ADDON_PULL_FAILED" in failed[1], failed[2]), (ok[0], "ADDON_INSTALLED" in ok[1], ok[2])],
        [(23, True, '{"image": "old"}\n'), (0, True, '{"image": "new"}\n')])
     sh = _ad282.reconfigure_sh(_U282, "b3", "UNIT", "{}", {}, {}, {"reload": "P282RELOAD; ", "extra": "P282EXTRA; "})
-    put = sh.index(_ad282.META_FILE)
+    put = sh.index(_ad282.META_FILE + ".new")
     check("add-on change: the record goes in after the client file and before a settings reload (which exits "
           "before the unit is written)", sh.index("P282EXTRA") < put < sh.index("P282RELOAD"), sh[put - 200:put + 80])
 

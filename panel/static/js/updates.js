@@ -166,7 +166,10 @@
     }
     return when;
   }
+  // The rows whose update runs, by ref: a list drawn again meanwhile keeps the row, with its progress and no second button.
+  var running = {};
   function row(r) {
+    if (running[r.ref]) return running[r.ref];
     var wrap = el('div', 'upd-row py-2');
     wrap.appendChild(rowHead(r));
     rowBody(r, wrap);
@@ -301,10 +304,12 @@
   // again, the rows are not, so a finished update is not a row that just vanished.
   function runUpdate(r, b, out) {
     b.disabled = true;
+    running[r.ref] = out.parentNode;
     out.className = 'small mt-1 text-secondary';
     out.textContent = T('Updating…');
     post(r.action.post, r.action.body).then(function (d) {
       if (d.success && d.status) { follow(d.status, d.message); return; }
+      delete running[r.ref];
       out.className = 'small mt-1 ' + (d.success ? 'text-success' : 'text-danger');
       out.textContent = d.message || (d.success ? T('Done.') : T('The update failed.'));
       if (!d.success) { b.disabled = false; return; }
@@ -314,12 +319,13 @@
       out.appendChild(document.createTextNode(' ' + said));
       b.remove();
       setTimeout(refreshAround, d.started ? 15000 : 1500);
-    }).catch(function () { out.className = 'small mt-1 text-danger'; out.textContent = T('The update failed.'); b.disabled = false; });
+    }).catch(function () { delete running[r.ref]; out.className = 'small mt-1 text-danger'; out.textContent = T('The update failed.'); b.disabled = false; });
     // An update still running when its request was answered (a website's image build): its status is read every few
     // seconds until it ends, saying for how long. A read that fails is tried again.
     function follow(url, said) {
       var NO = 'The panel did not answer. The update may still be running: the History shows how it ends.', misses = 0;
       var ended = function (ok, text) {
+        delete running[r.ref];
         out.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-danger');
         out.textContent = '';
         if (ok) { out.appendChild(icon('check-circle-fill')); out.appendChild(document.createTextNode(' ')); b.remove(); }

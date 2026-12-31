@@ -39,6 +39,7 @@ _ADMIN_USER_LEN, _ADMIN_PW_LEN = 32, 128
 _TAILNET_V4 = ipaddress.ip_network("100.64.0.0/10")
 
 S_NO_TAILNET = "{host} has no Tailscale address, so it can't reach a database server on another machine."
+S_TAILNET_UNREAD = "{host} did not answer, so its Tailscale address could not be read. Nothing was changed; try again."
 S_ONLY_TAILNET = "Only a Tailscale address (100.x.y.z) can be used for now."
 S_DB_HOST_NOT_SET_UP = "{host} has no database server the panel uses. Set up databases on that host first."
 S_NOT_LISTENING = ("The database server on {host} only listens on that machine, so {game} can't reach it. On {host}, "
@@ -142,19 +143,27 @@ def endpoint_info(ep):
 
 # ── a host's tailnet address ────────────────────────────────────────────────────────────────────
 def tailnet_ip(remote, force=False):
-    """`remote`'s Tailscale IPv4 address, or "" (not on Tailscale, or it did not answer); cached 10 minutes."""
+    """`remote`'s Tailscale IPv4 address, "" when it has none, or None when it did not answer; an answer is kept 10 minutes."""
     hit = _TS_IPS.get(remote.id)
     if hit and not force and time.monotonic() - hit[0] < _TS_FRESH:
         return hit[1]
     from panel.ops.ssh_manager import hosts as _hosts
     try:
         got = _hosts.remote_check_tailscale(remote) or {}
-    except Exception:
-        got = {}
+    except Exception:  # noqa: BLE001 - a host that cannot be reached gave no answer
+        got = {"unreachable": True}
     ip = _first_tailnet_v4(got.get("tailscale_ip"))
-    if ip or not got.get("unreachable"):
-        _TS_IPS[remote.id] = (time.monotonic(), ip)
+    if not ip and got.get("unreachable"):
+        return None
+    _TS_IPS[remote.id] = (time.monotonic(), ip)
     return ip
+
+
+def _no_address(host, address):
+    """The refusal when tailnet_ip gave no `address` for `host`: it has none, or it did not answer."""
+    if address is None:
+        return _say(502, S_TAILNET_UNREAD, host=host.name)
+    return _say(409, S_NO_TAILNET, host=host.name)
 
 
 def _first_tailnet_v4(text):
@@ -222,7 +231,7 @@ def _managed_address(game, host):
     """
     address = tailnet_ip(host, force=True)
     if not address:
-        return "", _say(409, S_NO_TAILNET, host=host.name)
+        return "", _no_address(host, address)
     p = _dbs.probe(host) or {}
     if p.get("state") == "unreadable":
         return "", _say(502, _dbs.S_UNREADABLE)
@@ -299,7 +308,7 @@ def _choose_answer(game):
         return jsonify({"success": True, "message": i18n.tr("New databases on this host go to its own server again.")})
     mine = tailnet_ip(game, force=True)
     if not mine:
-        return _say(409, S_NO_TAILNET, host=game.name)
+        return _no_address(game, mine)
     if data.get("kind") == "managed":
         ep, refused = _managed_endpoint(game, data.get("db_remote_id"))
         seen = ""
@@ -468,7 +477,7 @@ def _finish_reuse(game, ep, seen):
     mine = tailnet_ip(game, force=True)
     if not mine:
         db.session.rollback()
-        return _say(409, S_NO_TAILNET, host=game.name)
+        return _no_address(game, mine)
     db.session.flush()
     cl = client_of(game.id) or EndpointClient(remote_id=game.id, endpoint_id=ep.id)
     cl.endpoint_id, cl.seen_addr, cl.checked_at = ep.id, seen or mine, _now()

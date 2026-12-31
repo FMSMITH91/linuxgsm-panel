@@ -549,11 +549,12 @@ function fbPlayersDialog(busy){
   var cancel=button('fbd-cancel','btn btn-outline-secondary',null, _discT('Cancel'));
   body.appendChild(btns); card.appendChild(body); ov.appendChild(card);
   document.body.appendChild(ov);
-  function close(){ ov.remove(); }
+  function stop(){ close(); bkMsg('',''); }
+  var close=window.dialogShell(ov, stop, cancel);
   now.onclick=function(){ close(); fbStart('now'); };
   wait.onclick=function(){ close(); fbStart('wait'); };
-  cancel.onclick=function(){ close(); bkMsg('',''); };
-  ov.addEventListener('click',function(e){ if(e.target===ov){ close(); bkMsg('',''); } });
+  cancel.onclick=stop;
+  ov.addEventListener('click',function(e){ if(e.target===ov) stop(); });
 }
 function backupOneGame(id,btn,force){
   var msg = force

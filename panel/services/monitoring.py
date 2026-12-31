@@ -588,6 +588,9 @@ def _refresh_player_counts(app):
         # applied serially below.
         primaries = _batched_slots(servers)
 
+        # Those whose 0 below is an answer, not _query_server_slots' "offline, so 0" (read before the queries).
+        running = {gs.id for gs in servers if gs.status != "offline"}
+
         def _one(gs):
             if gs.id in primaries:
                 return _query_server_slots(gs, primaries[gs.id])
@@ -600,21 +603,23 @@ def _refresh_player_counts(app):
         # its id taken, would hand the new server the old one's count and in-game name.
         for gs in rows_still_held(servers):
             count, mx, gname = results.get(gs.id, (None, None, None))
-            _apply_player_count(gs, count, mx, gname)
+            _apply_player_count(gs, count, mx, gname, running=gs.id in running)
 
 
-def _apply_player_count(gs, count, mx, gname):
+def _apply_player_count(gs, count, mx, gname, running=True):
     """Write one server's polled (count, max, name) to the cache and fire its player alerts.
 
     Runs serially in the poller's app context, in the order the alerts have always run: the
-    one-shot "notify when empty", then "server full", then "new player record".
+    one-shot "notify when empty", then "server full", then "new player record". `running` False: the 0 is
+    an offline server's, not one the server gave, so nobody is told its players left.
     """
     # Keep the last-known in-game name when this pass didn't get one (e.g. the server is
     # stopped or momentarily unqueryable) rather than blanking it in the UI.
     prev_name = (_player_counts.get(gs.id) or {}).get("name")
     _player_counts[gs.id] = {"count": count, "max": mx,
                              "name": gname or prev_name, "ts": time.time()}
-    _notify_if_emptied(gs, count)
+    if running:
+        _notify_if_emptied(gs, count)
     _track_server_full(gs, count, mx)
     _track_player_peak(gs, count)
 
@@ -748,8 +753,30 @@ def _record_metric_samples(app):
                             {r.id for r in rows_still_held({gs.remote for gs in live
                                                             if gs.remote is not None})})
         if rows:
-            db.session.add_all(rows)
+            _save_samples(rows)
+
+
+def _save_samples(rows):
+    """Save one pass's samples in one commit; when one holds a number SQLite cannot store, all but that one.
+
+    The sampled figures come from the hosts and their games, so one absurd value must not cost every other
+    server and host its history for that minute.
+    """
+    try:
+        db.session.add_all(rows)
+        db.session.commit()
+        return
+    except OverflowError:
+        db.session.rollback()
+    lost = 0
+    for row in rows:
+        try:
+            db.session.add(row)
             db.session.commit()
+        except OverflowError:
+            db.session.rollback()
+            lost += 1
+    _log.warning("usage history: %d sample(s) held a number that cannot be stored and were left out", lost)
 
 
 def _metric_sample_row(sid, now, m):

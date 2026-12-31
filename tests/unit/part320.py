@@ -340,7 +340,9 @@ def _s4_addon(host, su):
     gs = _gs320(host, "p320-cod")
     sent, shells = [], []
 
-    def _worker(app, gs_id, born, addon_id, who, kind, choice):
+    def _worker(app, gs_id, born, addon_id, who, kind, choice, undo=None):
+        undo.sent = True
+        undo.failed(gs, addon_id)
         from panel.routes import addons as _ra
         with _ra._JOBS_LOCK:
             _ra._JOBS[(gs_id, addon_id)] = {"running": False, "why": "The add-on was installed but didn't start.",
@@ -431,13 +433,13 @@ def _s4_addon_switch(gs):
 
 
 def _s4_change_steps():
-    """addons_change._change_steps passes keep_prev for an update only (read from the function it builds `how` in)."""
+    """addons_change._change_how, _change_steps' own `how`, passes keep_prev for an update only."""
     import ast
     import inspect
-    src = inspect.getsource(_ch320._change_steps)
+    src = inspect.getsource(_ch320._change_how)
     tree = ast.parse(src)
     keys = [k.value for n in ast.walk(tree) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant)]
-    check("add-on update: _change_steps asks reconfigure_sh to keep the previous record and unit (keep_prev) for an "
+    check("add-on update: a change asks reconfigure_sh to keep the previous record and unit (keep_prev) for an "
           "update", "keep_prev" in keys and 'kind == "update"' in src.split('"keep_prev":', 1)[-1][:40], keys)
 
 

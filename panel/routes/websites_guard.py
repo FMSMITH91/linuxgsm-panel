@@ -22,8 +22,11 @@ The host's settings (the numbers, the ban times, the allow list) are saved throu
 
 AUDIT. fail2ban bans as root at any moment; the helper numbers each ban and unban in a file the panel reads after
 the last it recorded (record_events): at each list read and Unban, and on the update-check thread
-every 30 minutes, so each ban is an audit row (its own time in the detail) even when nobody opens the list.
+every 30 minutes, so each ban is an audit row (its own time in the detail) even when nobody opens the list. The
+helper also says the number its file ends at: one below the last recorded means the file was started again (the host
+was set up anew), and it is read from its first event.
 """
+import threading
 from datetime import datetime, timezone
 
 from flask import jsonify
@@ -39,6 +42,7 @@ from panel.services import websites_access as _wa
 from panel.services import websites_guard as _wg
 
 CURSOR_KEY = "websites_guard_seq"
+_RECORD_LOCK = threading.Lock()      # one reading's events recorded at a time: a page and the tick may read at once
 S_NOT_BLOCKED = "That address is not blocked on this website."
 S_ALREADY = "It was already unblocked."
 S_OTHERS_TOO = ("This address is blocked for other websites too, so only the administrator can unblock it. Ask "
@@ -50,6 +54,8 @@ _KINDS = {"ban": "website_ban", "unban": "website_unban", "lift": "website_unban
 
 
 def _when(epoch):
+    if epoch is None:
+        return "a time that could not be read"
     return datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
@@ -95,21 +101,34 @@ def _event_detail(kind, ip, jail, host, at):
     return "%s unblocked: its ban ended, at %s" % (ip, _when(at))
 
 
-def record_events(remote, events):
+def record_events(remote, events, last=None):
     """Write an audit row for each ban event numbered after the last one recorded for `remote`, then move the cursor.
 
-    A release (the panel's own Unban) is audited by its route, with who asked, so it is not written again. Events
-    numbered below the cursor mean the host's file started again (the proxy was installed anew): the cursor follows.
+    A release (the panel's own Unban) is audited by its route, with who asked, so it is not written again. `last`,
+    the number the host's file ends at, moves the cursor past an event that could not be read. The cursor only
+    moves forward: a slow reading that ends after a newer one holds nothing new.
     """
-    if not events:
-        return
-    after = _cursor(remote.id)
-    if max(e[0] for e in events) < after:
-        after = 0
-    for event in sorted(events):
-        if event[0] > after and event[2] in _KINDS:
-            _audit_event(remote, event)
-    _set_cursor(remote.id, max(e[0] for e in events))
+    with _RECORD_LOCK:
+        after = _cursor(remote.id)
+        for event in sorted(events, key=lambda e: e[0]):
+            if event[0] > after and event[2] in _KINDS:
+                _audit_event(remote, event)
+        newest = max([e[0] for e in events] + [last or 0])
+        if newest > after:
+            _set_cursor(remote.id, newest)
+
+
+def _restarted(remote, asked, last):
+    """Whether the host's event file was started again since the panel read it: it ends below the number asked after.
+
+    The cursor then goes back to 0, unless another reading has already moved it.
+    """
+    if last is None or last >= asked:
+        return False
+    with _RECORD_LOCK:
+        if _cursor(remote.id) == asked:
+            _set_cursor(remote.id, 0)
+    return True
 
 
 def _audit_event(remote, event):
@@ -127,11 +146,15 @@ def _audit_event(remote, event):
 
 def read(remote):
     """(ok, entries or a sentence): the host's deny list, its new events audited on the way."""
-    ok, got = _w.host_call(_sw.guard_list, remote, _cursor(remote.id))
+    asked = _cursor(remote.id)
+    ok, got = _w.host_call(_sw.guard_list, remote, asked)
+    if ok and _restarted(remote, asked, got[2]):
+        # A host set up again numbers its events from 1: none was printed, so they are asked for from the first.
+        ok, got = _w.host_call(_sw.guard_list, remote, 0)
     if not ok:
         return False, got
-    entries, events = got
-    record_events(remote, events)
+    entries, events, last = got
+    record_events(remote, events, last)
     return True, entries
 
 

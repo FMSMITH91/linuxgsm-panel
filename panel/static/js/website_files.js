@@ -12,7 +12,11 @@
   if (!WS || !WS.siteId) return;
   // path: the folder on screen. want: the folder last asked for (a new object per listing), so an earlier
   // folder's late answer is not drawn over it, and a refresh never undoes a folder just opened.
-  var st = {path: '', want: {dir: ''}, file: '', loaded: false};
+  // shown: the open file's text as it was read or last saved; edited() is a box holding something else. asked: the
+  // latest file asked for (a new object per click), as want is for folders.
+  var st = {path: '', want: {dir: ''}, file: '', loaded: false, shown: '', asked: null};
+  function edited() { return !!st.file && WS.el('wf-text').value !== st.shown; }
+  function close() { st.file = ''; WS.show('wf-editor', false); }
   function f(verb) { return WS.R.act(WS.siteId, 'files/' + verb); }
   function join(dir, name) { return dir ? dir + '/' + name : name; }
   function parent(p) { var i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); }
@@ -59,24 +63,37 @@
   }
   function refresh() { list(st.want.dir); }
   window.wsFilesOpen = function () { if (!st.loaded) list(''); };
-  window.wsFilesGo = function (p) { window.wsFilesClose(); list(p); };
+  window.wsFilesGo = function (p) { window.discardFirst(edited(), function () { st.asked = null; close(); list(p); }); };
   window.wsFilesUp = function () { window.wsFilesGo(parent(st.path)); };
   window.wsFilesDownload = function (p) { location.href = WS.url(f('download') + '?path=' + encodeURIComponent(p)); };
   window.wsFilesEdit = function (p) {
-    WS.get(f('read') + '?path=' + encodeURIComponent(p)).then(function (d) {
-      if (!d || !d.success) { WS.done(d, 'wf-msg'); return; }
-      st.file = p;
-      WS.el('wf-editing').textContent = '/' + p;
-      WS.el('wf-text').value = d.content || '';
-      // U+FFFD stands for each byte that is not UTF-8 text; the server refuses a save that would write it over them.
-      WS.el('wf-msg').textContent = (d.content || '').indexOf('\ufffd') < 0 ? '' : WS.T('This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.');
-      WS.show('wf-editor', true);
+    window.discardFirst(edited(), function () {
+      st.asked = {file: p};
+      var still = window.stillOn(function () { return st.asked; }), was = WS.el('wf-text').value;
+      WS.get(f('read') + '?path=' + encodeURIComponent(p)).then(function (d) {
+        if (!still()) return;
+        if (!d || !d.success) { WS.done(d, 'wf-msg'); return; }
+        // Typed into the file still open while this one was read: asked again, for those edits.
+        window.discardFirst(edited() && WS.el('wf-text').value !== was, function () { if (still()) showFile(p, d); });
+      });
     });
   };
-  window.wsFilesClose = function () { st.file = ''; WS.show('wf-editor', false); };
+  function showFile(p, d) {
+    st.file = p;
+    WS.el('wf-editing').textContent = '/' + p;
+    WS.el('wf-text').value = d.content || '';
+    st.shown = WS.el('wf-text').value;       // as the box holds it (its line ends are LF)
+    // U+FFFD stands for each byte that is not UTF-8 text; the server refuses a save that would write it over them.
+    WS.el('wf-msg').textContent = (d.content || '').indexOf('\ufffd') < 0 ? '' : WS.T('This file may not be UTF-8 text. If it is not, saving it here is refused: download it, edit it, then upload it.');
+    WS.show('wf-editor', true);
+  }
+  window.wsFilesClose = function () { window.discardFirst(edited(), function () { st.asked = null; close(); }); };
   window.wsFilesSave = function (e) {
     if (e && e.preventDefault) e.preventDefault();
-    WS.post(f('save'), {path: st.file, content: WS.el('wf-text').value}).then(function (d) { WS.done(d, 'wf-msg'); });
+    var text = WS.el('wf-text').value, a = WS.asked(function () { return st.file; }, '/' + st.file);
+    WS.post(f('save'), {path: st.file, content: text}).then(function (d) {
+      if (a.done(d, 'wf-msg') && a.still()) st.shown = text;
+    });
   };
   function ask(title, value, go) {
     var inp = nameField(value);
@@ -126,7 +143,7 @@
         WS.post(f('delete'), {path: p}).then(function (d) {
           if (!WS.done(d, 'wf-msg')) return;
           // Left open, the editor's Save would bring the deleted file back.
-          if (st.file && inside(st.file, p)) window.wsFilesClose();
+          if (st.file && inside(st.file, p)) close();
           refresh();
         });
       }});

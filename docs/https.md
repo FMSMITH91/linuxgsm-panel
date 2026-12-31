@@ -108,7 +108,8 @@ certificate from a real certificate authority into the panel's built-in HTTPS, i
   copies exactly `/etc/letsencrypt/live/<name>/fullchain.pem` and `privkey.pem` (the `tls-le-copy`
   verb: one validated name, both paths fixed, root-owned PEM files only) into `data/ssl/`. With
   "Load a renewed certificate automatically" on (the default), the panel copies the files again once
-  a day and, when certbot has renewed the certificate (a later expiry date), loads it and restarts.
+  a day and, when certbot has renewed the certificate (a later expiry date), loads it and restarts. If the
+  restart cannot be started, the panel asks for it again every half hour and sends a TLS certificate alert.
   This needs the helper, so install.sh must have been run as root, and the helper copies only a
   certificate opened to the panel at install: run the installer's root-owned copy once with
   `cd / && sudo PANEL_TLS_LE_NAMES=panel.example.com bash /usr/local/lib/linuxgsm-panel/install.sh` (a

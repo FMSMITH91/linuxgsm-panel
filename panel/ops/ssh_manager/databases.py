@@ -54,6 +54,12 @@ S_NO_RIGHT = ("The database server refused to create {name}: the login the panel
               "Run this statement on that server as its administrator, then try again: {grant}")
 S_PW_CHANGED = "The password of database {name} was changed."
 S_PW_FAILED = "The database server refused the new password of {name}; the old one still works."
+S_CREATE_UNKNOWN = ("The host stopped answering, so the panel doesn't know whether {name} was created. Add it again with the "
+                    "same name: if it was created, the panel takes it over then.")
+S_CREATE_LOST = ("The host's answer to creating {name} was lost, and signing in shows it is not there now. Add it again with the "
+                 "same name.")
+S_PW_UNKNOWN = ("The host stopped answering, so the panel doesn't know whether the old or the new password of {name} works now. "
+                "Reset it again once the host answers.")
 S_DUMPED_GAME = "The databases were saved into the server's files."
 S_DUMPED_ARCHIVE = "A copy of the databases was kept on the host for 30 days."
 S_DUMP_FAILED = "These databases could not be saved: {names}."
@@ -590,11 +596,76 @@ def _key_refused(rc, out):
     return rc not in (0, 2, 3, 127) and any(m in (out or "") for m in _priv.DB_KEY_ERRORS)
 
 
-def create(remote, hostdb, name, pw, maxconn):
-    """Make database `name` and its two accounts with password `pw`: (ok, sentence)."""
+# Databases whose creation was not answered: (host id, name) -> the encrypted passwords its account may have. Kept in
+# memory until the name is settled; what a restart of the panel forgets is refused as existing, as any other name is.
+_UNSETTLED = {}
+
+
+def _write_verb(remote, hostdb, verb, args, pw):
+    """_admin_verb for a change, with rc None when no answer came: the change may have been made or not.
+
+    The local and Tailscale transports answer -1, ssh 255, and a direct SSH connection raises.
+    """
+    try:
+        rc, out, refused = _admin_verb(remote, hostdb, verb, args, pw)
+    except Exception:  # noqa: BLE001 - whichever way the connection was lost
+        _core._log.warning("%s was not answered", verb, exc_info=True)
+        return None, "", False
+    return (None if rc in (-1, 255) else rc), out, refused
+
+
+def _signs_in(at, name, pw):
+    """Whether database `name`'s own account takes `pw`, asked from `at` (host, server): True, False or None (no answer)."""
+    try:
+        kind = sign_in_check(at[0], at[1], name, pw)[0]
+    except Exception:  # noqa: BLE001 - as in _write_verb
+        return None
+    return True if kind == "ok" else False if kind == "denied" else None
+
+
+def _settle_create(key, at, pw):
+    """The answer to a creation that was not answered: the new account is asked to sign in with its new password.
+
+    Only this creation knows that password, so an account that takes it was made by it: never another's database.
+    """
+    there = _signs_in(at, key[1], pw)
+    if there:
+        _UNSETTLED.pop(key, None)
+        return True, i18n.Sentence(S_CREATED, name=key[1])
+    _UNSETTLED.setdefault(key, []).append(_encrypt(pw))
+    return False, i18n.Sentence(S_CREATE_UNKNOWN if there is None else S_CREATE_LOST, name=key[1])
+
+
+def _take_over(remote, hostdb, key, at, pw):
+    """The database in `key` already exists: take it when an unanswered creation of this panel made it, else None.
+
+    Proved by a password that creation gave it; it then gets `pw`.
+    """
+    from panel.core.config import decrypt_secret
+    tried = [decrypt_secret(s) for s in _UNSETTLED.get(key, ())]
+    if not any(_signs_in(at, key[1], old) for old in tried if old):
+        return None
+    ok, said = set_password(remote, hostdb, key[1], pw)
+    if ok:
+        _UNSETTLED.pop(key, None)
+        return True, i18n.Sentence(S_CREATED, name=key[1])
+    if ok is None:
+        _UNSETTLED[key].append(_encrypt(pw))       # it may have this one now
+    return False, said
+
+
+def create(remote, hostdb, name, pw, maxconn, at=None):
+    """Make database `name` and its two accounts with password `pw`: (ok, sentence).
+
+    No answer is not a refusal: the panel asks again (_settle_create) and says what it does not know. `at`: the
+    (host, server) the new account signs in from and to, when that is not the host the server runs on.
+    """
+    key, at = (getattr(remote, "id", None), name), at or (remote, hostdb)
     args = [hostdb.flavor, _auth(hostdb), name, plugin_for(hostdb), str(int(maxconn))] + _client_args(hostdb)
     with db_lock(remote):
-        rc, _out, refused = _admin_verb(remote, hostdb, "db-create", args, pw)
+        rc, _out, refused = _write_verb(remote, hostdb, "db-create", args, pw)
+    if rc is None:
+        return _settle_create(key, at, pw)
     if refused:
         return False, S_LOGIN_REFUSED
     if _key_refused(rc, _out):
@@ -602,7 +673,8 @@ def create(remote, hostdb, name, pw, maxconn):
         # said as that, not as the server refusing the database.
         return False, S_NET_KEY
     if rc == 3:
-        return False, i18n.Sentence(S_EXISTS, name=name)
+        return _take_over(remote, hostdb, key, at, pw) or (False, i18n.Sentence(S_EXISTS, name=name))
+    _UNSETTLED.pop(key, None)
     grant = _missing_grant(_out, name) if rc not in (0, 2, 127) else ""
     if grant:
         return False, i18n.Sentence(S_NO_RIGHT, name=name, grant=grant)
@@ -610,10 +682,18 @@ def create(remote, hostdb, name, pw, maxconn):
 
 
 def set_password(remote, hostdb, name, pw):
-    """Give both of `name`'s accounts password `pw`: (ok, sentence)."""
+    """Give both of `name`'s accounts password `pw`: (ok, sentence); ok is None when no answer came.
+
+    A change that was not answered is asked for once more, with the same password: doing it twice is doing it once,
+    and the second answer settles it.
+    """
     args = [hostdb.flavor, _auth(hostdb), name, plugin_for(hostdb)] + _client_args(hostdb)
     with db_lock(remote):
-        rc, _out, refused = _admin_verb(remote, hostdb, "db-password", args, pw)
+        rc, _out, refused = _write_verb(remote, hostdb, "db-password", args, pw)
+        if rc is None:
+            rc, _out, refused = _write_verb(remote, hostdb, "db-password", args, pw)
+    if rc is None:
+        return None, i18n.Sentence(S_PW_UNKNOWN, name=name)
     if refused:
         return False, S_LOGIN_REFUSED
     return _sentence(rc, S_PW_CHANGED, S_PW_FAILED, name=name)

@@ -77,7 +77,8 @@ _PANEL_BLOCKER_WORDS = {"self_update": i18n.Sentence("an update of the panel"),
                         "restore": i18n.Sentence("a restore of the panel"),
                         "full_backup": i18n.Sentence("a full backup of the panel"),
                         "db_repair": i18n.Sentence("a database repair of the panel"),
-                        "game_restore": i18n.Sentence("a restore of a game server from its backup")}
+                        "game_restore": i18n.Sentence("a restore of a game server from its backup"),
+                        "stopped_job": i18n.Sentence("a wipe, reset or update of a game server")}
 
 # A running job's phase as words. The raw token ("stopping", "arming") went into the translated
 # "{host} is already being rebooted ({phase})." as written.
@@ -132,12 +133,21 @@ def row_gave_up(d, now, rollback=False, after=ROW_GIVE_UP):
     return "failed", "it could not be read or restored for an hour after the reboot; check the server"
 
 
-def blocked_sentence(blockers):
-    """Why a reboot may not run now: the work in flight, each piece named in a phrase of its own."""
-    what = [_PANEL_BLOCKER_WORDS[b["kind"]] if b["name"] == PANEL_NAME and b["kind"] in _PANEL_BLOCKER_WORDS
+def _work_words(blockers):
+    """The work in flight, each piece named in a phrase of its own (the first four)."""
+    return [_PANEL_BLOCKER_WORDS[b["kind"]] if b["name"] == PANEL_NAME and b["kind"] in _PANEL_BLOCKER_WORDS
             else i18n.Sentence(_BLOCKER_WORDS.get(b["kind"], _BLOCKER_OTHER).template, name=b["name"])
             for b in blockers[:4]]
-    return i18n.Sentence("Not now: {what} is running, and a reboot would cut it off.", what=what)
+
+
+def blocked_sentence(blockers):
+    """Why a reboot may not run now: the work in flight."""
+    return i18n.Sentence("Not now: {what} is running, and a reboot would cut it off.", what=_work_words(blockers))
+
+
+def delete_blocked_sentence(blockers):
+    """Why a host may not be deleted from the panel now: the work in flight on its game servers."""
+    return i18n.Sentence("Not deleted: {what} is running. Try again once it has finished.", what=_work_words(blockers))
 
 
 def shown(body):

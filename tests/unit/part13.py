@@ -128,7 +128,8 @@ class _Resp10:
         return self._code
 
     def read(self, n=-1):
-        return self._body
+        out, self._body = (self._body, b"") if n is None or n < 0 else (self._body[:n], self._body[n:])
+        return out
 
     def __enter__(self):
         return self
@@ -2376,7 +2377,7 @@ _CORE_STUBBED10 = ("_exec_local_shell", "_exec_local_argv", "_run_local", "run_c
                    "run_privileged", "helper_present", "_real_subprocess", "subprocess",
                    "_finish", "_kill_process_tree", "_tpool", "time", "paramiko",
                    "_ssh_connect_timeout", "_persist_host_key", "_close_key", "get_connection",
-                   "_drain_exec", "_collect_capped", "_ssh_mux_opts", "_resolve_ts_host",
+                   "_collect_capped", "_ssh_mux_opts", "_resolve_ts_host",
                    "_SSH_CM_DIR", "forget_remote_caches")
 _core_saved10 = {k: getattr(_sm_core, k) for k in _CORE_STUBBED10}
 _core_conns_saved10 = dict(_sm_core._connections)
@@ -2860,17 +2861,17 @@ try:
             if self.close_fails:
                 raise OSError("channel already gone")
 
-    _dx10 = _sm_core._drain_exec(_ExecChan10(out=[b"aaaa", socket.timeout(), b"bbbb", b"cccc"],
+    _dx10 = _sm_core._drain._drain_exec(_ExecChan10(out=[b"aaaa", socket.timeout(), b"bbbb", b"cccc"],
                                              err=[b"eeee", b"ffff", b"gggg"], rc=3),
                                  max_bytes=6)
     check("core drain: stdout and stderr each keep their first max_bytes and report truncation",
           _dx10 == (b"aaaabb", b"eeeeff", 3, True), repr(_dx10))
-    _dx_eof10 = _sm_core._drain_exec(_ExecChan10(out=[b"x", b""], err=[b""], rc=0))
+    _dx_eof10 = _sm_core._drain._drain_exec(_ExecChan10(out=[b"x", b""], err=[b""], rc=0))
     check("core drain: an empty read ends that stream's pass without losing what came before",
           _dx_eof10 == (b"x", b"", 0, False), repr(_dx_eof10))
     _silent10 = _ExecChan10(exit_ready=False, close_fails=True)
     _t0_10 = time.monotonic()
-    _dx_idle10 = _sm_core._drain_exec(_silent10, idle_limit=0.05)
+    _dx_idle10 = _sm_core._drain._drain_exec(_silent10, idle_limit=0.05)
     check("core drain: a remote that sends nothing and never exits is given up on as rc -1",
           _dx_idle10[2] == -1 and b"no output and no exit status" in _dx_idle10[1]
           and _silent10.closed == 1 and time.monotonic() - _t0_10 < 3, repr(_dx_idle10))
@@ -2906,7 +2907,8 @@ try:
             return self.stdin, NS(channel="CHAN"), NS()
 
     _drain_args10 = []
-    _sm_core._drain_exec = lambda chan, idle_limit=None: (
+    _drain_real10 = _sm_core._drain._drain_exec
+    _sm_core._drain._drain_exec = lambda chan, idle_limit=None, **_bounds: (
         _drain_args10.append((chan, idle_limit)) or (b" out \n", b"err\n", 0, True))
     _xc10 = _ExecClient10()
     _sm_core.get_connection = lambda server, **kw: _xc10
@@ -2917,7 +2919,8 @@ try:
         _cap_soff10()
     _sm_core.get_connection = lambda server, **kw: _ExecClient10(fail=True)
     _rc_fail10 = _try10(_sm_core.run_command, _REMOTE10, "id -u", sudo=False)
-    _core_restore10("_drain_exec", "get_connection")
+    _core_restore10("get_connection")
+    _sm_core._drain._drain_exec = _drain_real10
     check("core run_command: sudo=True on a remote is `sudo bash -c` around the whole command",
           _exec_seen10[0] == (_sm_core._R20A_SUDO_C + "sudo bash -c " + _shlex10.quote("id -u"), 12)
           and _exec_seen10[1] == ("id -u", 30), repr(_exec_seen10))

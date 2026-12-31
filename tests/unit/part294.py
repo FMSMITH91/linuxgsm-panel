@@ -568,11 +568,11 @@ finally:
     _drop272(_bmids294)
 _at294 = {k: _bmsh294.find(m) for k, m in (("fetch", "minecraft-client-1.21.5.jar.part"), ("pull", "ADDON_PULL_FAILED"),
                                             ("record", "/addon.json.new"), ("tidy", "/minecraft-client-*.jar; do"),
-                                            ("page", "/web/index.html"))}
-check("BlueMap update: the client file is fetched before the image, and the old jar and page are removed only after "
-      "the image is pulled and the record written (before, a failed pull left BlueMap without them)",
+                                            ("page", "/web/index.html"), ("watch", "echo ADDON_DIED"))}
+check("BlueMap update: the client file is fetched before the image, the old page removed only after the image is "
+      "pulled and the record written, and the old jar only after the new BlueMap has stayed up (a rollback needs it)",
       _bmr294.status_code == 202 and min(_at294.values()) >= 0
-      and _at294["fetch"] < _at294["pull"] < _at294["record"] < _at294["tidy"] < _at294["page"], repr(_at294))
+      and _at294["fetch"] < _at294["pull"] < _at294["record"] < _at294["page"] < _at294["watch"] < _at294["tidy"], repr(_at294))
 
 _bmdir294 = os.path.join(_TMP294, "bm", "addon")
 _bmfiles294 = ("minecraft-client-1.21.4.jar", "minecraft-client-1.21.5.jar")

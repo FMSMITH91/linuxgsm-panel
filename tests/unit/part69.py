@@ -536,6 +536,7 @@ _prog69 = (_es69("{n} player is connected to {name}.", "{n} players are connecte
            + _cut47(_BK69, "function _discT(") + "\n" + _cut47(_BK69, "function fbPlayersDialog(") + "\n"
            + "".join(_cut47(_NG69, h) + "\n" for h in ("function _rbEl(", "function _rbName(", "function _rbHost("))
            + _cut47(_NG69, "window.rebootNagRender = function(") + "\n"
+           "window.dialogShell = ov => () => ov.remove();\n"
            "function _rbButton(){ return new El('button'); }\nwindow.LOCAL_HOST_ID = 7;\n"
            "function whoOf(){ var ov = document.body.children.pop(); var body = ov.children[0].children[1];\n"
            "  return said(body.children[0]); }\n"

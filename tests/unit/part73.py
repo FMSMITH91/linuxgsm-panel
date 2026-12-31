@@ -306,6 +306,7 @@ def _held73(detail_at, rollback=False):
         _patch(_hr73, "_scope_ready", lambda remote, row, now: True)
         _patch(_hr73, "_set_rr", lambda g, row: None)
         _patch(_hr73, "_finish", lambda remote, recs, now, rb: finished.append(now))
+        _patch(_hr73, "_still_planned", lambda g, row: True)     # no stored row here
         with _p9.app_context():
             for now, detail in detail_at:
                 _patch(_hr73, "safe_start", lambda remote, g, _d=detail: ("wait", _d))

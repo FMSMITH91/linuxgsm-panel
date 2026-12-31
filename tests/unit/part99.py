@@ -104,25 +104,26 @@ check("config read: a read that did not happen answers raw \"\" with an error (t
 _SF99 = _read99("panel", "static", "js", "server_files.js")
 _name99 = "raw config editor: a failed re-read after a settings save"
 _out99 = _js99(_name99, (
-    "var serverId = 1; function _tr(s){ return s; }\n"
-    + _line_or99(_SF99, "var _r26c_rawRead") + "\n"), (
+    "var serverId = 1; function _tr(s){ return s; } document.querySelectorAll = () => [];\n"
+    + _line_or99(_SF99, "var _r26c_rawRead") + "\n" + _line_or99(_SF99, "var _r29j_rawShown") + "\n"), (
     "function _lg264PlayersHtml(", "function _lg264Tf2Html(", "function _lgcPzWarnShow(", "function loadConfig(",
     "function refreshRawConfig(",
-    "function _r26c_rawStale(", "function saveRaw("), (
+    "function _r26c_rawStale(", "function saveRaw(", "function _r29j_rawText(", "function _r29j_rawBehind(",
+    "function _cfgTyped(", "function _cfgRetype(", "function _rawFill("), (
     "  const out = {}, ta = document.getElementById('cfg-raw'), msg = document.getElementById('cfg-raw-msg');\n"
     "  const good = {groups: [], raw: 'port=\"27015\"\\n'};\n"
     "  const save = async () => { sent = []; reply({success: true}); saveRaw(); await settle();\n"
     "    return sent.filter(s => s[1]).map(s => s[1].raw); };\n"
     "  for (const [k, d, ok] of [['route', " + _json99.dumps(_R99.get("cfg", (0, {}))[1]) + "],\n"
     "                            ['500', " + _json99.dumps(_E99) + ", false], ['rejected', undefined]]) {\n"
-    "    _r26c_rawRead = 'unread'; msg.textContent = '';\n"
+    "    _r26c_rawRead = 'unread'; _r29j_rawShown = null; msg.textContent = '';\n"
     "    reply(good); loadConfig(); await settle();\n"
     "    reply(d, ok); refreshRawConfig(); await settle();\n"
     "    out[k] = {text: ta.value, msg: msg.className, posted: await save()}; }\n"
-    "  _r26c_rawRead = 'unread'; ta.value = '';\n"
+    "  _r26c_rawRead = 'unread'; _r29j_rawShown = null; ta.value = '';\n"
     "  reply(" + _json99.dumps(_R99.get("cfg", (0, {}))[1]) + "); loadConfig(); await settle();\n"
     "  out.unread = {text: ta.value, posted: await save()};\n"
-    "  _r26c_rawRead = 'unread';\n"
+    "  _r26c_rawRead = 'unread'; _r29j_rawShown = null;\n"
     "  reply(good); loadConfig(); await settle(); reply({groups: [], raw: 'b=2\\n'});\n"
     "  refreshRawConfig(); await settle(); out.good = {text: ta.value, posted: await save()};\n"
     "  reply({groups: [], raw: ''}); loadConfig(); await settle(); out.empty = await save();\n"

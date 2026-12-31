@@ -40,14 +40,14 @@ import time
 import uuid
 
 from panel.core import i18n, runtime_stats
-from panel.services import reboot_words as _rw, stopped_servers as _stopped
+from panel.services import queued_work as _queued, reboot_after as _after, reboot_words as _rw, stopped_servers as _stopped
 from panel.core.config import _r15a_cfg_int, load_config
 from panel.core.panel_state import (_expected_offline, _full_backup_lock,
                                     _host_reboots, _hr_lock, _install_jobs, _install_lock,
-                                    _monitor_state, _reboot_awaiting, _reboot_when_empty, _rwe_lock,
+                                    _answered_since, _reboot_awaiting, _reboot_when_empty, _rwe_lock,
                                     live_actions as _q_live_actions, r36j_route_jobs,
                                     register_remote_state)
-from panel.db.models import AuditLog, GameServer, RemoteServer, db, row_label
+from panel.db.models import GameServer, RemoteServer, db, row_label
 from panel.ops import ssh_manager as _sm
 from panel.ops import system_ops as so
 from panel.security.auth import log_action
@@ -569,8 +569,10 @@ def _panel_host_blockers():
     # game_restore: a game server being restored from a backup, on any host: the panel process runs
     # that restore (stop, unpack, switch over, start), so rebooting the panel's own host cuts it off
     # part way, as a panel restart would (panel_host_busy refuses those for the same reason).
+    # stopped_job: a wipe, a world reset or a nightly update of a game server, on any host: likewise.
     held = {"restore": _bk.restore_pending(), "full_backup": _full_backup_lock.locked(),
-            "db_repair": so._r30a_repair_starting(), "game_restore": _grs.restore_running()}
+            "db_repair": so._r30a_repair_starting(), "game_restore": _grs.restore_running(),
+            "stopped_job": _stopped.running()}
     out.extend(_rw.panel_blocker(kind) for kind, on in held.items() if on)
     return out
 
@@ -997,7 +999,7 @@ def _arm_now(remote, actor, origin, ident, hours):
         if fresh and ident is None:
             return None
         if fresh:
-            info = {"by": _actor_name(actor), "since": now, "origin": origin,
+            info = {"by": _actor_name(actor), "user_id": getattr(actor, "id", None), "since": now, "origin": origin,
                     "expires": (now + hours * 3600) if hours else None,
                     "boot": ident.get("boot"), "waiting_on": None, "checked_at": None,
                     "unknown_since": None, "reminded": False, "bounces": 0, "not_before": 0}
@@ -1180,6 +1182,9 @@ class _Job:
                     _host_reboots.pop(self.remote_id, None)
 
     def _undo_safely(self, reason):
+        # Not only in rollback(), which a host with no plan rows never reaches: kept, its "unreachable" alert stayed
+        # quiet until the panel restarted.
+        _reboot_awaiting.pop(self.remote_id, None)
         try:
             with self.app.test_request_context():
                 if plan_rows(self.remote_id):
@@ -1408,6 +1413,7 @@ class _Job:
         for gs in rows:
             p = probes.get(gs.id) or dict(_UNREAD)
             p = self._rearm_leftover(gs, p)
+            _queued.drop_refused_power(self.app, gs)    # a queued stop decides who stays stopped after the boot
             owner, why = classify(gs, p)
             if owner is None:
                 unread += why == "unreadable"
@@ -1443,13 +1449,13 @@ class _Job:
             if e is None:
                 continue
             _set_rr(gs, self._record(e, now))
-            _expected_offline[gs.id] = float("inf")
         db.session.commit()
+        # Only once the plan is stored: a refused write has no row, so nothing would ever end the hold.
         others = [gs.id for gs in rows if not any(x["id"] == gs.id for x in self.entries)]
         if others:
             _mon._mark_host_expected_offline(self.remote_id)
-            for e in self.entries:
-                _expected_offline[e["id"]] = float("inf")
+        for e in self.entries:
+            _expected_offline[e["id"]] = float("inf")
         self._phase("stopping")
 
     def _record(self, e, now):
@@ -1651,8 +1657,8 @@ class _Job:
         e = self._entry(gs, owner, probe)
         self.entries.append(e)
         _set_rr(gs, self._record(e, time.time()))
-        _expected_offline[gs.id] = float("inf")
         db.session.commit()
+        _expected_offline[gs.id] = float("inf")     # once stored, as _commit_plan
         self._disarm_all()
         return e
 
@@ -1682,9 +1688,17 @@ class _Job:
             _reboot_awaiting.pop(self.remote_id, None)
             with _hr_lock:
                 self.job["sent"] = None
+            if not plan_rows(self.remote_id):       # nothing to undo, so rollback() would say nothing
+                self._not_sent(reason)
             rollback(self.remote_id, reason, wait=75)
             return
         self._phase("rebooting")
+
+    def _not_sent(self, reason):
+        """Take back "Rebooting <host>" for a host with no server in the plan: its reboot was not sent."""
+        log_action(self._user(), "remote_reboot", target=self.remote.name, success=False,
+                   detail="not rebooted: %s" % reason, actor=None if self.actor_id else self.by, remote=self.remote)
+        self._finish_note(False, "%s was not rebooted: %s." % (_host_label(self.remote), reason))
 
     def _outcomes(self):
         words = []
@@ -1964,7 +1978,7 @@ def _new_boot(remote, recs, meta, ident, now):
         # work (another host's starts) can take minutes, and it would put the boot too early and
         # make "within" false. The read is a moment before this, so this is never too early.
         _mark_all(recs, boot_seen=max(sent, time.time() - float(ident.get("uptime") or 0)))
-        _reboot_awaiting[remote.id] = {"sent": sent, "back": now}
+        _answered_since(remote.id, sent, now)
         _rbhold_remark_unplanned(remote.id)
     up = float(ident.get("uptime") or 0)
     if not ((up >= SETTLE_UPTIME and ident.get("state") != "starting") or up >= SETTLE_UPTIME_MAX):
@@ -1974,22 +1988,45 @@ def _new_boot(remote, recs, meta, ident, now):
 
 
 def _act(remote, recs, now, rollback_):
-    """Run each pending row's restore step; when none is pending any more, finish the plan."""
-    for gs, d in recs:
-        if d.get("restore") != "pending":
-            continue
-        before = dict(d)
-        res = _act_one(remote, gs, d, now, rollback_) or _rw.row_gave_up(d, now, rollback_)
-        if res is not None:
-            d["restore"], d["result"] = res
-            # When this row was confirmed — after its probe or its start returned, which the tick's
-            # `now` is not: what the summary's "running again within" measures.
-            d["back_at"] = time.time()
-        if d != before:
-            _set_rr(gs, d)
-            db.session.commit()
-    if all(d.get("restore") != "pending" for _gs, d in recs):
+    """Run each pending row's restore step; when none is pending any more, finish the plan.
+
+    Each row is read again before its step and before its result is stored: the rows ahead of it take minutes, and
+    a person's Stop, Start or Autostart meanwhile takes a server out of the plan (exclude_row). It stays out.
+    """
+    recs = [(gs, d) for gs, d in recs if _act_row(remote, gs, d, now, rollback_)]
+    if recs and all(d.get("restore") != "pending" for _gs, d in recs):
         _finish(remote, recs, now, rollback_)
+
+
+def _act_row(remote, gs, d, now, rollback_):
+    """One row's restore step, stored when it changed something. -> whether the plan still holds the row."""
+    if not _still_planned(gs, d):
+        return False
+    if d.get("restore") != "pending":
+        return True
+    before = dict(d)
+    res = _act_one(remote, gs, d, now, rollback_) or _rw.row_gave_up(d, now, rollback_)
+    if not _still_planned(gs, d):
+        return False
+    if res is not None:
+        d["restore"], d["result"] = res
+        # When this row was confirmed — after its probe or its start returned, which the tick's
+        # `now` is not: what the summary's "running again within" measures.
+        d["back_at"] = time.time()
+    if d != before:
+        _set_rr(gs, d)
+        db.session.commit()
+    return True
+
+
+def _still_planned(gs, d):
+    """Whether the stored row of `gs` still holds the plan `d` was read from (not a person's since, nor deleted)."""
+    from panel.db.models import still_held
+    if not still_held(gs):
+        return False
+    db.session.refresh(gs)
+    held = rr(gs)
+    return bool(held) and held.get("plan") == d.get("plan")
 
 
 def _act_one(remote, gs, d, now, rollback_):
@@ -2124,44 +2161,13 @@ def _after_start(remote, gs):
         _log.debug("after-start bookkeeping failed for %s", row_label(gs, "id"), exc_info=True)
 
 
-def _after_plan(gs, d, rollback_):
-    """Record a row its plan no longer holds as the summary says it is, for the monitor.
-
-    As the summary says, whatever this process saw of it while the plan held it (a panel restart
-    mid-plan records the held servers as first seen down): from here on the monitor's own port
-    check holds the summary to its word.
-    """
-    _expected_offline[gs.id] = time.time() + GRACE_AFTER_CLEAR
-    if d.get("restore") == "failed":
-        _monitor_state["servers"][gs.id] = False   # the summary said so; no "went offline" too
-        # ...and since the summary announced it down, its return is news: "back online" pages.
-        _monitor_state["server_unannounced"].pop(gs.id, None)
-    elif d.get("result") == "stopped":
-        # The summary says it stays stopped: down, and its return is no news. Not left to a sweep:
-        # one that never saw it down while the plan held it (no port scan) would page "went offline
-        # unexpectedly" when the window set above ends.
-        _monitor_state["servers"][gs.id] = False
-        _monitor_state["server_unannounced"][gs.id] = True
-    else:
-        # The summary says it is running again: recorded up, so a port still shut when the window
-        # ends pages "went offline unexpectedly", once, and its return "back online". The window
-        # (the monitor's 180 s from now) is for a game whose port opens a little after its session
-        # does, and a crash inside it still pages when it ends. A rollback counts an Autostart
-        # server back once its lock is in place, and LinuxGSM's monitor starts it within 5 min:
-        # that one is given NOT_BACK_AFTER first.
-        _monitor_state["servers"][gs.id] = True
-        _monitor_state["server_unannounced"].pop(gs.id, None)
-        if rollback_ and d.get("result") == "autostart":
-            _expected_offline[gs.id] += NOT_BACK_AFTER
-
-
 def _finish(remote, recs, now, rollback_):
     """Every row resolved: one summary, the audit row, and the rows cleared."""
     text, ok = _summary(remote, recs, now, rollback_)
     quiet = any(d.get("quiet") for _g, d in recs)
     for gs, d in recs:
         gs.reboot_restore = None
-        _after_plan(gs, d, rollback_)
+        _after.after_plan(gs, d, rollback_, time.time())
     db.session.commit()
     log_action(None, "remote_reboot_rollback" if rollback_ else "remote_reboot_restore",
                target=remote.name, detail=text, success=ok, actor="system", remote=remote)
@@ -2243,7 +2249,7 @@ def _bare_job_step(remote, job, now):
 def _bare_answered(remote, job, ident, now, sent):
     """(text, ok) once the bare job has an answer, else None."""
     if job.get("boot") and ident["boot"] != job["boot"]:
-        _reboot_awaiting[remote.id] = {"sent": sent, "back": now}
+        _answered_since(remote.id, sent, now)
         _rbhold_remark_unplanned(remote.id)
         # From the uptime as read just now, not the tick's `now` (see _new_boot).
         boot = time.time() - float(ident.get("uptime") or 0)
@@ -2377,8 +2383,14 @@ def _wait_one(app, rid, now):
         return
     census = host_player_state(remote)
     _note_census(rid, info, census, ident, now)
-    if census["state"] == "idle":
-        _fire_wait(app, remote)
+    if census["state"] != "idle":
+        return
+    why = _queued.reboot_refusal(info.get("user_id"), remote)       # the person who asked may still reboot it
+    if why:
+        _drop_wait(remote, "queued reboot %s" % why, success=False)
+        notifications.notify("host_reboot", "Host reboot", "The queued reboot of %s was %s." % (_host_label(remote), why))
+        return
+    _fire_wait(app, remote)
 
 
 def _wait_entry(rid):
@@ -2473,12 +2485,12 @@ def _still_on(on):
     return ", ".join(parts)
 
 
-def _drop_wait(remote, why):
+def _drop_wait(remote, why, success=True):
     with _rwe_lock:
         info = _reboot_when_empty.pop(remote.id, None)
     if info is None:
         return
-    log_action(None, "reboot_when_empty_drop", target=remote.name, detail=why,
+    log_action(None, "reboot_when_empty_drop", target=remote.name, detail=why, success=success,
                actor=info.get("by") or "system", remote=remote)
 
 
@@ -2514,37 +2526,4 @@ def resume_reboot_state(app):
                 _reboot_awaiting[gs.remote_id] = {"sent": d["sent"], "back": None}
 
 
-_WAIT_ACTIONS = ("reboot_when_empty_arm", "reboot_when_empty_cancel", "reboot_when_empty_fire",
-                 "reboot_when_empty_drop", "reboot_when_empty_expire", "remote_reboot")
-
-
-def announce_dropped_waits(app):
-    """Tell the operator about every 'reboot when empty' this restart dropped.
-
-    The wait lives in memory, so a panel restart (an update, a crash) ends it — on purpose: no
-    surprise reboot survives a restart. It used to end silently. A host whose newest wait-related
-    audit row is an arm had one pending; each gets a notification and a reboot_when_empty_drop row.
-    """
-    from datetime import timedelta
-    from panel.core.clock import utcnow
-    hours = wait_max_hours() or 24 * 7
-    with app.test_request_context():
-        since = utcnow() - timedelta(hours=hours)
-        newest = {}
-        for a in (AuditLog.query.filter(AuditLog.action.in_(_WAIT_ACTIONS),
-                                        AuditLog.remote_id.isnot(None),
-                                        AuditLog.timestamp >= since)
-                  .order_by(AuditLog.id).all()):
-            newest[a.remote_id] = a
-        for rid, a in newest.items():
-            if a.action != "reboot_when_empty_arm":
-                continue
-            remote = db.session.get(RemoteServer, rid)
-            if remote is None:
-                continue
-            log_action(None, "reboot_when_empty_drop", target=remote.name,
-                       detail="the panel restarted", actor=a.username or "system", remote=remote)
-            notifications.notify("host_reboot", "Reboot wait cancelled",
-                                 "The panel restarted, so the pending 'reboot when everyone has "
-                                 "left' for %s was cancelled. Ask again from its Power card if you "
-                                 "still want it." % _host_label(remote))
+announce_dropped_waits = _after.announce_dropped_waits     # app.main calls it here, before the workers start

@@ -261,6 +261,7 @@ def _held76(ticks):
         _patch(_hr76, "_scope_ready", lambda remote, row, now: True)
         _patch(_hr76, "_set_rr", lambda g, row: None)
         _patch(_hr76, "_finish", lambda remote, recs, now, rb: finished.append(now))
+        _patch(_hr76, "_still_planned", lambda g, row: True)     # no stored row here
         with _p9.app_context():
             for now, said in ticks:
                 _patch(_hr76, "safe_start", lambda remote, g, _s=said: _s)

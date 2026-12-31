@@ -612,7 +612,9 @@ _out53 = _node53(_name53, _SETTLE53 + (
     # Only the _openSeq line is conditional: unparenthesised, the `if` took the whole stub prefix
     # (window, fetch, syncGutter) with it when _openSeq was renamed, and node failed on THAT.
     + (_SF53[_SF53.index("var _openSeq"):_SF53.index("\n", _SF53.index("var _openSeq"))]
-       if "var _openSeq" in _SF53 else "")) + "\n" + _cut47(_SF53, "function openFile(") + "\n" + (
+       if "var _openSeq" in _SF53 else "")) + "\n" + "".join(
+        _cut47(_SF53, h) + "\n" for h in ("function openFile(", "function _edEdited(", "function _openRead(", "function _openShow(")) + (
+    "var _edShown; global.discardFirst = (dirty, go) => go(); function _r12c_markOpenFile(){}\n"
     "(async () => { openFile('a.cfg'); openFile('b.cfg');\n"
     "  pending['b.cfg']('B'); await settle(); pending['a.cfg']('A'); await settle();\n"
     "  console.log(JSON.stringify({curFile, text: els.editor.value})); })();\n"))

@@ -433,7 +433,7 @@ _out56 = _node56(_name56, _DOM56 + (
     "const ES = %s; global.t = s => (Object.prototype.hasOwnProperty.call(ES, s) ? ES[s] : s);\n"
     "global._discT = global.t; global.toast = () => 0; global.bkMsg = () => 0; global.fbStart = () => 0;\n"
     "global._doServerAction = () => 0; global.showPendingBanner = () => 0;\n"
-    "global._esc = s => String(s);\n" % _json56.dumps(_es_for56(_SA56, _RMB56))
+    "global._esc = s => String(s); global.dialogShell = ov => () => ov.remove();\n" % _json56.dumps(_es_for56(_SA56, _RMB56))
     + (_cut47(_SA56, "function _r12c_el(") if "function _r12c_el(" in _SA56 else "") + "\n"
     + _cut47(_SA56, "function actionPlayersDialog(") + "\n"
     + _cut47(_RMB56, "function fbPlayersDialog(") + "\n"
@@ -709,7 +709,8 @@ _out56 = _node56(_name56, (
     "global.fetch = () => Promise.resolve({json: () => Promise.resolve({error: 'File too large'})});\n"
     + ("var _openSeq = 0;\n" + _cut47(_SF56, "function _r12c_markOpenFile(") + "\n"
        if "function _r12c_markOpenFile(" in _SF56 else "var _openSeq = 0;\n")
-    + _cut47(_SF56, "function openFile(") + "\n"
+    + "".join(_cut47(_SF56, h) + "\n" for h in ("function openFile(", "function _edEdited(", "function _openRead(", "function _openShow("))
+    + "var _edShown; global.discardFirst = (dirty, go) => go();\n"
     "(async () => { openFile('big.bin'); await settle();\n"
     "  console.log(JSON.stringify({cur: curFile, lit: rows.filter(r => r.on).map(r => r.p)})); })();\n"))
 if _out56 is not None:

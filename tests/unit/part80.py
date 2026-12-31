@@ -195,6 +195,7 @@ def _raised_rows80(client, rid, sid, cid):
     _p9_patch(_p9_sd, "send_console_command", _down80)
     _p9_patch_sm("moderate", _down80)
     _p9_patch(_p9_rv, "remote_ufw_open_port", _down80)
+    _p9_patch(_p9_rv, "_r1231_quiet", lambda *a: None)     # the rate limits read before it (part358)
     _p9_patch(_p9_sf, "_write_refused", lambda *a, **k: None)
     _p9_patch(_p9_sf, "add_cron_job", _down80)
     for url, body in (("/api/command/%d" % sid, {"command": "status"}),

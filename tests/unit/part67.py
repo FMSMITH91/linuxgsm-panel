@@ -525,6 +525,7 @@ def _act67(times):
         _patch(_hr67, "_act_one", lambda remote, g, row, now, rb: None)
         _patch(_hr67, "_set_rr", lambda g, row: None)
         _patch(_hr67, "_finish", lambda remote, recs, now, rb: finished.append(now))
+        _patch(_hr67, "_still_planned", lambda g, row: True)     # no stored row here
         with _p9.app_context():
             for now in times:
                 _hr67._act(NS(id=-67), [(gs, d)], now, False)

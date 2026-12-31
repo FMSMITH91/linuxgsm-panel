@@ -25,7 +25,7 @@ Back to the [README](README.md). Who may do what: [permissions.md](permissions.m
 
 ## Backups
 
-- One-click and scheduled backups of the panel (database, settings, keys) and of each game server, with retention, download and restore. Busy servers queue, and a backup that cannot fit on disk does not start.
+- One-click and scheduled backups of the panel (database, settings, keys) and of each game server, with retention, download and restore. Busy servers queue, and a backup that cannot fit on disk does not start. Restoring a panel backup signs everyone out; accounts, passwords and 2FA go back to the backup's date.
 
 ## Access, security & hosts
 
@@ -49,7 +49,7 @@ is greyed with the reason rather than removed; close a section and it stays clos
 
 Every reboot the panel makes goes the same way:
 
-1. **Who is on.** With players on (or a count that can't be read), you choose **Wait: reboot when everyone has left** or **Reboot now**. Work a reboot would cut off (an install, a backup, an upgrade) refuses "now".
+1. **Who is on.** With players on (or a count that can't be read), you choose **Wait: reboot when everyone has left** or **Reboot now**. Work a reboot would cut off (an install, a backup, an upgrade) refuses "now". A waiting reboot is dropped, with a notice, when the person who asked may no longer reboot the host.
 2. **Stop cleanly.** On a forced reboot players are warned in-game (60, 30 and 10 seconds) where the game can show a message, then each server gets LinuxGSM's graceful `stop`.
 3. **Reboot and bring back what was running.** Servers with Autostart come back through LinuxGSM's monitor about 5 minutes after boot; the panel starts running servers without Autostart (a setting turns this off). Stopped servers stay stopped.
 4. **One summary** in notifications says what came back and what did not.

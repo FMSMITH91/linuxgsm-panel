@@ -42,8 +42,8 @@ panel's own host. A site goes online only once a superadmin has installed the we
 ## One account and one container per site
 
 Each site runs under its own account (`ws` followed by the site's number), in rootless Podman, from an
-image the panel builds on the host from a base pinned by digest in the signed catalog (see "Images built on the
-host" below). The container runs as that account's own user,
+image the panel builds on the host from a base pinned by digest, in the signed catalog or by the panel's own
+resolve of a newer one (see "Images built on the host" and "Newer releases from their publishers" below). The container runs as that account's own user,
 with every capability dropped, no new privileges, a read-only system and limits on memory (no swap), processes
 and open files. Its server listens only on the host's loopback address, and it refuses any request that
 does not carry the web proxy's secret token, so another account on the host cannot reach it directly.
@@ -175,7 +175,8 @@ minutes before it is stopped.
 ## The web proxy
 
 One web proxy (Caddy) per host owns ports 80 and 443 while at least one site is enabled. It is
-downloaded from Caddy's own release, checked against the sha256 in the signed catalog, and runs as its
+downloaded from Caddy's own release, checked against its sha256 (in the signed catalog, or the one GitHub records for a newer
+release the panel resolved: "Newer releases from their publishers" below), and runs as its
 own system user with only the right to bind low ports. Its admin interface is off. Any request for a name
 it does not serve, including the bare IP address, is closed, so the panel itself is never reachable
 through it.
@@ -274,8 +275,8 @@ other account. They are never on a command line, in a unit file, in the journal 
 
 ## Pinned images and downloads
 
-Every image and download a site uses is pinned in the signed catalog (`panel/addon_images/catalog.json`,
-section `sites`): images by sha256 digest, downloads by sha256 and an https address on a fixed list of
+Every image and download a site uses is pinned, in the signed catalog (`panel/addon_images/catalog.json`,
+section `sites`) or by the panel's own resolve of the publisher's newer release: images by sha256 digest, downloads by sha256 and an https address on a fixed list of
 hosts. A refused catalog changes nothing. A new upstream release reaches panels with no change to this
 repository: each pin names in the catalog's `upstream` section what it follows, and each panel resolves it
 from the publisher itself ("Newer releases from their publishers", below). CI scans what the sites run with Trivy and fails on a High or
@@ -291,7 +292,7 @@ issue, scoped to the package (and, where it can be, the file) it is in, with its
 after which the scan fails again (OWASP Vulnerable Dependency Management Cheat Sheet, cases 2 and 5). For the
 websites:
 
-- **npm's bundled tar, in the Node.js images (until 2026-12-31).** CVE-2026-140118, CVE-2026-140119,
+- **npm's bundled tar, in the Node.js images (until 2027-01-07).** CVE-2026-140118, CVE-2026-140119,
   CVE-2026-140229, CVE-2026-140230, CVE-2026-140231, CVE-2026-140234, CVE-2026-140235, CVE-2026-140236,
   CVE-2026-140238, CVE-2026-140239, CVE-2026-140240, CVE-2026-140241, CVE-2026-140244, CVE-2026-140245,
   CVE-2026-140246, CVE-2026-140247, CVE-2026-140248, CVE-2026-140249, CVE-2026-140250, CVE-2026-140251 and
