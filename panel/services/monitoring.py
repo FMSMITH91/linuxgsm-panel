@@ -753,8 +753,30 @@ def _record_metric_samples(app):
                             {r.id for r in rows_still_held({gs.remote for gs in live
                                                             if gs.remote is not None})})
         if rows:
-            db.session.add_all(rows)
+            _save_samples(rows)
+
+
+def _save_samples(rows):
+    """Save one pass's samples in one commit; when one holds a number SQLite cannot store, all but that one.
+
+    The sampled figures come from the hosts and their games, so one absurd value must not cost every other
+    server and host its history for that minute.
+    """
+    try:
+        db.session.add_all(rows)
+        db.session.commit()
+        return
+    except OverflowError:
+        db.session.rollback()
+    lost = 0
+    for row in rows:
+        try:
+            db.session.add(row)
             db.session.commit()
+        except OverflowError:
+            db.session.rollback()
+            lost += 1
+    _log.warning("usage history: %d sample(s) held a number that cannot be stored and were left out", lost)
 
 
 def _metric_sample_row(sid, now, m):

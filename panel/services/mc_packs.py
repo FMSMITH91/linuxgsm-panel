@@ -257,8 +257,10 @@ def java_mc_version(files, game_type):
     return v if _mr.valid_mc_version(v) else None
 
 
-def paper_jar_version(server, user):
-    """The Minecraft release in the version.json inside a Paper server's paper.jar, or None.
+def paper_jar_version(server, user, unread=None):
+    """The Minecraft release in the version.json inside a Paper server's paper.jar, None when it has none.
+
+    `unread` is the answer when the host did not run the read to its end, which says nothing about the jar.
 
     For a Paper build that writes no version_history.json (Paper 26.3 on the test host): the
     plugin browser read only that file and showed "version unknown". One read as the game account,
@@ -266,14 +268,15 @@ def paper_jar_version(server, user):
     """
     if not _smc.game_idents_ok(user):
         return None
-    sh = (_sf_sh(user) + '[ -n "$sf" ] && unzip -p "$sf/paper.jar" version.json 2>/dev/null | head -c %d'
-          % _FILE_MAX)
+    sh = (_sf_sh(user) + '[ -n "$sf" ] && unzip -p "$sf/paper.jar" version.json 2>/dev/null | head -c %d; '
+          % _FILE_MAX + "printf '\\n%s\\n' " + _E)
     try:
         out, _, _ = _smc.shell_as_game_user(server, user, sh, timeout=15)
     except Exception:
-        return None
-    v = _jar_id(out)
-    return v if _mr.valid_mc_version(v) else None
+        return unread
+    text, done, _rest = (out or "").partition(_E)
+    v = _jar_id(text)
+    return v if _mr.valid_mc_version(v) else (None if done else unread)
 
 
 def read_java(server, user, selfname, game_type):

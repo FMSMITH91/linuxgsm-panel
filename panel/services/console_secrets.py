@@ -36,7 +36,7 @@ import re
 import time
 
 from panel.core.panel_state import register_server_state
-from panel.ops import ssh_manager as _sm
+from panel.ops import cfg_text, ssh_manager as _sm
 
 MASK = "********"
 
@@ -117,6 +117,23 @@ def _maskable(value):
     return len(value) >= _MIN_VALUE and value.strip().lower() not in _NOT_SECRET and "${" not in value
 
 
+def _shown_forms(setting, known):
+    """The texts a secret `setting` may be printed as, of those worth masking.
+
+    As written, and as bash leaves it when it refers to a name nothing sets (`Pa$word1` starts the game with
+    `Pa`); a value over several lines by its lines, since the console is masked line by line.
+    """
+    return [part for value in (setting.value, cfg_text.bash_value(setting, known)) for part in value.split("\n")
+            if _maskable(part)]
+
+
+def _found_values(texts):
+    """Every text a secret setting in the config `texts` may be printed as (_shown_forms), as a set."""
+    rows = [(i, s) for i, text in enumerate(texts) for s in cfg_text.read_settings(text)]
+    known = cfg_text.known_names(s for _i, s in rows)
+    return {part for i, s in rows if _is_secret_key(s.key, i in _SECRETS_FILES) for part in _shown_forms(s, known)}
+
+
 def secret_values(texts):
     """The secret values in an instance's LinuxGSM config texts (lgsm_cfg_texts' list), as a set.
 
@@ -125,9 +142,7 @@ def secret_values(texts):
     """
     if sum(len(text) for text in texts or ()) > _MAX_CFG:
         return {str(n) for n in range(_MAX_VALUES + 1)}
-    found = {value for i, text in enumerate(texts or ())
-             for key, value in _sm._parse_cfg(text).items()
-             if _is_secret_key(key, i in _SECRETS_FILES) and _maskable(value)}
+    found = _found_values(texts or ())
     return set(itertools.islice(found, _MAX_VALUES + 1))
 
 

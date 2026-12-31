@@ -236,6 +236,13 @@
         <span>FiveM needs a Cfx.re licence key: set sv_licenseKey in serverfiles/server.cfg, then start the server.</span>
       </div>
       {% endif %}
+      {# A `$name` nothing sets, inside a password: bash leaves it out (panel/ops/cfg_text.py). Shown by
+         loadConfig when the read names such settings (cut_secrets); never their values. #}
+      <div id="cfg-cut-secrets" class="alert alert-warning py-2 px-3 mb-2 small" role="alert" data-start-hidden>
+        <i class="bi bi-exclamation-triangle"></i>
+        <span>The game gets a shorter value than the file holds, because LinuxGSM reads a $ in it as the start of another setting's name. Type each of these again and save:</span>
+        <code id="cfg-cut-secrets-keys" data-no-i18n></code>
+      </div>
       <div id="cfg-loading" class="text-secondary small"><i class="bi bi-arrow-repeat"></i> Loading config…</div>
       <form id="cfg-form" data-start-hidden data-action="saveConfig" data-args='["@event"]' data-on="submit" data-cmpc-inst="{{ server.lgsm_name }}.cfg">
         {# Shown by loadConfig when the read kept this server's passwords and tokens from the viewer

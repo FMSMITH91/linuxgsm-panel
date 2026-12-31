@@ -10,7 +10,7 @@ import re
 import subprocess  # nosec B404 - every call site below passes an argv LIST, never a shell string
 from panel.core import i18n, terminal
 from panel.core.stdin_chunks import StdinChunks
-from panel.ops import folder_hold
+from panel.ops import cfg_text, folder_hold
 from panel.security import privileged as _priv
 import posixpath as _pp
 import unicodedata as _ud
@@ -50,25 +50,8 @@ _CFGFORM_HIDDEN_KEYS = frozenset({"logtimestamp", "logtimestampformat"})
 
 
 def _parse_cfg(text):
-    """Parse LinuxGSM-style `key="value"` lines (uncommented only) into a dict."""
-    out = {}
-    for line in (text or "").splitlines():
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        m = _CFG_LINE_RE.match(line)
-        if m:
-            key, val = m.group(1), m.group(2).strip()
-            if len(val) >= 2 and val[0] in "\"'" and val[-1] == val[0]:
-                dq, val = val[0] == '"', val[1:-1]
-                if dq:
-                    # What bash makes of a double-quoted value: `\` before one of \ " ` $ is
-                    # removed, before anything else it stays. The inverse of _cfg_dq_escape, so a
-                    # value the form saved reads back as typed (it used to come back with its
-                    # escaping, and saving it again escaped the escapes).
-                    val = re.sub(r'\\([\\"`$])', r"\1", val)
-            out[key] = val
-    return out
+    """The settings a LinuxGSM config text assigns, as bash reads them (panel/ops/cfg_text.py): {key: value}."""
+    return {s.key: s.value for s in cfg_text.read_settings(text)}
 
 
 # The account check is _core.game_idents_ok — the same one the command builder applies — and not
@@ -591,7 +574,7 @@ def _grouped_cfg_settings(default_text, merged, defaults, instance, common):
     """
     groups = []
     cur = None
-    for line in default_text.splitlines():
+    for line in default_text.split("\n"):     # only a newline ends a line, as for bash
         title = _cfg_section_title(line)
         if title is not None:
             cur = {"section": title, "settings": []}
@@ -667,16 +650,28 @@ def lgsm_read_config(server, user, selfname):
     merged.update(_parse_cfg(sect["SECRETS_COMMON"]))
     merged.update(_parse_cfg(instance_text))
     merged.update(_parse_cfg(sect["SECRETS_INSTANCE"]))
+    # A password bash cuts short is shown as the game gets it, and named (never printed) on the page.
+    cut = _cut_secrets([sect[t] for t in ("DEFAULT", "COMMON", "SECRETS_COMMON", "INSTANCE", "SECRETS_INSTANCE")])
+    merged.update({k: got for k, (_written, got) in cut.items()})
     settings = _curated_cfg_settings(merged, defaults, instance, common)
     groups = _grouped_cfg_settings(sect["DEFAULT"], merged, defaults, instance, common)
     out = {"path": inst, "raw": instance_text, "settings": settings, "groups": groups,
-           "players": _lg264_player_settings(merged, defaults, instance, common)}
+           "players": _lg264_player_settings(merged, defaults, instance, common), "cut_secrets": sorted(cut)}
     out.update(_lgc_read_flags(selfname, merged))
     # Each setting's help from _default.cfg's comments, and the file its value comes from.
     from panel.services import lgsm_cfg_form
     out.update(lgsm_cfg_form.annotate(groups, sect["DEFAULT"], {t: _parse_cfg(x) for t, x in sect.items()},
                                       selfname))
     return out
+
+
+def _cut_secrets(texts):
+    """The passwords, tokens and keys in `texts` (config files in sourcing order) that bash cuts short.
+
+    `Pa$word1` between double quotes is `Pa` to bash, which reads `$word1` as a variable nothing sets.
+    """
+    from panel.services import lgsm_cfg_form
+    return cfg_text.cut_settings(texts, lgsm_cfg_form.is_secret_name)
 
 
 def _lgc_read_flags(selfname, merged):
@@ -950,6 +945,7 @@ def lgc_pz_set_admin_password(server, user, selfname, only_if_default=True):
 LGSM_TIMESTAMPS_REFUSED = ("Turning LinuxGSM's log timestamps on freezes the live console, so the "
                            "panel only turns them off — nothing has been changed.")
 LGSM_CONFIG_UNREAD = "Could not read the current config — nothing has been changed."
+_CFG_UNSAFE_TAIL = "Edit it in the raw editor — nothing has been changed."
 _SECRETS_SHADOW_TAIL = ("here would not take effect. Edit it in that file — nothing has been "
                         "changed.")
 
@@ -961,7 +957,10 @@ def lgsm_write_config(server, user, selfname, updates, literal=False):
     alone. A change to a key that secrets-<selfname>.cfg also sets is refused: linuxgsm.sh sources
     that file after the instance cfg, so the write would say "Saved" and change nothing.
 
-    `literal`: the values are text, not configuration. `${name}` in one is written as those characters
+    A setting that holds a credential (lgsm_cfg_form.is_secret_name) is text: every `$` in it is written as
+    that character. In any other, `${name}` stays a reference, and so does `$name` when something sets that name.
+
+    `literal`: every value is text, not configuration. `${name}` in one is written as those characters
     instead of being kept live (_cfg_dq_escape), for a form open to people who may not read the config files:
     LinuxGSM sources every config into one shell, so a live `${steampass}` in a webhook's token sent that
     password to the webhook (OWASP Secrets Management Cheat Sheet, 2.3 "Access Control"). A value that is
@@ -978,44 +977,63 @@ def lgsm_write_config(server, user, selfname, updates, literal=False):
         return _lgc_write_config_locked(server, user, selfname, updates, literal)
 
 
-def _drop_unchanged_refs(server, user, selfname, updates):
-    """`updates` without the values that hold `$name` and are already in effect; None when that is unread."""
-    refs = [k for k, v in (updates or {}).items() if _CFG_PARAM_REF_RE.search(str(v))]
-    if not refs:
-        return updates
-    current = lgsm_get_values(server, user, selfname, refs)
-    if current is None:
+def _is_text_setting(key, literal=False):
+    """Whether a `$` in setting `key` is always that character: it holds a credential, or the save is `literal`."""
+    from panel.services import lgsm_cfg_form
+    return literal or lgsm_cfg_form.is_secret_name(key)
+
+
+def _refs_need_read(updates, literal):
+    """Whether a value in `updates` has a `$` that only the config files can settle: in text, or a bare `$name`."""
+    return any(_is_text_setting(k, literal) or bare
+               for k, v in updates.items() for _braced, bare in cfg_text.REF_RE.findall(str(v)))
+
+
+def _settle_refs(server, user, selfname, updates, literal):
+    """(the updates still to write, the names a bare `$name` may mean, the secrets bash cuts short), or None.
+
+    None when the config could not be read. The read is made only for a value whose `$` needs one. A value
+    written as text that is already in effect as posted is left out, so `${adminpassword}` in the file stays
+    live; one bash cuts short is not in effect as posted, so it is written.
+    """
+    if not _refs_need_read(updates, literal):
+        return updates, None, {}
+    texts = lgsm_cfg_texts(server, user, selfname)
+    if texts is None:
         return None
-    return {k: v for k, v in updates.items() if not (k in current and _r12b_cfg_value(v) == current[k])}
+    settings = [s for text in texts for s in cfg_text.read_settings(text)]
+    current = {s.key: s.value for s in settings}
+    cut = cfg_text.cut_settings(texts, lambda key: _is_text_setting(key, literal))
+
+    def in_effect(key, val):
+        return (cfg_text.REF_RE.search(str(val)) and _is_text_setting(key, literal) and key not in cut
+                and _r12b_cfg_value(val) == current.get(key))
+    return ({k: v for k, v in updates.items() if not in_effect(k, v)},
+            cfg_text.known_names(settings).union(updates), cut)
 
 
 def _lgc_write_config_locked(server, user, selfname, updates, literal=False):
     """lgsm_write_config's read-merge-write, under _core.lgc_config_lock."""
-    if literal:
-        updates = _drop_unchanged_refs(server, user, selfname, updates)
-        if updates is None:
-            return False, LGSM_CONFIG_UNREAD
+    settled = _settle_refs(server, user, selfname, updates or {}, literal)
+    if settled is None:
+        return False, LGSM_CONFIG_UNREAD
+    updates, known, cut = settled
     d = _lgsm_cfg_dir(user, selfname)
     inst = f"{d}/{selfname}.cfg"
     secrets = {}
     lines = _read_instance_cfg_lines(server, user, selfname, inst, secrets)
     if lines is None:
         return False, LGSM_CONFIG_UNREAD
-    _shadowed = _shadowed_by_secrets(updates, secrets)
-    if _shadowed:
-        # One whole sentence (an i18n.Sentence); its English still ends with _SECRETS_SHADOW_TAIL, which
-        # write_failure_reason recognises it by.
-        return False, i18n.Sentence("{keys} is set in secrets-{name}.cfg, which LinuxGSM reads after {name}.cfg, "
-                                    "so a change here would not take effect. Edit it in that file — nothing "
-                                    "has been changed.", keys=", ".join(_shadowed), name=selfname)
-    # A key posted with the value secrets-<selfname>.cfg already gives it is in effect as it is;
-    # writing it would copy the secret into the instance cfg, the file people back up and share,
-    # which is what the secrets file is there to keep it out of.
-    updates = {k: v for k, v in (updates or {}).items()
-               if not (k in secrets and _r12b_cfg_value(v) == secrets[k])}
+    updates, refused = _against_secrets(updates, secrets, cut, selfname)
+    if refused:
+        return False, refused
     if not updates:
         return True, ""
-    _apply_cfg_updates(lines, updates, literal)
+    unsafe = _apply_cfg_updates(lines, updates, literal, known)
+    if unsafe:
+        return False, i18n.Sentence("{name}.cfg sets {keys} in a way this save would break: over several lines, with a "
+                                    "quote that is never closed, or with another command on the line. Edit it in the "
+                                    "raw editor — nothing has been changed.", keys=", ".join(unsafe), name=selfname)
     content = "\n".join(lines).rstrip("\n") + "\n"
     # The warning timer every stop budgets for (lgsm_players) is read again after this write.
     from panel.services import lgsm_players
@@ -1074,6 +1092,25 @@ def _turns_logtimestamp_on(updates):
 def _r12b_cfg_value(val):
     """A posted value as _apply_cfg_updates writes it (a line break is a space), to compare with a read one."""
     return str(val).replace("\r", " ").replace("\n", " ")
+
+
+def _against_secrets(updates, secrets, cut, selfname):
+    """(`updates` without what secrets-<selfname>.cfg gives already, None), or (None, why they are refused).
+
+    `cut`: a password the secrets file cuts short is not in effect as it is written there. The refusal is one
+    whole sentence (an i18n.Sentence); its English still ends with _SECRETS_SHADOW_TAIL, which
+    write_failure_reason recognises it by.
+    """
+    given = dict(secrets, **{k: got for k, (written, got) in cut.items() if secrets.get(k) == written})
+    keys = _shadowed_by_secrets(updates, given)
+    if keys:
+        return None, i18n.Sentence("{keys} is set in secrets-{name}.cfg, which LinuxGSM reads after {name}.cfg, "
+                                   "so a change here would not take effect. Edit it in that file — nothing "
+                                   "has been changed.", keys=", ".join(keys), name=selfname)
+    # A key posted with the value secrets-<selfname>.cfg already gives it is in effect as it is;
+    # writing it would copy the secret into the instance cfg, the file people back up and share,
+    # which is what the secrets file is there to keep it out of.
+    return {k: v for k, v in updates.items() if k not in given}, None
 
 
 def _shadowed_by_secrets(updates, secrets):
@@ -1163,79 +1200,82 @@ def _framed_cfg_lines(body, inst):
     return lines
 
 
-# A parameter reference LinuxGSM's own configs write inside a value — `${port}`, `$ip` in
-# startparameters — which a value saved from the settings form must keep live. Nothing else that
-# starts with `$` is: `$(…)` and `$((…))` run, and `${x@P}` / `${x:-$(…)}` run too, so only the
-# plain braced or bare NAME form is let through.
-_CFG_PARAM_REF_RE = re.compile(r"\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)")
-
-
 # What is special inside a bash double-quoted string, and its escaped form.
 _CFG_SPECIAL_RE, _CFG_ESCAPED = re.compile(r'([\\"`$])'), r"\\\1"
 
 
-def _cfg_dq_escape(val):
+def _cfg_dq_escape(val, known=None):
     r"""`val` escaped for the inside of a bash double-quoted string, `${name}` / `$name` kept live.
 
     LinuxGSM SOURCES its cfg files as bash, as the game account, on every start, update and
-    monitor run. The writer escaped `"` and nothing else, so a value was live shell: a password
-    with a backslash at the end escaped the closing quote and broke the whole file (LinuxGSM then
-    failed to start the server with a syntax error nothing on the page explained), `$1x` and
-    `a$b` lost the part after the `$`, and `$(…)` or a backtick ran a command from the cron
-    monitor every five minutes. `\`, `"`, backtick and every `$` that does not begin a plain
-    parameter reference are escaped now; _parse_cfg undoes exactly this, so the settings form
-    reads back what it saved.
+    monitor run, so whatever is not escaped here is live shell: a backslash at the end would escape
+    the closing quote and break the whole file, and `$(…)` or a backtick would run a command from the
+    cron monitor every five minutes. `\`, `"`, backtick and every `$` that does not begin a plain
+    parameter reference are escaped; cfg_text undoes exactly this, so the settings form reads back
+    what it saved.
+
+    `known`: the names a bare `$name` may refer to (None: any). `Win $cash` is text, not a reference
+    to a variable nothing sets, which bash would leave out. `${name}` is always kept.
     """
     out, i = [], 0
-    for m in _CFG_PARAM_REF_RE.finditer(val):
+    for m in cfg_text.REF_RE.finditer(val):
         out.append(_CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val[i:m.start()]))
-        out.append(m.group(0))
+        live = known is None or m.group(1) or m.group(2) in known
+        out.append(m.group(0) if live else "\\" + m.group(0))
         i = m.end()
     out.append(_CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val[i:]))
     return "".join(out)
 
 
-# The key of an assignment line, as _apply_cfg_updates matches one (`  key =` at the start).
-_CFG_ASSIGN_KEY_RE = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*=")
+def _cfg_line(key, val, literal, known):
+    """The line that sets `key` to `val` (one line of text) in a LinuxGSM config."""
+    escaped = _CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val) if _is_text_setting(key, literal) else _cfg_dq_escape(val, known)
+    return f'{key}="{escaped}"'
 
 
-def _cfg_key_lines(lines):
-    """{key: [indexes]} of the assignment lines in `lines`, read once."""
-    where = {}
-    for i, ln in enumerate(lines):
-        m = _CFG_ASSIGN_KEY_RE.match(ln)
-        if m:
-            where.setdefault(m.group(1), []).append(i)
-    return where
+def _unsafe_cfg_keys(where, settings, updates):
+    """The keys whose lines a save cannot replace alone, sorted: they hold more than the one setting.
+
+    A quote that never closes counts whatever is saved: what follows it, an added line too, is inside it.
+    """
+    changed = {k for k, rows in where.items() if k in updates and not all(s.plain for s in rows)
+               and _r12b_cfg_value(updates[k]) != _r12b_cfg_value(rows[-1].value)}
+    return sorted(changed.union(s.key for s in settings if s.unclosed))
 
 
-def _apply_cfg_updates(lines, updates, literal=False):
-    """Set each valid key in `lines` IN PLACE: replace its uncommented lines, else append one.
+def _apply_cfg_updates(lines, updates, literal=False, known=None):
+    """Set each valid key in `lines` IN PLACE; return the keys that could not be ([]: all of them were set).
 
-    `literal`: every `$` in a value is escaped, `${name}` included (lgsm_write_config).
+    A key's uncommented lines are replaced, a comment after the value kept; one that is not there is
+    appended. When a key to change is set over several lines, or shares its line with another command,
+    nothing is changed and the return names it (_unsafe_cfg_keys).
+
+    `literal`: every `$` in a value is escaped, `${name}` included (lgsm_write_config), as it always is
+    in a setting that holds a credential. `known`: see _cfg_dq_escape.
 
     EVERY uncommented line for the key, not the first: LinuxGSM sources the file, so the LAST
     assignment wins (and _parse_cfg reads it the same way). A hand-edited cfg holding the key twice
     had only its first line rewritten — the save said "Saved", the server kept the old value, and
     the form read the old value back.
 
-    The lines are indexed by key once (_cfg_key_lines), so a save costs lines + keys. Matching
+    The lines are read once (cfg_text.read_settings), so a save costs lines + keys. Matching
     every key against every line cost keys x lines, and each new key appended a line, so a map of
     20,000 new keys held the panel's one event loop (every user's console) for about 12 seconds.
-    A comment line never matches: `#` is not a space, so the key cannot start it.
     """
-    where = _cfg_key_lines(lines)
-    for key, val in (updates or {}).items():
-        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*\Z", key or ""):
-            continue
-        val = str(val).replace("\r", " ").replace("\n", " ")
-        newline = f'{key}="{_CFG_SPECIAL_RE.sub(_CFG_ESCAPED, val) if literal else _cfg_dq_escape(val)}"'
-        hits = where.get(key)
-        if not hits:
+    settings = cfg_text.read_settings("\n".join(lines))
+    where = cfg_text.by_key(settings)
+    updates = {k: v for k, v in (updates or {}).items() if re.match(r"^[A-Za-z_][A-Za-z0-9_]*\Z", k or "")}
+    unsafe = _unsafe_cfg_keys(where, settings, updates)
+    if unsafe:
+        return unsafe
+    for key, val in updates.items():
+        newline = _cfg_line(key, _r12b_cfg_value(val), literal, known)
+        if key not in where:
             lines.append(newline)
-            continue
-        for i in hits:
-            lines[i] = newline
+        for s in where.get(key, ()):
+            if s.plain:             # one that is not holds the posted value already (_unsafe_cfg_keys)
+                lines[s.first] = newline + s.tail
+    return []
 
 
 # --- Mods / addons (LinuxGSM mods-install / mods-remove) --------------------
@@ -2125,7 +2165,7 @@ def write_failure_reason(msg):
     """
     if not isinstance(msg, str):
         return None
-    if msg in _WRITE_REASONS or msg.endswith(_SECRETS_SHADOW_TAIL):
+    if msg in _WRITE_REASONS or msg.endswith((_SECRETS_SHADOW_TAIL, _CFG_UNSAFE_TAIL)):
         return msg
     return None
 
@@ -2773,7 +2813,7 @@ def _ssh_download_argv(server, shell):
     # stdin — see _remote_read_command.)
     try:
         return ["ssh", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(),
+                "-o", "ConnectTimeout=%d" % _core._ssh_connect_timeout(), *_core.STREAM_ALIVE_OPTS,
                 "-p", _core._ssh_port_arg(server), _core.SSH_DEST_SEP,
                 _core.ssh_destination(server.username, _core._resolve_ts_host(server)),
                 shell]
@@ -2792,15 +2832,6 @@ def _hand_path_to_ssh(p, feed):
         # _stream_argv then sees EOF and the download ends empty, which is what every other
         # unreachable-host path in this module does.
         _core._log.debug("download: could not hand the path to ssh", exc_info=True)
-
-
-def _close_and_wait(p):
-    """Close the reader's stdout and reap it. -> its exit status."""
-    try:
-        p.stdout.close()
-    except Exception:  # nosec B110
-        pass
-    return p.wait()
 
 
 def _stream_argv(argv, rel, chunk, ok=(0,)):
@@ -2823,7 +2854,7 @@ def _stream_argv(argv, rel, chunk, ok=(0,)):
                 break
             yield b
     finally:
-        rc = _close_and_wait(p)
+        rc = _core.reap_reader(p)
     # A reader that failed partway (the host dropped, the helper refused) used to end the stream
     # quietly, and the browser saved the truncated file under a 200. See _core.StreamFailed.
     if at_eof and rc not in ok:

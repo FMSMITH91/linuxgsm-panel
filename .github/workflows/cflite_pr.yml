@@ -62,6 +62,7 @@ jobs:
               # 'panel/ops/ssh_manager.py' never matched again, and "fuzz the diff"
               # silently stopped running for the four harnesses that target it.
               'panel/ops/ssh_manager/**'
+              'panel/ops/cfg_text.py'
               'panel/ops/system_ops.py'
               'panel/core/terminal.py'
               # The host read's interface rule (ssh_manager/_core imports it).

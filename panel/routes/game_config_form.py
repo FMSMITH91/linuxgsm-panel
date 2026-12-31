@@ -21,6 +21,7 @@ from flask_login import current_user, login_required
 from panel.core import i18n
 from panel.core.http import _json_body, _log_and_generic, _unreachable
 from panel.ops import ssh_manager as _sm
+from panel.ops.ssh_manager import _core as _smc
 from panel.routes._shared import _r20b_audit_on_raise, _r42r_audit_after
 from panel.security.auth import _fpm_can_edit, _fpm_can_view, get_game, log_action, server_access_required
 from panel.services import game_config_form as _gcf
@@ -107,7 +108,9 @@ def _gcf_save_answer(gs):
     if refused is not None:
         return refused
     try:
-        return _gcf_save(gs, rel, data)
+        # The same lock as the other saves that read the file, change it and write it back (workshop.py).
+        with _smc.lgc_config_lock(gs.remote, gs.short_name, gs.lgsm_name):
+            return _gcf_save(gs, rel, data)
     except ConnectionError:
         return _unreachable("save the game config")
     except Exception:
