@@ -444,6 +444,11 @@ function _cdInputHtml(opts){
   }
   return inputHtml;
 }
+// Where the focus starts in a dialog without its own field: its body's first field, else Cancel.
+function _cdFirst(ov, body){
+  return (body && body.querySelector && body.querySelector('input:not([type="hidden"]):not([disabled]), select, textarea'))
+    || ov.querySelector('[data-cd="cancel"]');
+}
 // The dialog's body from bodyText or bodyNode, for confirmDialog. (`body`, the raw-markup one, is
 // already in place: it is part of the dialog's markup.)
 function _cdFillBody(ov, opts){
@@ -485,6 +490,46 @@ function _cdHost(){
   var open = document.querySelectorAll('.modal.show');
   return open.length ? open[open.length - 1] : document.body;
 }
+// What a dialog drawn as an overlay owes the keyboard and a screen reader (the WAI-ARIA dialog pattern): its role and
+// its name (the card's header), the focus moved to `first` and kept inside by Tab, Escape to `leave`, and the focus
+// back where it was once it is closed. `ov` is the overlay, already in the page, its card inside. Returns close().
+window.dialogShell = function(ov, leave, first){
+  var back = document.activeElement, card = ov.querySelector('.card'), head = ov.querySelector('.card-header');
+  window.dialogShell.n = (window.dialogShell.n || 0) + 1;
+  if (card) { card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); }
+  if (card && head) { head.id = 'dlg-head-' + window.dialogShell.n; card.setAttribute('aria-labelledby', head.id); }
+  function onKey(e){ if(e.key === 'Escape') leave(); }
+  document.addEventListener('keydown', onKey);
+  // Escape closes this dialog only: inside a Bootstrap modal the key would also reach the modal,
+  // which closes itself on it (and with it whatever was typed there).
+  ov.addEventListener('keydown', function(e){
+    if (e.key === 'Escape') { e.stopPropagation(); leave(); }
+    if (e.key === 'Tab') _dlgTab(ov, e);
+  });
+  if (first && first.focus) first.focus();
+  return function(){
+    ov.remove();
+    document.removeEventListener('keydown', onKey);
+    var now = document.activeElement;
+    if (back && back.isConnected && back.focus && (!now || now === document.body)) back.focus();
+  };
+};
+// Tab from the last control of a dialog goes to its first, and Shift+Tab the other way.
+function _dlgTab(ov, e){
+  var all = Array.prototype.filter.call(ov.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex="0"]'),
+                                        function(x){ return !x.disabled && x.offsetParent !== null; });
+  if (!all.length) return;
+  var end = e.shiftKey ? all[0] : all[all.length - 1];
+  if (document.activeElement !== end) return;
+  e.preventDefault();
+  (e.shiftKey ? all[all.length - 1] : all[0]).focus();
+}
+// go(), after asking first when `dirty`: what is about to be replaced holds edits nobody saved.
+window.discardFirst = function(dirty, go){
+  if (!dirty) { go(); return; }
+  window.confirmDialog({title: t('Discard unsaved changes?'), icon: 'exclamation-triangle', confirmClass: 'btn-danger',
+    confirmLabel: t('Discard'), bodyText: t('The open file has changes that were not saved.'), onConfirm: go});
+};
 window.confirmDialog = function(opts){
   opts = opts || {};
   var inputHtml = _cdInputHtml(opts);
@@ -508,19 +553,17 @@ window.confirmDialog = function(opts){
   // Hidden until api.error shows it (display ''): set through the CSSOM, as a style attribute in
   // the markup above would be refused by the page policy.
   if (errEl) errEl.style.display = 'none';
-  var closed = false;
-  function close(){ closed = true; ov.remove(); document.removeEventListener('keydown', onKey); }
+  var closed = false, shut;
+  function close(){ closed = true; shut(); }
   // Cancel, Escape or a click beside the card: closed without confirming (opts.onCancel, once).
   function dismiss(){ if(closed) return; close(); if(opts.onCancel) opts.onCancel(); }
-  function onKey(e){ if(e.key === 'Escape') dismiss(); }
-  document.addEventListener('keydown', onKey);
-  // Escape closes this dialog only: inside a Bootstrap modal the key would also reach the modal,
-  // which closes itself on it (and with it whatever was typed there).
-  ov.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ e.stopPropagation(); dismiss(); } });
+  // A dialog with a field of its own focuses it below; else its body's first field, else Cancel.
+  shut = window.dialogShell(ov, dismiss, input ? null : _cdFirst(ov, opts.bodyNode));
   var api = {
     close: close,
     // nosemgrep - okHtml is this button's OWN markup, captured above; the message uses textContent.
-    error: function(m){ if(errEl){ errEl.textContent = m || (window.t ? t('Incorrect.') : 'Incorrect.'); errEl.style.display=''; } okBtn.disabled=false; okBtn.innerHTML=okHtml; if(input){ input.value=''; input.focus(); } },
+    // `keep`: what was typed was not judged (no answer came), so it stays in the field.
+    error: function(m, keep){ if(errEl){ errEl.textContent = m || (window.t ? t('Incorrect.') : 'Incorrect.'); errEl.style.display=''; } okBtn.disabled=false; okBtn.innerHTML=okHtml; if(input){ if(!keep) input.value=''; input.focus(); } },
     busy: function(){ okBtn.disabled=true; okBtn.innerHTML='<span class="spinner-border spinner-border-sm"></span>'; },
     // Back to ready with what was typed kept: for a caller whose own step was abandoned (a password
     // dialog on top of this one, cancelled), so Confirm can be pressed again. error() clears the field.
@@ -1078,6 +1121,11 @@ window.UPro = (function(){
     fetch(MOUNT + '/api/remote/' + HOST + '/pro-status').then(function(r){ return r.json(); })
       .then(render).catch(function(){ EL.innerHTML = '<div class="text-danger small">Could not read Ubuntu Pro status.</div>'; });
   }
+  // A change's answer. Read again only when it worked: the block is redrawn with the reason of a refusal in it.
+  function answered(d){
+    msg((d.success ? '✓ ' : '✗ ') + (d.message || ''), d.success ? 'success' : 'danger');
+    if(d.success) setTimeout(refresh, 800);
+  }
   // Quietly re-read without blanking the card — keeps the shown value until the new one lands.
   // "Until the new one lands" means a READING: a payload that says the host could not be read is
   // not one, and overwriting the persisted status with it trades a known value for an unknown.
@@ -1086,6 +1134,8 @@ window.UPro = (function(){
     if(!EL) return;
     fetch(MOUNT + '/api/remote/' + HOST + '/pro-status').then(function(r){ return r.json(); })
       .then(function(d){
+        var typed = document.getElementById('upro-token');
+        if(typed && typed.value) return;      // a token is being typed into the block
         if(d && (d.unreadable || d.unreachable || d.success === false)) return;
         render(d);
       }).catch(function(){});
@@ -1103,7 +1153,7 @@ window.UPro = (function(){
       _proStepUp(function(){
       msg('Attaching… this can take a minute.', 'info');
       fetch(MOUNT + '/api/remote/' + HOST + '/pro-attach', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({token: token})})
-        .then(function(r){ return r.json(); }).then(function(d){ msg((d.success?'✓ ':'✗ ')+(d.message||''), d.success?'success':'danger'); if(d.success) setTimeout(refresh, 800); })
+        .then(function(r){ return r.json(); }).then(answered)
         .catch(function(){ msg('✗ Request failed', 'danger'); });
       });
     },
@@ -1111,7 +1161,7 @@ window.UPro = (function(){
       _proStepUp(function(){
       msg(tf(action==='enable' ? 'Enabling {name}… this can take a moment.' : 'Disabling {name}… this can take a moment.', {name: name}), 'info');
       fetch(MOUNT + '/api/remote/' + HOST + '/pro-service', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({service:name, action:action})})
-        .then(function(r){ return r.json(); }).then(function(d){ msg((d.success?'✓ ':'✗ ')+(d.message||''), d.success?'success':'danger'); setTimeout(refresh, 800); })
+        .then(function(r){ return r.json(); }).then(answered)
         .catch(function(){ msg('✗ Request failed', 'danger'); });
       });
     },
@@ -1121,7 +1171,7 @@ window.UPro = (function(){
         onConfirm:function(){ _proStepUp(function(){
           msg('Detaching…', 'info');
           fetch(MOUNT + '/api/remote/' + HOST + '/pro-detach', {method:'POST'})
-            .then(function(r){ return r.json(); }).then(function(d){ msg((d.success?'✓ ':'✗ ')+(d.message||''), d.success?'success':'danger'); setTimeout(refresh, 800); })
+            .then(function(r){ return r.json(); }).then(answered)
             .catch(function(){ msg('✗ Request failed', 'danger'); });
         }); }});
     }

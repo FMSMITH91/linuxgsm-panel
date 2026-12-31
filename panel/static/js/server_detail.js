@@ -181,7 +181,7 @@ function banScopeDialog(btn, name, steamid, num){
     +'<div class="card-header"><i class="bi bi-slash-circle"></i> '+tfHtml('Ban {name}', {name: {html: '<span data-no-i18n>'+escapeHtml(name)+'</span>'}})+'</div>'
     +'<div class="card-body"><p class="small text-secondary mb-2">'
     +escapeHtml(t('Ban just on this server, or on all your servers that can match this player (same SteamID / name)?'))+'</p>'
-    +'<input type="text" id="ban-reason" class="form-control form-control-sm mb-3" maxlength="200" '
+    +'<input type="text" id="ban-reason" aria-label="'+escapeHtml(t('Reason'))+'" class="form-control form-control-sm mb-3" maxlength="200" '
     +'placeholder="Reason (optional) — saved with an all-servers ban">'
     +'<div class="d-grid gap-2">'
     +'<button class="btn btn-danger" data-scope="all"><i class="bi bi-globe2"></i> Ban on ALL my servers</button>'
@@ -189,15 +189,16 @@ function banScopeDialog(btn, name, steamid, num){
     +'<button class="btn btn-outline-secondary" data-scope="cancel">Cancel</button>'
     +'</div></div></div>';
   ov.addEventListener('click', function(ev){
-    if(ev.target===ov){ ov.remove(); return; }   // click the backdrop = cancel
+    if(ev.target===ov){ close(); return; }   // click the backdrop = cancel
     var b=ev.target.closest && ev.target.closest('button');
     if(!b) return;
     var scope=b.getAttribute('data-scope');
     var reason=(ov.querySelector('#ban-reason')||{}).value||'';
-    ov.remove();
+    close();
     if(scope==='all'||scope==='this') _doModerate(btn,'ban',name,steamid,num,scope,reason);
   });
   document.body.appendChild(ov);
+  var close=window.dialogShell(ov, function(){ close(); }, ov.querySelector('[data-scope="cancel"]'));
 }
 
 // One announcement in flight at a time. Enter is bound on keydown, so a second Enter — or the key
@@ -1759,7 +1760,7 @@ function toggleAutostart(el) {
   })
   .then(r => r.json())
   .then(d => { if (!d.success) { el.checked = !el.checked; if(window.toast) toast(d.message || 'Failed to update autostart', 'danger'); } })
-  .catch(() => { el.checked = !el.checked; })
+  .catch(() => { el.checked = !el.checked; if (window.toast) toast('Could not reach the panel', 'danger'); })
   .finally(() => { el.disabled = false; })
   .catch(() => { /* the catch above already flipped the toggle back; this only stops a throwing cleanup going unhandled */ });
 }
@@ -1865,7 +1866,7 @@ function toggleDailyRestart(el) {
     if (!d.success) { el.checked = !el.checked; if(window.toast) toast(d.message || 'Failed to update daily restart', 'danger'); }
     else if (typeof toast === 'function') { toast(el.checked ? 'Daily restart (when empty) enabled' : 'Daily restart disabled', 'success'); }
   })
-  .catch(() => { el.checked = !el.checked; })
+  .catch(() => { el.checked = !el.checked; if (window.toast) toast('Could not reach the panel', 'danger'); })
   .finally(() => { el.disabled = false; })
   .catch(() => { /* the catch above already flipped the toggle back; this only stops a throwing cleanup going unhandled */ });
 }
@@ -1884,7 +1885,7 @@ function toggleNotifyEmpty(el) {
                        : 'Empty alert cancelled', 'success');
     }
   })
-  .catch(() => { el.checked = !el.checked; })
+  .catch(() => { el.checked = !el.checked; if (window.toast) toast('Could not reach the panel', 'danger'); })
   .finally(() => { el.disabled = false; })
   .catch(() => { /* the catch above already flipped the toggle back; this only stops a throwing cleanup going unhandled */ });
 }

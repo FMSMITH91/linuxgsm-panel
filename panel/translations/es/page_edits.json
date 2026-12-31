@@ -1,0 +1,10 @@
+{
+  "Discard": "Descartar",
+  "Discard unsaved changes?": "¿Descartar los cambios sin guardar?",
+  "Saved. What you typed since then is not saved yet.": "Guardado. Lo que has escrito desde entonces aún no está guardado.",
+  "That task is already scheduled at the same time.": "Esa tarea ya está programada a la misma hora.",
+  "The log could not be read.": "No se pudo leer el registro.",
+  "The open file has changes that were not saved.": "El archivo abierto tiene cambios que no se guardaron.",
+  "The panel did not answer. Try again.": "El panel no respondió. Inténtalo de nuevo.",
+  "Web proxy": "Proxy web"
+}
