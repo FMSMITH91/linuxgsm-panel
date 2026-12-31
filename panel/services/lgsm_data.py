@@ -22,6 +22,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from panel.core import outside_services as _outside
@@ -188,6 +189,8 @@ def _download(url, name):
             if getattr(resp, "status", 200) != 200:
                 return None, "HTTP %s" % resp.status
             text = resp.read(4 * 1024 * 1024).decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        return None, "HTTP %s" % e.code
     except Exception as e:
         return None, e.__class__.__name__
     if not _looks_like(name, text):
@@ -382,15 +385,17 @@ def deps(os_slug=None, allow_fetch=True):
     sort of thing that installs a package that does not exist on that release and takes the whole
     apt transaction down with it.
 
-    A distro LinuxGSM does not publish simply 404s, and the caller falls back to the default.
+    A distro LinuxGSM does not publish answers 404, and the default list stands for it as long as that file
+    is fresh. Any other failure says nothing about the distro: the default then stands in for
+    _RETRY_SECONDS only, not for the week its own file has left.
     """
     name = deps_name(os_slug)
 
     def _load():
         text, source = _text(name, allow_fetch), name
         if text is None and name != DEPS:
-            # this distro is not one LinuxGSM ships a list for
-            text, source = _text(DEPS, allow_fetch), DEPS
+            unpublished = _last_error.get(name) == "HTTP 404"
+            text, source = _text(DEPS, allow_fetch), DEPS if unpublished else name
         return _parse_deps(text), source
 
     return _memoised("deps:" + name, _load, allow_fetch)
