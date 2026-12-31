@@ -32,5 +32,6 @@
   "That change does not fit this plugin file.": "Ce changement ne convient pas à ce fichier de plugin.",
   "Not loaded": "Non chargé",
   "Disable plugin": "Désactiver le plugin",
-  "Enable plugin": "Activer le plugin"
+  "Enable plugin": "Activer le plugin",
+  "The server's Minecraft version could not be read, because the host did not answer. Nothing was installed. Try again in a moment.": "La version de Minecraft du serveur n'a pas pu être lue, car l'hôte n'a pas répondu. Rien n'a été installé. Réessayez dans un instant."
 }
