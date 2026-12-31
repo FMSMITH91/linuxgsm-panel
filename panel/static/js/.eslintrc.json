@@ -138,7 +138,7 @@
     "Chart": "readonly",
     "Terminal": "readonly",
     "_gcfSet": "writable",
-    "_gcfShown": "writable",
+    "_gcfNoteShown": "writable",
     "_icon": "writable",
     "gameCfgRel": "writable",
     "_r29j_rawText": "writable"
