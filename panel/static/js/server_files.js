@@ -222,10 +222,11 @@ function _lg264Tf2Html(d){
 // Project Zomboid on LinuxGSM's CHANGE_ME admin password: the warning and its one-click fix. And
 // CS:GO's App ID note, only where the read says it applies.
 function _lgcPzWarnShow(d){
-  var pzw=document.getElementById('lgc-pz-admin');
+  var pzw=document.getElementById('lgc-pz-admin'), csw=document.getElementById('lgc-csgo-appid'), cbox=document.getElementById('cfg-cut-secrets');
   if(pzw) pzw.style.display = d.lgc_pz_default_admin ? '' : 'none';
-  var csw=document.getElementById('lgc-csgo-appid');
   if(csw) csw.style.display = d.lgc_csgo_appid_note ? '' : 'none';
+  // Passwords the game gets cut short: their names, never their values.
+  if(cbox){ document.getElementById('cfg-cut-secrets-keys').textContent=(d.cut_secrets||[]).join(', '); cbox.style.display=(d.cut_secrets||[]).length ? '' : 'none'; }
 }
 function loadConfig(){
   fetch(MOUNT+'/api/server/'+serverId+'/config').then(r=>r.json()).then(d=>{
