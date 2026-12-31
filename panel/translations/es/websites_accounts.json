@@ -6,5 +6,7 @@
   "The website is still online: the web proxy did not take the change.": "El sitio web sigue en línea: el proxy web no aplicó el cambio.",
   "The domain was not removed: the web proxy did not take the change.": "El dominio no se eliminó: el proxy web no aplicó el cambio.",
   "The website could not be stopped, so nothing was restored. {why}": "No se pudo detener el sitio web, así que no se restauró nada. {why}",
-  "The website did not start again: {why}": "El sitio web no volvió a iniciarse: {why}"
+  "The website did not start again: {why}": "El sitio web no volvió a iniciarse: {why}",
+  "The DNS servers did not answer, so nothing was checked or changed. Check again in a few minutes.": "Los servidores DNS no respondieron, así que no se comprobó ni se cambió nada. Vuelve a comprobarlo en unos minutos.",
+  "The website's host did not answer, so its addresses could not be compared and nothing was changed. Try again.": "El host del sitio web no respondió, así que no se pudieron comparar sus direcciones y no se cambió nada. Vuelve a intentarlo."
 }

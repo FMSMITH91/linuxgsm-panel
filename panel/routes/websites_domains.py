@@ -355,7 +355,11 @@ def _check(site, row):
     with db.session.no_autoflush:
         state, addrs, hosts = _dns.check(row.domain, site.remote)
         was, before = _own.proven(row), row.owner_proof
-        proof = _own.prove(site, row, state, current_user)
+        proof = _own.prove(site, row, state, current_user) if state not in _dns.UNREAD else before
+    if state in _dns.UNREAD:
+        # Nothing was measured: the domain keeps its state and its proof, and a site online stays served.
+        return {"domain": row.domain, "address": row.address, "dns_state": row.dns_state or "unchecked", "answers": addrs,
+                "host": hosts, "owner_proof": row.owner_proof, "message": i18n.tr(_dns.state_sentence(state))}
     row.dns_state, row.last_check_at = state, utcnow()
     row.dns_cdn = _dns.provider(addrs) if state == "cdn" else ""
     row.owner_proof = proof
