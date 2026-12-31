@@ -417,19 +417,33 @@ def repack(fh, room):
 
 
 # ── disk ────────────────────────────────────────────────────────────────────────────────────────
+def du_sh(quiet=""):
+    """Bash defining m: `m FOLDER NAME` prints NAME=<bytes on the disk>, or fails when du could not measure it.
+
+    du's own exit status decides, not the number it printed: one it ended early at an unreadable folder is no
+    measurement. A file the running site deleted between du's listing and its reading is no such failure, so an error
+    that says only that is left out. Allocated blocks are counted, not the files' lengths: that is what fills the disk.
+    `quiet`: a command in front of du (a lower priority).
+    """
+    return ("m() { local o r n; o=$(set -o pipefail; LC_ALL=C timeout 100 " + quiet + "du -sx -B1 -- \"$1\" 2>&1 "
+            "| tail -n 200); r=$?; [ $r -le 1 ] || return 1; "
+            "[ $r = 0 ] || { [ $(printf '%s\\n' \"$o\" | wc -l) -lt 200 ] && ! printf '%s\\n' \"$o\" | grep '^du: ' "
+            "| grep -qv ': No such file or directory$'; } || return 1; "
+            "n=$(printf '%s\\n' \"$o\" | tail -n 1); n=${n%%[!0-9]*}; [ -n \"$n\" ] && echo \"$2=$n\"; }; ")
+
+
 def used_bytes(remote, account, timeout=60):
     """How many bytes the site's own folder uses (~/site: its files, backups and config), or None when unread.
 
-    du -sxb as the account, with du's own exit status (no pipe in front of it): a du that could not read
-    every file printed a partial number and exited 1, and a partial number is no measurement. The account's
+    Measured as the account, exactly as the disk limit's own watch does (du_sh, services/website_disk). The account's
     container images are not counted against the site's disk limit: they are the panel's (pinned, the same
     for every site of a kind, the old ones pruned), not the site's, and a WordPress site's are larger than
     the default limit on their own (docs/websites.md, "Disk").
     """
     site_dir = _core._quote("/home/%s/site" % account)
-    out, _err, rc = _core.shell_as_game_user(remote, account, "du -sxb -- %s 2>/dev/null" % site_dir, timeout=timeout)
-    text = (out or "").strip().split("\t", 1)[0]
-    return int(text) if rc == 0 and text.isdecimal() else None
+    out, _err, rc = _core.shell_as_game_user(remote, account, du_sh() + "m %s used" % site_dir, timeout=timeout)
+    name, _eq, text = (out or "").strip().partition("=")
+    return int(text) if rc == 0 and name == "used" and text.isdecimal() else None
 
 
 def room_bytes(remote, site):
