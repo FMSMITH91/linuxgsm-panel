@@ -8,5 +8,6 @@
   "The website could not be stopped, so nothing was restored. {why}": "Le site web n'a pas pu être arrêté : rien n'a été restauré. {why}",
   "The website did not start again: {why}": "Le site web n'a pas redémarré : {why}",
   "The DNS servers did not answer, so nothing was checked or changed. Check again in a few minutes.": "Les serveurs DNS n'ont pas répondu : rien n'a été vérifié ni modifié. Vérifiez à nouveau dans quelques minutes.",
-  "The website's host did not answer, so its addresses could not be compared and nothing was changed. Try again.": "L'hôte du site web n'a pas répondu : ses adresses n'ont pas pu être comparées et rien n'a été modifié. Réessayez."
+  "The website's host did not answer, so its addresses could not be compared and nothing was changed. Try again.": "L'hôte du site web n'a pas répondu : ses adresses n'ont pas pu être comparées et rien n'a été modifié. Réessayez.",
+  "The web proxy with the page cache is already being built on this host. It is installed when that build is done.": "Le proxy web avec le cache de pages est déjà en cours de compilation sur cet hôte. Il est installé une fois cette compilation terminée."
 }

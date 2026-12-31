@@ -1226,8 +1226,9 @@ def quota_set(remote, site):
 def _rewrite_and_restart(remote, site, files):
     """Write `files` and restart the site; one that is stopped only gets the files (try-restart starts nothing)."""
     verb = "try-restart" if site.state == "stopped" else "restart"
-    sh = (_ws()._ENV + _ws().write_files_sh() + "systemctl --user daemon-reload; systemctl --user %s %s"
-          % (verb, _ws().unit_service(_ws().UNIT)))
+    may = "" if site.state == "stopped" else _ws().may_start_sh()
+    sh = (_ws()._ENV + _ws().write_files_sh() + "%ssystemctl --user daemon-reload; systemctl --user %s %s"
+          % (may, verb, _ws().unit_service(_ws().UNIT)))
     return _as_site(remote, site.account, sh, timeout=180, stdin_text=_ws().bundle(files))
 
 

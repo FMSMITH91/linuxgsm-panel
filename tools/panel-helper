@@ -3780,10 +3780,26 @@ def do_website_proxy_install_cache(args, content):
     The binary is checked as the proxy's own user (never root: OWASP Docker Security Cheat Sheet, rule #2,
     an unprivileged user), so it is checked where that user can reach it: written first beside the installed
     one with the installed one's owner and mode (the build's own folder is root's, 0700), then moved over it.
-    A failure prints failed=build, check or install (the page's sentence) and its reason on stderr.
+    A failure prints failed=build, check, install or busy (the page's sentence) and its reason on stderr.
+    One build at a time (an exclusive flock on the proxy's root-owned folder, never replaced): two would share the
+    staged file, and the first to end would remove the images the other is using.
     """
     if not os.path.isfile(WEB_PROXY_BIN):
         return _web_cache_failed("install", "install the web proxy first")
+    lock = os.open(os.path.dirname(WEB_PROXY_BIN), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(lock)
+        return _web_cache_failed("busy", "another build of it is running")
+    try:
+        return _web_cache_install(args)
+    finally:
+        os.close(lock)              # closing the descriptor releases the lock
+
+
+def _web_cache_install(args):
+    """do_website_proxy_install_cache's work, its lock held."""
     pw = pwd.getpwnam(WEB_PROXY_USER)
     staged = WEB_PROXY_BIN + ".lgsm-check"
     with tempfile.TemporaryDirectory(prefix="lgsm-web-cache-") as d:

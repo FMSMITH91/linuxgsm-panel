@@ -383,14 +383,31 @@ def cache_build_start(remote_ids):
 
     Started when the Security settings' "Page cache in the web proxy" is turned on, and after the plain proxy is
     installed while it is on (that install puts the plain binary back). The outcome is an audit row, and a
-    failure is the proxy row's last_error, which the Security settings card shows.
+    failure is the proxy row's last_error, which the Security settings card shows. One build per host at a time: a
+    second would remove the images the first is using. A host whose build runs is left to it.
     """
     app = current_app._get_current_object()
     for rid in remote_ids:
+        with _LOCK:
+            if rid in _BUILDING:
+                continue
+            _BUILDING.add(rid)
         threading.Thread(target=_cache_build_worker, args=(app, rid, current_user.id), daemon=True).start()
 
 
+_BUILDING = set()                 # the hosts whose page cache proxy this process is building
+_LOCK = threading.Lock()
+
+
 def _cache_build_worker(app, remote_id, uid):
+    try:
+        _cache_build(app, remote_id, uid)
+    finally:
+        with _LOCK:
+            _BUILDING.discard(remote_id)
+
+
+def _cache_build(app, remote_id, uid):
     with app.app_context():
         remote, user = db.session.get(RemoteServer, remote_id), db.session.get(User, uid)
         if remote is None:
