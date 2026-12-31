@@ -1442,6 +1442,7 @@ def _backup_stubs334(calls, room_why="", listing=True, stat=None):
     _p9_patch(_wf334, "room_bytes", lambda remote, site: (1 << 30, room_why))
     _p9_patch(_wbk334, "make_backup", lambda site, spare="": (calls.setdefault("log", []).append("backup"),
                                                     (calls.get("backup_ok", True), "disk full", "safety.tar.gz"))[1])
+    _p9_patch(_wb334, "tidy", lambda *a: None)
     _p9_patch(_wb334, "listing", lambda remote, account: [] if listing else None)
     _p9_patch(_wb334, "check_archive", lambda remote, account, name: "")
     _p9_patch(_wb334, "restore", lambda remote, account, name: (calls.setdefault("log", []).append("restore"), (True, ""))[1])

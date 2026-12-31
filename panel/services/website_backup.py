@@ -135,7 +135,7 @@ def _named(paths, most=5):
 
 
 def _made(remote, account, name, left, check):
-    """create's sentence for the finished backup `name`: what it leaves out, or why a restore would refuse it."""
+    """Say what create answers for the finished backup `name`: what it leaves out, or why a restore would refuse it."""
     why = check_archive(remote, account, name) if check else None
     if why:
         return i18n.Sentence(S_CREATED_NOT_RESTORABLE, why=i18n.tr(why))

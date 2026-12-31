@@ -74,7 +74,8 @@ def _bash355(server, user, sh, timeout=30, selfname=None, scope=False, stdin_tex
                    input=feed, capture_output=True, timeout=timeout, check=False, env=env)
     out = p.stdout[:_CUT355].decode("utf-8", "surrogateescape")
     answer = (out, _HOW355["warn"] + p.stderr.decode("utf-8", "replace"), p.returncode)
-    return answer if _HOW355["edit"] is None else _HOW355["edit"](sh, answer)
+    edit = _HOW355["edit"]
+    return edit(sh, answer) if callable(edit) else answer
 
 
 def _host355():
