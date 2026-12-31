@@ -240,7 +240,7 @@ def _s1_good(gs):
 
 
 def _bluemap357(gs, name, dies):
-    """BlueMap updated to a new image and Minecraft version: (the box, the client jars left, the old page left)."""
+    """Update BlueMap to a new image and Minecraft version: (the box, the client jars left, the old page left)."""
     box = _Box357(name, gs.short_name, "bluemap")
     _arm357(gs, box)
     box.put(os.path.join(box.dir, "data", "minecraft-client-1.0.jar"), "old jar")
