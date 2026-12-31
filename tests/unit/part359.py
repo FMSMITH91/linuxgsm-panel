@@ -572,10 +572,14 @@ def _reboot359():
        got, {k: ([], ["remote_unreachable"]) for k in answers})
 
 
+def _names359():
+    """25 names full of Discord's markdown, then 25 of three bytes a character."""
+    return ["my_eu_west_public_dm_%d" % i for i in range(25)] + ["\u6e38\u620f\u670d\u52a1\u5668" * 8 + str(i) for i in range(25)]
+
+
 def _folded359():
-    sent = []
+    sent, names = [], _names359()
     _p9_patch(_nt359, "_send_to_channels", lambda keys, text: sent.append(text) or [])
-    names = ["my_eu_west_public_dm_%d" % i for i in range(25)] + ["\u6e38\u620f\u670d\u52a1\u5668" * 8 + str(i) for i in range(25)]
     items = [("server_offline", "Server offline", "%s on game_host_eu_west is offline." % n) for n in names]
     for i in range(0, len(items), 25):
         _nt359._deliver_alerts(items[i:i + 25])
