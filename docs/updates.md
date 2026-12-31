@@ -24,7 +24,8 @@ old tab or bookmark, it shows "You're up to date" instead. The pages that had th
 with a link here.
 
 **Update everything safe now** updates, one at a time, every listed item that kicks no player and needs no reboot:
-websites, add-ons on servers with no players on, and LinuxGSM. It asks for your password first. When nothing listed
+websites, add-ons on servers with no players on, and LinuxGSM. It asks for your password first. Before each item it
+checks again that your account may still update it and that no players are on; one that fails is skipped. When nothing listed
 is yours to run (a customer's sites, say), the button stays greyed with the reason beside it: nothing to update,
 an item that kicks players or needs a reboot, a host's packages or the panel's update (they can restart services or
 need a reboot, so their Update now opens their own page), or items their administrators or the nightly window update.
@@ -75,7 +76,8 @@ empty, so it is not updated a second time once players leave.
 
 **Update when empty** queues the update on the server: the same sweep that runs *Restart when empty* runs it once
 the server has no players (or is stopped). The row then says it is queued, before any scheduled task or window.
-**Don't wait** takes it off the queue.
+**Don't wait** takes it off the queue. An update, a stop or a restart queued by someone whose account has since been
+switched off, or who lost the permission or the server, is dropped instead of run, and the history says so.
 
 **Automatic game updates** run in the nightly window, one server at a time, only with no players on (an unknown
 count on a running server waits too); otherwise the next night. With **Back up first at night** on, the panel stops a

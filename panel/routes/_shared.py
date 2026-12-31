@@ -37,7 +37,7 @@ from panel.security.auth import (RESTART_SERVER, START_SERVER, STOP_SERVER, UPDA
 from panel.services import (notifications)
 from panel.services import console_secrets as _console_secrets
 from panel.routes import console_rest as _console_rest
-from panel.services import lgsm_players as _lgp
+from panel.services import lgsm_players as _lgp, queued_work as _queued
 import threading
 import time
 from app import (_apply_whitelist_everywhere, _autoblock_hosts, _log, _prune_jobs,
@@ -1368,6 +1368,9 @@ def _settle_queued_action(app, gs):
         _gur.settle_queued(app, gs, decision)       # "Update when empty": stopped or empty, it runs now
         return
     if decision == "idle":
+        from panel.services import stopped_servers as _stopped
+        if _stopped.comes_back(gs):
+            return              # a job of the panel's has it down and starts it again: what was queued still counts
         _queued_action_failures.pop(gs.id, None)
         gs.restart_pending = gs.stop_pending = False
         db.session.commit()
@@ -1384,7 +1387,8 @@ def _settle_queued_action(app, gs):
             if (_r39a_wipe_running(gs.id) or _backup_in_progress(gs.id) or uninstall_running(gs.id)
                     or "action" in r36j_route_jobs(gs.id)):
                 return          # stays queued for the next tick
-            _run_queued_action(app, gs)
+            if not _queued.drop_refused_power(app, gs):     # the person who queued it may still do it
+                _run_queued_action(app, gs)
     # 'pending' (players on / unknown): leave the flags, retry next tick
 
 
