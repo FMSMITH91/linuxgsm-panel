@@ -17,7 +17,7 @@ import subprocess  # nosec B404 - every call site below passes an argv LIST, nev
 import tempfile
 import threading
 import time
-from panel.ops.ssh_manager import _lazy
+from panel.ops.ssh_manager import _drain, _lazy
 paramiko = _lazy.LazyModule("paramiko")   # imported at first use: see _lazy
 from panel.core import outside_services as _outside
 from panel.core.config import decrypt_secret
@@ -1862,7 +1862,8 @@ def _run_via_ssh_cli(server, command, timeout=30, sudo=None, stdin_text=None):
 # local and Tailscale transports hold those same timeouts as WALL-CLOCK limits. A command whose
 # output goes to a file is silent by construction, which is why run_as_game_user(tee_log=True)
 # streams its log back while the action runs rather than `cat`ing it at the end.
-_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
+# (A command that never STOPS talking is bounded too: _drain._SHORT_READ_FLOOR says how.)
+_MAX_OUTPUT_BYTES = _drain.KEEP_BYTES
 _DRAIN_IDLE_FLOOR = 300
 
 # The same idle limit for a STREAMED download over paramiko (the backup and file-browser
@@ -2005,65 +2006,6 @@ def exec_bounded(client, command, timeout, limit):
     return chan.makefile_stdin("wb", -1), chan.makefile("r", -1), chan.makefile_stderr("r", -1)
 
 
-def _drain_exec(chan, max_bytes=_MAX_OUTPUT_BYTES, idle_limit=None):
-    """Read stdout+stderr to EOF, then the exit status. Returns (out, err, rc, truncated).
-
-    `idle_limit` (seconds): give up when neither stream has moved and no exit status has arrived
-    for that long — close the channel and answer rc -1. None waits as long as the remote keeps the
-    channel open, which is what the loop did before it had a bound.
-    """
-    out, err = bytearray(), bytearray()
-    state = {"truncated": False}
-    chan.settimeout(0.0)          # non-blocking; we poll and yield rather than block on one stream
-    last_moved = time.monotonic()
-    while True:
-        state["moved"] = False
-        try:
-            _drain_ready(chan.recv_ready, chan.recv, out, max_bytes, state)
-            _drain_ready(chan.recv_stderr_ready, chan.recv_stderr, err, max_bytes, state)
-        except (socket.timeout, OSError):
-            pass                  # raced recv_ready(); the loop re-checks
-        if state["moved"]:
-            last_moved = time.monotonic()
-            continue
-        if chan.exit_status_ready() and not chan.recv_ready() and not chan.recv_stderr_ready():
-            break
-        if idle_limit is not None and time.monotonic() - last_moved > idle_limit:
-            return _drain_gave_up(chan, out, err, idle_limit, state["truncated"])
-        time.sleep(0.01)          # eventlet-patched, so this yields rather than burning the worker
-    return bytes(out), bytes(err), chan.recv_exit_status(), state["truncated"]
-
-
-def _drain_ready(ready, recv, buf, max_bytes, state):
-    """Read one stream of an exec channel into `buf` for as long as `ready()` says it has data.
-
-    Sets state["moved"] on any bytes and state["truncated"] once `buf` is full (the rest is read
-    and discarded), each as it happens — so a recv that raises part-way, which the caller catches,
-    still leaves what this pass had already seen.
-    """
-    while ready():
-        b = recv(65536)
-        if not b:
-            break
-        state["moved"] = True
-        if len(buf) < max_bytes:
-            buf += b[:max_bytes - len(buf)]
-        else:
-            state["truncated"] = True
-
-
-def _drain_gave_up(chan, out, err, idle_limit, truncated):
-    """Close a channel that went silent for `idle_limit` seconds; the rc -1 "timed out" answer."""
-    try:
-        chan.close()
-    except Exception:
-        _log.debug("could not close a silent exec channel", exc_info=True)
-    _log.warning("remote command sent nothing and no exit status for %ds; gave up",
-                 int(idle_limit))
-    msg = b"command timed out: no output and no exit status for %ds" % int(idle_limit)
-    return bytes(out), (bytes(err) + b"\n" + msg).lstrip(), -1, truncated
-
-
 def run_command(server, command, timeout=30, sudo=None, stdin_text=None):
     """Run a command on the remote server via SSH, or locally if it's the local machine.
 
@@ -2138,8 +2080,8 @@ def _run_via_paramiko(server, command, timeout, sudo, stdin_text):
             stdin.channel.shutdown_write()
         except Exception:
             _log.debug("could not shut down the exec channel's stdin", exc_info=True)
-        out_b, err_b, exit_code, truncated = _drain_exec(
-            stdout.channel, idle_limit=silence)
+        out_b, err_b, exit_code, truncated = _drain._drain_exec(
+            stdout.channel, max_bytes=_MAX_OUTPUT_BYTES, **_drain._limits(timeout, silence))
         out = out_b.decode("utf-8", errors="replace")
         err = err_b.decode("utf-8", errors="replace")
         if truncated:
@@ -2550,6 +2492,10 @@ def enrol_game_user(server, user):
     return None
 
 
+# The LinuxGSM actions that only read, so a caller's timeout is a real limit (_drain._short_read).
+_SHORT_READ_ACTIONS = frozenset(("check-update", "details"))
+
+
 def read_as_game_user(server, user, sh, timeout=30, selfname=None):
     """Run a READ-ONLY shell snippet as a game account, and return (out, err, rc).
 
@@ -2572,7 +2518,8 @@ def read_as_game_user(server, user, sh, timeout=30, selfname=None):
     root operation. `sh` is panel-built text, never user input; `user` is validated here for the
     reason run_as_game_user gives at length.
     """
-    return shell_as_game_user(server, user, sh, timeout=timeout, selfname=selfname)
+    with _drain._short_read():
+        return shell_as_game_user(server, user, sh, timeout=timeout, selfname=selfname)
 
 
 def run_as_game_user(server, user, action, timeout=30, selfname=None, answers=None,
@@ -2626,8 +2573,9 @@ def run_as_game_user(server, user, action, timeout=30, selfname=None, answers=No
     # `export`, not a `TERM=xterm cmd` prefix: with `answers` the command is a PIPELINE, and a
     # prefix would set TERM for printf and leave LinuxGSM emitting `tput: unknown terminal`.
     inner = f"cd /home/{_quote(user)} && export TERM=xterm && {body}"
-    return shell_as_game_user(server, user, inner, timeout=timeout, selfname=selfname,
-                              scope=action in SCOPED_LGSM_ACTIONS)
+    with _drain._short_read(action in _SHORT_READ_ACTIONS):
+        return shell_as_game_user(server, user, inner, timeout=timeout, selfname=selfname,
+                                  scope=action in SCOPED_LGSM_ACTIONS)
 
 
 def _lgsm_command_via_helper(verb_args, timeout):
