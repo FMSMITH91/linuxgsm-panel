@@ -28,6 +28,7 @@ The answers use what the web sign-in uses, in this process where its state lives
 The SSH client only ever sees "authentication failed": which check refused is in the audit row
 (OWASP Authentication Cheat Sheet, "Authentication and Error Messages").
 """
+import collections
 import json
 import logging
 import os
@@ -731,16 +732,22 @@ def editable(user):
 def site_folders(user, taken=()):
     """{folder name: Website} of the websites `user` may edit files on (EDIT_WEBSITE_FILES on the site).
 
-    A site's folder is its name; one that a game server's folder already has gets " (website)" after
-    it. Each maps to the site's document root, as the site's own account (describe_site).
+    A site's folder is its name; one that a game server's folder or another of the user's sites has too gets
+    " (website <number>)" after it, each site that shares it: the bare name never moves on to the next site when one of
+    them goes, so a saved sync job cannot reach another site. Each maps to the site's document root, as the site's own
+    account (describe_site).
     """
     from panel.security.auth import EDIT_WEBSITE_FILES
     from panel.services import websites_access
-    out = {}
-    for site in websites_access.visible_sites(user, EDIT_WEBSITE_FILES).all():
-        name = site.name
+    sites = websites_access.visible_sites(user, EDIT_WEBSITE_FILES).all()
+    shared = collections.Counter(site.name for site in sites)
+    out = {site.name: site for site in sites if shared[site.name] == 1 and site.name not in taken}
+    for site in sites:
+        if out.get(site.name) is site:
+            continue
+        name = "%s (website %d)" % (site.name, site.id)
         while name in taken or name in out:     # never one folder for two (sftp_common.folder_names)
-            name = "%s (website)" % name
+            name = "%s (website %d)" % (name, site.id)
         out[name] = site
     return out
 
