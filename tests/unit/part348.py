@@ -289,6 +289,7 @@ def _s1_unread(host, su):
 
 
 def _s1_edges(host, _su):
+    _loop348()              # the sites stopped above only in the database are kept stopped now, not in the pass below
     held, stuck = _site348(host, "p348-held", disk_mb=1), _site348(host, "p348-stuck", disk_mb=1)
     for s in (held, stuck):
         _fill348(_html348(s, "big"), 1600)
