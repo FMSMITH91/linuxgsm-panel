@@ -149,12 +149,12 @@ def reset(site, r):
     if p is not None:
         ok, said = _with_app(site, r, hd, p)
         words = "%s, %s kept in step" % (detail, p["app"] or "the app's variables") if ok else "%s failed: %s" % (
-            detail, i18n.tr(said))
+            detail, said)
         return _w.acted(site, "website_db_password", ok, said, words)
     secret = _dbs.new_password()
     ok, said = _dbs.set_password(site.remote, hd, r.name, secret)
     if not ok:
-        return _w.acted(site, "website_db_password", False, said, "%s failed: %s" % (detail, i18n.tr(said)))
+        return _w.acted(site, "website_db_password", False, said, "%s failed: %s" % (detail, said))
     r.secret = encrypt_secret(secret)
     db.session.commit()
     _w.audit(site, "website_db_password", detail)

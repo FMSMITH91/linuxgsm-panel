@@ -226,8 +226,9 @@ def _s361_reader():
 
 
 def _s361_console():
-    texts = ["", "", "", 'serverpassword="MyPass77" # a comment\nrconpassword="first77\nsecond88"\n'
-             'adminpassword="Short$gone"\n', ""]
+    instance = ('serverpassword="MyPass77" # a comment\nrconpassword="first77\nsecond88"\n'
+                'adminpassword="Short$gone"\n')
+    texts = ["", "", "", instance, ""]
     vals = _csec361.secret_values(texts)
     shown = _csec361.mask_text("said MyPass77 then first77 / second88 and Short!", vals)
     eq("console: a password with a comment after it, over two lines, or cut short by bash is masked",
@@ -433,8 +434,9 @@ def _s361_downloads():
     for make in (lambda a: _cron361._stream_backup_argv(a, 4), lambda a: _files361._stream_argv(a, "f", 4)):
         seen = []
         # A reader that has sent its first block and then neither writes nor ends, SIGTERM included.
-        argv = [sys.executable, "-c", "import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                                      "os.write(1, b'abcd%d' % os.getpid()); os.close(1); time.sleep(60)"]
+        code = ("import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "os.write(1, b'abcd%d' % os.getpid()); os.close(1); time.sleep(60)")
+        argv = [sys.executable, "-c", code]
         gen = make(argv)
         began = _time361.monotonic()
         seen.append(next(gen))

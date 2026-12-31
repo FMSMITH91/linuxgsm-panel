@@ -617,7 +617,7 @@ def _privacy359():
     check("debug report: a URL's host is hidden whatever its ending (.sh) and alphabet",
           not any(w in out for w in ("zephyrclinic", "nchen", "brambleshop")), out)
     check("debug report: ...while a file's name on a website's line and a known service's address stay (control)",
-          "deploy.sh" in out and "website_txt.py" in out and "https://api.github.com" in out, out)
+          "deploy.sh" in out and "at panel/services/website_txt.py: https://api.github.com/x\n" in out, out)
 
 
 def _tags359():

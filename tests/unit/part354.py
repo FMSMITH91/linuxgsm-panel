@@ -70,26 +70,26 @@ class _Inline354:
 
 
 # ── the scratch host ────────────────────────────────────────────────────────────────────────────
-def _passwd354():
-    with open(_TREE354 + "/passwd", encoding="ascii") as fh:
+def _accounts354():
+    with open(_TREE354 + "/accounts", encoding="ascii") as fh:
         return fh.read().split()
 
 
-def _set_passwd354(names):
-    with open(_TREE354 + "/passwd", "w", encoding="ascii") as fh:
+def _set_accounts354(names):
+    with open(_TREE354 + "/accounts", "w", encoding="ascii") as fh:
         fh.write("".join("%s\n" % n for n in names))
 
 
 def _add_account354(name, text="theirs"):
     """An account on the scratch host with a file in its home."""
-    _set_passwd354(_passwd354() + [name])
+    _set_accounts354(_accounts354() + [name])
     os.makedirs("%s/home/%s" % (_TREE354, name), exist_ok=True)
     with open("%s/home/%s/page.html" % (_TREE354, name), "w", encoding="ascii") as fh:
         fh.write(text)
 
 
 def _drop_account354(name):
-    _set_passwd354([n for n in _passwd354() if n != name])
+    _set_accounts354([n for n in _accounts354() if n != name])
     _sh354.rmtree("%s/home/%s" % (_TREE354, name), ignore_errors=True)
 
 
@@ -118,7 +118,7 @@ def _verb354(remote, verb, args=(), timeout=120, doc=None):
     _VERBS354.append((verb, tuple(args)))
     if verb == "website-account-create":
         name = args[0]
-        if name in _passwd354():
+        if name in _accounts354():
             return True, "account=present\nsubids=present\nlinger=on"
         _add_account354(name, "own")
         if _HOST354["create"] is not None:
@@ -146,8 +146,8 @@ def _script354(name, text):
 def _seams354():
     os.makedirs(_TREE354 + "/bin")
     os.makedirs(_TREE354 + "/home")
-    _set_passwd354(["root", "daemon"])
-    _script354("getent", "sed 's/$/:x:1:1::\\/:\\/bin\\/sh/' %s/passwd\n" % _TREE354)
+    _set_accounts354(["root", "daemon"])
+    _script354("getent", "sed 's/$/:x:1:1::\\/:\\/bin\\/sh/' %s/accounts\n" % _TREE354)
     _script354("ss", "echo 'LISTEN 0 4096 127.0.0.1:20000 0.0.0.0:*'\n")
     _p9_patch(_sw354, "host_accounts", _REAL_ACCOUNTS354)
     _p9_patch(_core354, "run_command", _run354)
@@ -292,7 +292,7 @@ def _s1_lost(host, su):
     _HOST354["create"] = None
     site = _named354("p354-lost")
     eq("accounts (POST /websites/add): a create whose answer never came is undone: the account it made is gone, and the site "
-       "says it failed", (site.state, _removed354(), site.account in _passwd354(), site.account_held),
+       "says it failed", (site.state, _removed354(), site.account in _accounts354(), site.account_held),
        ("failed", [site.account], False, False))
     _post354(su.id, "/websites/%d/start" % site.id)
     site = _named354("p354-lost")
@@ -322,7 +322,7 @@ def _s1_app(host, su):
     _HOST354["made"] = (True, "ok")
     sid = (r.get_json() or {}).get("id") or 0
     eq("accounts (POST /websites/install-app, control): a failed install removes the account it made, and only that one",
-       (set(_removed354()), "ws%d" % sid in _passwd354(), _named354("p354-app2")), ({"ws%d" % sid}, False, None))
+       (set(_removed354()), "ws%d" % sid in _accounts354(), _named354("p354-app2")), ({"ws%d" % sid}, False, None))
 
 
 def _s1_existing(su, old):
@@ -868,7 +868,7 @@ def _s7_helper_remove(h):
     h._addon_forget_account, h._forget_account_tmp = lambda uid, linger: 0, lambda user, uid: 0
     got = []
     for left in (True, False):
-        _sh354.copyfile(_TREE354 + "/passwd", h.WEB_MARK_DIR + "/ws54")     # the mark the removal takes away
+        _sh354.copyfile(_TREE354 + "/accounts", h.WEB_MARK_DIR + "/ws54")     # the mark the removal takes away
         if not left:
             os.rmdir(h.HOME_ROOT + "/ws54")
         with _ctx354.redirect_stdout(_io354.StringIO()) as out:

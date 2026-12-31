@@ -422,12 +422,14 @@ def du_sh(quiet=""):
 
     du's own exit status decides, not the number it printed: one it ended early at an unreadable folder is no
     measurement. A file the running site deleted between du's listing and its reading is no such failure, so an error
-    that says only that is left out. Allocated blocks are counted, not the files' lengths: that is what fills the disk.
+    that says only that is left out; an exit of 1 with no error said is a failure.
+    Allocated blocks are counted, not the files' lengths: that is what fills the disk.
     `quiet`: a command in front of du (a lower priority).
     """
     return ("m() { local o r n; o=$(set -o pipefail; LC_ALL=C timeout 100 " + quiet + "du -sx -B1 -- \"$1\" 2>&1 "
             "| tail -n 200); r=$?; [ $r -le 1 ] || return 1; "
-            "[ $r = 0 ] || { [ $(printf '%s\\n' \"$o\" | wc -l) -lt 200 ] && ! printf '%s\\n' \"$o\" | grep '^du: ' "
+            "[ $r = 0 ] || { [ $(printf '%s\\n' \"$o\" | wc -l) -lt 200 ] && printf '%s\\n' \"$o\" | grep -q '^du: ' "
+            "&& ! printf '%s\\n' \"$o\" | grep '^du: ' "
             "| grep -qv ': No such file or directory$'; } || return 1; "
             "n=$(printf '%s\\n' \"$o\" | tail -n 1); n=${n%%[!0-9]*}; [ -n \"$n\" ] && echo \"$2=$n\"; }; ")
 
