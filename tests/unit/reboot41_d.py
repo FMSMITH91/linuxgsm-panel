@@ -2,6 +2,7 @@
 
 Each runs the real job, restore worker and monitor sweep against the stand-in hosts, as AE-AH do.
 """
+import os
 import threading as _th41d
 
 from panel.db.models import GameServer as _GS41d, User as _User41d
@@ -188,7 +189,7 @@ def _two_panel_rows41():
     """A host rebooted by the panel whose gmod and mc servers the panel brings back (no Autostart)."""
     _fresh41()
     r, h, rows = _std_host41()
-    h.add("gmodserver", "gmodserver", running=True, lock="monitoring", autostart=False)
+    os.remove(os.path.join(h.state, "crontab", "gmodserver"))      # its Autostart line
     HR.request_reboot(r, "now", None, "web")
     h.reboot_now()
     _CLOCK41.sleep(200)
