@@ -473,6 +473,35 @@ check("dependabot: ...and an entry whose only cooldown is in a comment is caught
       == ['- package-ecosystem: "pip" directory: "/"'])
 
 
+
+def _db_direct_only27(text, folders):
+    """Return the `folders` whose pip entry lets the packages under the named ones stand still.
+
+    By default Dependabot's version updates move only what the .in file names.
+    """
+    _by = {}
+    for _blk in _re27.split(r"(?m)^(?=  - package-ecosystem: )", text)[1:]:
+        _m = _re27.match(r'  - package-ecosystem: "pip"\n    directory: "([^"]+)"\n', _blk)
+        if _m:
+            _by[_m.group(1)] = _blk
+    return [_f for _f in folders
+            if '\n    allow:\n      - dependency-type: "all"\n' not in _by.get(_f, "")]
+
+
+# The two locks whose packages reach a host: the panel's own, and the B3 image's.
+_DB_SHIPPED27 = ["/panel/install", "/panel/addon_images/b3"]
+check("dependabot: the locks a host runs get updates for every package in them, not only the ones "
+      "their .in names (SQLAlchemy stood still at 2.0.54 past GHSA-r8f3-r58r-x62g)",
+      _db_direct_only27(_DB27, _DB_SHIPPED27) == [], repr(_db_direct_only27(_DB27, _DB_SHIPPED27)))
+check("dependabot: ...and an entry without it, with it in a comment, or not there at all is caught (control)",
+      _db_direct_only27('updates:\n  - package-ecosystem: "pip"\n    directory: "/a"\n'
+                        '  - package-ecosystem: "pip"\n    directory: "/b"\n'
+                        '    # allow:\n    #   - dependency-type: "all"\n'
+                        '  - package-ecosystem: "pip"\n    directory: "/d"\n'
+                        '    allow:\n      - dependency-type: "all"\n', ["/a", "/b", "/c", "/d"])
+      == ["/a", "/b", "/c"])
+
+
 # ── Semgrep: the lockfile, and mcp pinned apart ────────────────────────────────────────────────
 # semgrep 1.183.0, the pinned release (1.179.0 to 1.182.x alike), declares mcp==1.29.0 exactly, and
 # 1.29.0 has GHSA-84m7-p3x7-pcfv, so mcp is compiled out of semgrep.txt (--unsafe-package) and pinned in semgrep-mcp.txt, the two
