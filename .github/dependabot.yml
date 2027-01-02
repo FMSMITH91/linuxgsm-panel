@@ -15,6 +15,11 @@ updates:
     directory: "/panel/install"
     schedule:
       interval: "weekly"
+    # Without this, version updates move only the packages requirements.in names (GitHub's options
+    # reference, `allow`): the ones under them stood still from the day the .in file came in, and
+    # SQLAlchemy stayed five releases behind its fix for GHSA-r8f3-r58r-x62g. "all" adds them for pip.
+    allow:
+      - dependency-type: "all"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
     cooldown:
@@ -86,6 +91,9 @@ updates:
     directory: "/panel/addon_images/b3"
     schedule:
       interval: "daily"
+    # The whole lock, not only what requirements.in names: see /panel/install above.
+    allow:
+      - dependency-type: "all"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
     cooldown:
