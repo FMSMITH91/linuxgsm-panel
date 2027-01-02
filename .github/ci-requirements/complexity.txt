@@ -4,9 +4,9 @@
 #
 #    pip-compile --generate-hashes --no-annotate --no-index --output-file=complexity.txt --strip-extras --unsafe-package=pylint-celery complexity.in
 #
-astroid==4.4.3 \
-    --hash=sha256:468b3da77fa943c0bf9c0c5f7cf8efd64915562b59e5a255bb4999020739cbbf \
-    --hash=sha256:c373ea37afae5a2cb9cffab53bcfa1f57b9651eef951186281342883e48e5595
+astroid==4.4.2 \
+    --hash=sha256:9766f4ee4294b678dc73455546fc9a6ee403d711629a7a324dd77d61fef12dbe \
+    --hash=sha256:ff895afa519262752645258412e93385c752a0d64409ebdb597ccd57a271fc25
 dill==0.4.1 \
     --hash=sha256:1e1ce33e978ae97fcfcff5638477032b801c46c7c65cf717f95fbc2248f79a9d \
     --hash=sha256:423092df4182177d4d8ba8290c8a5b640c66ab35ec7da59ccfa00f6fa3eea5fa
