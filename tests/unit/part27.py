@@ -488,10 +488,11 @@ def _db_direct_only27(text, folders):
             if '\n    allow:\n      - dependency-type: "all"\n' not in _by.get(_f, "")]
 
 
-# The two locks whose packages reach a host: the panel's own, and the B3 image's.
-_DB_SHIPPED27 = ["/panel/install", "/panel/addon_images/b3"]
-check("dependabot: the locks a host runs get updates for every package in them, not only the ones "
-      "their .in names (SQLAlchemy stood still at 2.0.54 past GHSA-r8f3-r58r-x62g)",
+# The lock every panel installs. Not the B3 image's: an add-on's packages get no version-update pull
+# requests at all (the daily image and dependency scans still report a flaw in them).
+_DB_SHIPPED27 = ["/panel/install"]
+check("dependabot: the panel's lock gets updates for every package in it, not only the ones its .in "
+      "names (SQLAlchemy stood still at 2.0.54 past GHSA-r8f3-r58r-x62g)",
       _db_direct_only27(_DB27, _DB_SHIPPED27) == [], repr(_db_direct_only27(_DB27, _DB_SHIPPED27)))
 check("dependabot: ...and an entry without it, with it in a comment, or not there at all is caught (control)",
       _db_direct_only27('updates:\n  - package-ecosystem: "pip"\n    directory: "/a"\n'
@@ -500,6 +501,21 @@ check("dependabot: ...and an entry without it, with it in a comment, or not ther
                         '  - package-ecosystem: "pip"\n    directory: "/d"\n'
                         '    allow:\n      - dependency-type: "all"\n', ["/a", "/b", "/c", "/d"])
       == ["/a", "/b", "/c"])
+
+
+def _db_pr_limit27(text, folder):
+    """Return the open-pull-requests-limit of `folder`'s pip entry, or None without one."""
+    _m = _re27.search(r'\n    directory: "' + _re27.escape(folder) + r'"\n(?:(?!  - package-ecosystem: ).*\n)*?'
+                      r'    open-pull-requests-limit: (\d+)\n', text)
+    return int(_m.group(1)) if _m else None
+
+
+check("dependabot: a new release of a package in the B3 add-on's image opens no pull request here",
+      _db_pr_limit27(_DB27, "/panel/addon_images/b3") == 0, repr(_db_pr_limit27(_DB27, "/panel/addon_images/b3")))
+check("dependabot: ...read from that entry alone, and the panel's own still opens them (control)",
+      (_db_pr_limit27(_DB27, "/panel/install"), _db_pr_limit27(
+          '    directory: "/a"\n    labels: []\n  - package-ecosystem: "pip"\n    directory: "/b"\n'
+          '    open-pull-requests-limit: 3\n', "/a")) == (5, None))
 
 
 # ── Semgrep: the lockfile, and mcp pinned apart ────────────────────────────────────────────────
