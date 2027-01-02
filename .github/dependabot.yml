@@ -91,10 +91,10 @@ updates:
     directory: "/panel/addon_images/b3"
     schedule:
       interval: "daily"
-    # The whole lock, not only what requirements.in names: see /panel/install above.
-    allow:
-      - dependency-type: "all"
-    open-pull-requests-limit: 5
+    # No version-update pull requests (0 turns them off; GitHub's options reference): a third-party
+    # release is not a reason to change this repository. Security updates are not counted in this
+    # limit, and the daily image and dependency scans report a flaw in any package of the lock.
+    open-pull-requests-limit: 0
     labels: ["dependencies"]
     cooldown:
       default-days: 7
