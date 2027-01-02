@@ -35,7 +35,10 @@ node_modules/
 # ── Claude Code: local only, never uploaded ──
 # Worktrees, local settings and session state. Session links are switched off in the user-level
 # Claude settings, which every session on the dev machine reads.
-/.claude/
+.claude/
+.claudeignore
+CLAUDE.md
+CLAUDE.local.md
 
 # ── OS / editor cruft ──
 .DS_Store
