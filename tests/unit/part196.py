@@ -126,10 +126,11 @@ def _deps196(tag, req_text, check_out=""):
     return rc, [ln.replace(pd, "PD") for ln in lines], err
 
 
-_TOLERATED196 = ["eventlet 0.41.4 requires dnspython, which is not installed.",
-                 "paramiko 5.1.0 requires invoke, which is not installed.",
-                 "python-engineio 4.15.1 requires simple-websocket, which is not installed.",
-                 "cffi 2.1.1 requires pycparser, which is not installed."]
+# The versions are the lockfile's own, so a bump of one of these packages is not a test to edit as well.
+_pins196 = dict(_re196.findall(r"(?m)^([a-z0-9][a-z0-9._-]*)==(\S+)", _REQ196))
+_TOLERATED196 = ["%s %s requires %s, which is not installed." % (_n196, _pins196.get(_n196), _d196)
+                 for _n196, _d196 in (("eventlet", "dnspython"), ("paramiko", "invoke"),
+                                      ("python-engineio", "simple-websocket"), ("cffi", "pycparser"))]
 _rc, _log, _err = _deps196("six", _REQ196, "\n".join(_TOLERATED196))
 check("install.sh install_deps: the real lockfile installs --no-deps, uninstalls all six it leaves out in "
       "one pip run, and passes a pip check reporting the four requirements on them",
@@ -141,9 +142,6 @@ check("install.sh install_deps: ...each pip run as the panel user on a root run 
       _rc == 0 and [ln for ln in _log if ln.startswith("AS ")] == ["AS lgsmpanel"] * 4, repr(_log))
 
 # ── 3. _pip_check_deps: the tolerated reports are exactly what the pinned metadata makes ─────────
-_pins196 = dict(_re196.findall(r"(?m)^([a-z0-9][a-z0-9._-]*)==(\S+)", _REQ196))
-
-
 def _expected_reports196():
     """`pip check`'s report for each requirement a pinned, installed package makes on a left-out one."""
     out = []
