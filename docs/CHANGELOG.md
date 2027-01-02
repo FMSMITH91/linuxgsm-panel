@@ -10,6 +10,14 @@ dated section below lists what that day's releases changed, newest first; the nu
      Changelog lays them out, so MD024 is asked only to keep two SIBLING headings apart. -->
 <!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
 
+## [2027.1.2] — 2027-01-02
+
+### Security
+
+- **The panel's database library has its latest security fix.** SQLAlchemy is now 2.0.59. The flaw it fixes
+  needs a database setup the panel does not use, so panels were not open to it. A small library under the
+  player query tool is updated as well.
+
 ## [2026.12.31] — 2026-12-31
 
 ### Changed
